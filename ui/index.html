@@ -116,6 +116,8 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .busy{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
+.bk{margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)}.bk .btn{width:100%}
+.bk-txt{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line;font-variant-numeric:tabular-nums}
 .picker{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line2)}.picker .btn{width:100%}
 .est{font-size:12px;color:var(--muted);margin:-2px 0 6px;font-variant-numeric:tabular-nums}.est.bad{color:var(--amber)}
 .vbar{position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-bottom:8px;display:flex}
@@ -324,6 +326,11 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
           </div>
           <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
         </div>
+        <div class="bk">
+          <div class="engine-h"><h3 data-i18n="bk_t">Sicherung</h3><span class="pill" id="bkPill">–</span></div>
+          <div class="bk-txt" id="bkTxt"></div>
+          <button class="btn btn-cyan" type="button" id="bkBtn" data-act="backup" data-confirm="c_backup" data-i18n="bk_btn">Sicherung starten</button>
+        </div>
       </div>
     </details>
 
@@ -383,6 +390,10 @@ const I18N = {
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
+  bk_t:"Sicherung",bk_btn:"Sicherung starten",bk_running:"läuft",bk_ok:"OK",bk_err:"{n} Fehler",bk_none:"keine",
+  bk_last:"Letzte Sicherung: {a} · {r}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
+  bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
+  c_backup:"Sicherung jetzt starten? Das kopiert Konfiguration und Modelle auf das Sicherungslaufwerk und kann lange dauern.",
   pick_t:"Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
@@ -410,6 +421,10 @@ const I18N = {
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
+  bk_t:"Backup",bk_btn:"Start backup",bk_running:"running",bk_ok:"OK",bk_err:"{n} errors",bk_none:"none",
+  bk_last:"Last backup: {a} · {r}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
+  bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
+  c_backup:"Start the backup now? It copies configuration and models to the backup drive and can take a long time.",
   pick_t:"Choose model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
@@ -430,7 +445,7 @@ function applyI18n(){
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   $("langBtn").textContent = lang === "de" ? "EN" : "DE";
-  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (spData) renderSpeedHist();
+  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist();
 }
 function setLang(l){
   lang = l; try { localStorage.setItem("aib_lang", l); } catch(e) {}
@@ -662,6 +677,25 @@ $("pickBtn").addEventListener("click", async () => {
   finally { b.disabled = false; pollM(); pollS(true); loadModels(); }
 });
 
+// ---- backup status
+let bkData = null;
+function renderBackup(){
+  const b = bkData; if (!b) return;
+  const pill = $("bkPill"), lines = [];
+  pill.className = "pill";
+  const res = x => x == null ? t("bk_unknown") : x === 0 ? t("bk_clean") : t("bk_err", {n: x});
+  if (!b.configured) lines.push(t("bk_nocfg"));
+  if (b.last_snapshot) lines.push(t("bk_last", {a: b.last_snapshot.at, r: res(b.last_snapshot.errors)}) + (b.last_snapshot.minutes ? t("bk_min", {m: b.last_snapshot.minutes}) : ""));
+  if (b.last_run && b.last_run.finished) lines.push(t("bk_run", {s: b.last_run.started, r: res(b.last_run.errors) + " (exit " + b.last_run.exit_code + ")"}));
+  $("bkTxt").textContent = lines.join("\n");
+  if (b.running) { pill.textContent = t("bk_running"); pill.classList.add("lockp"); }
+  else if (b.last_snapshot) { const e = b.last_snapshot.errors; pill.textContent = e === 0 ? t("bk_ok") : e == null ? "?" : t("bk_err", {n: e}); if (e === 0) pill.classList.add("on"); else pill.classList.add("lockp"); }
+  else pill.textContent = t("bk_none");
+  $("bkBtn").disabled = !b.configured || b.running;
+}
+async function loadBackup(){ if (BOOT.role !== "admin") return; try { bkData = await api("/api/backup"); renderBackup(); } catch(e) {} }
+setInterval(() => { if (!document.hidden) loadBackup(); }, 60000);
+
 let spData = null;
 function renderSpeedHist(){
   const items = (spData && spData.items) || [], box = $("spList"); box.innerHTML = "";
@@ -707,7 +741,7 @@ document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("cli
   msg(t("working")); btn.disabled = true;
   try { const r = await api("/api/action", body); msg(r.message || JSON.stringify(r), r.ok); }
   catch(e) { msg(t("err_conn"), false); }
-  finally { btn.disabled = false; pollM(); pollS(true); }
+  finally { btn.disabled = false; pollM(); pollS(true); if (act === "backup") loadBackup(); }
 }));
 $("speedBtn").addEventListener("click", async () => {
   const b = $("speedBtn"); b.disabled = true; msg(t("working"));
@@ -741,7 +775,7 @@ document.querySelectorAll("[data-perm]").forEach(b => { if (!ALLOWED.has(b.datas
 if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x => x.hidden = true);
 if (BOOT.role !== "admin") $("roleTag").hidden = false;
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
-layout(); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels();
+layout(); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {});
 })();

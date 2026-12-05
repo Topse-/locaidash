@@ -116,6 +116,11 @@ HIST_HOURS = max(1, min(48, int(HIST_CFG.get("hours", 6))))
 # model picker: VRAM estimate = model file size + overhead (KV cache, CUDA context), overridable per model
 VRAM_OVERHEAD_MIB = int(CFG.get("vram_overhead_mib", 1500))
 VRAM_ESTIMATES = {str(k): int(v) for k, v in (CFG.get("vram_estimates_mib") or {}).items()}
+# backup: runs ONE predefined script with predefined arguments from the config (nothing from the request)
+BACKUP_CFG = CFG.get("backup") or {}
+BACKUP_SCRIPT = _x(BACKUP_CFG["script"]) if BACKUP_CFG.get("script") else None
+BACKUP_ARGS = [str(a) for a in (BACKUP_CFG.get("args") or [])]
+BACKUP_DIR = _x(BACKUP_CFG["target_dir"]) if BACKUP_CFG.get("target_dir") else None
 
 SESSION_TTL = int(CFG.get("session_hours", 12)) * 3600
 DEVICE_TTL = 365 * 86400
@@ -1459,6 +1464,131 @@ def act_model_start(body: dict) -> dict:
     return {"ok": bool(r.get("ok")), "message": "\n".join(x for x in lines if x)}
 
 
+# ---------------------------------------------------------------- backup
+BACKUP_STATE = DATA_DIR / "backup-state.json"
+_BACKUP_LOCK = threading.Lock()
+_BK_SNAP_RE = re.compile(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}$")
+
+
+def parse_backup_text(text: str) -> dict:
+    """Result from the backup script output/protocol: 'nichts fehlgeschlagen.' or 'N Fehler, siehe oben'."""
+    m_err = re.search(r"(\d+)\s+Fehler, siehe oben", text or "")
+    dur = re.search(r"Dauer:\s*([\d.,]+)\s*Minuten", text or "")
+    if "nichts fehlgeschlagen" in (text or ""):
+        errors = 0
+    elif m_err:
+        errors = int(m_err.group(1))
+    else:
+        errors = None
+    return {"errors": errors, "minutes": dur.group(1) if dur else None}
+
+
+def backup_state_load() -> dict:
+    try:
+        d = json.loads(BACKUP_STATE.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def backup_state_save(d: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = BACKUP_STATE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, BACKUP_STATE)
+
+
+def backup_last_snapshot() -> dict | None:
+    """Newest snapshot folder (YYYY-MM-DD_HH-mm) in the backup target with its protocol file (read-only)."""
+    if not BACKUP_DIR or not BACKUP_DIR.is_dir():
+        return None
+    try:
+        snaps = sorted((p for p in BACKUP_DIR.iterdir() if p.is_dir() and _BK_SNAP_RE.match(p.name)),
+                       key=lambda p: p.name, reverse=True)
+    except OSError:
+        return None
+    for s in snaps[:5]:
+        logs = sorted(s.glob("protokoll-*.txt"))
+        if not logs:
+            continue
+        try:
+            text = logs[-1].read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        r = parse_backup_text(text)
+        d, t = s.name.split("_")
+        return {"at": f"{d} {t.replace('-', ':')}", "folder": s.name, **r}
+    return None
+
+
+def backup_status() -> dict:
+    st = backup_state_load()
+    running = bool(st.get("running")) and bool(st.get("pid")) and _pid_alive(int(st["pid"]))
+    return {"configured": bool(BACKUP_SCRIPT and BACKUP_SCRIPT.exists()), "running": running,
+            "last_run": {k: st.get(k) for k in ("started", "finished", "exit_code", "errors", "minutes", "result")}
+            if st.get("started") else None,
+            "last_snapshot": backup_last_snapshot(), "dry_run": DRY_RUN}
+
+
+def backup_cmd() -> list[str]:
+    # -NonInteractive: the script ends with Read-Host; without a console that call fails harmlessly
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-File", str(BACKUP_SCRIPT), *BACKUP_ARGS]
+
+
+def _backup_watch(proc: subprocess.Popen, logf: Path, fh) -> None:
+    code = proc.wait()
+    try:
+        fh.close()
+    except Exception:
+        pass
+    try:
+        text = logf.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    r = parse_backup_text(text)
+    if r["errors"] == 0:
+        result = "Sicherung fertig: nichts fehlgeschlagen"
+    elif r["errors"]:
+        result = f"Sicherung fertig: {r['errors']} Fehler"
+    else:
+        result = f"Sicherung beendet (Code {code})"
+    with _BACKUP_LOCK:
+        st = backup_state_load()
+        st.update(running=False, finished=now_str(), exit_code=code, errors=r["errors"], minutes=r["minutes"], result=result)
+        backup_state_save(st)
+    log_action(result)
+
+
+def act_backup() -> dict:
+    if not BACKUP_SCRIPT or not BACKUP_SCRIPT.exists():
+        return {"ok": False, "message": "Sicherungsskript nicht konfiguriert oder nicht gefunden."}
+    with _BACKUP_LOCK:
+        st = backup_state_load()
+        if st.get("running") and st.get("pid") and _pid_alive(int(st["pid"])):
+            return {"ok": False, "message": "Eine Sicherung laeuft bereits."}
+        cmd = backup_cmd()
+        if DRY_RUN:
+            return {"ok": True, "dry_run": True, "plan": [subprocess.list2cmdline(cmd)],
+                    "message": "DRY-RUN: Aktion backup wuerde jetzt ausgefuehrt. Nichts wurde geaendert.\n> "
+                               + subprocess.list2cmdline(cmd)}
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        logf = LOG_DIR / f"backup-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.log"
+        fh = logf.open("wb")
+        proc = subprocess.Popen(cmd, cwd=str(BACKUP_SCRIPT.parent), stdin=subprocess.DEVNULL, stdout=fh,
+                                stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+        backup_state_save({"running": True, "pid": proc.pid, "started": now_str(), "log": logf.name})
+    threading.Thread(target=_backup_watch, args=(proc, logf, fh), name="backup", daemon=True).start()
+    return {"ok": True, "message": f"Sicherung gestartet (PID {proc.pid}). Das kann lange dauern."}
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        return any(int(p.get("ProcessId") or 0) == pid for p in processes())
+    except Exception:
+        return False
+
+
 def strata_key_fp() -> str:
     """SHA-256 des aktuellen Instanz-Schluessels. Der Schluessel selbst wird nie zurueckgegeben."""
     try:
@@ -1706,6 +1836,7 @@ ACTIONS = {
     "searxng_stop": lambda b: act_searxng("stop"),
     "stop_all": lambda b: act_stop_all(),
     "model_start": act_model_start,
+    "backup": lambda b: act_backup(),
     "power_standby": lambda b: act_power("standby"),
     "power_restart": lambda b: act_power("restart"),
     "power_shutdown": lambda b: act_power("shutdown"),
@@ -1738,7 +1869,7 @@ def dry_plan(name: str) -> list[str]:
 
 
 # actions that handle DRY_RUN themselves (they report a detailed plan)
-DRY_AWARE: set[str] = {"model_start"}
+DRY_AWARE: set[str] = {"model_start", "backup"}
 
 
 def run_action(name: str, body: dict, client: str) -> dict:
@@ -1850,6 +1981,7 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Sicherung fertig: nichts fehlgeschlagen", "Backup finished: nothing failed"),
     (r"Sicherung fertig: (\d+) Fehler", r"Backup finished: \1 errors"),
     (r"Sicherung beendet \(Code (-?\d+)\)", r"Backup ended (code \1)"),
+    (r"DRY-RUN: Aktion backup", "DRY-RUN: action backup"),
     (r"Zuerst (\w+) stoppen, dann (\w+) starten\. Bitte bestaetigen\.", r"First stop \1, then start \2. Please confirm."),
     (r"Strata wuerde gestartet \(das Modell waehlt die Strata-App\)", "Strata would be started (the Strata app picks the model)"),
     (r"Basalt wuerde gestartet: Modell (.+?) \((start|switch)\)", r"Basalt would be started: model \1 (\2)"),
@@ -2050,7 +2182,7 @@ PWA_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme
 
 
 def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin") -> str:
-    allowed = [a for a in list(ACTIONS) + ["speedtest", "backup"] if role_allows(role, a)]
+    allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "links": {"openwebui": LINKS.get("openwebui", ""), "fritzbox": LINKS.get("fritzbox", "")}}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
@@ -2291,6 +2423,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, metrics(lang))
         elif path == "/api/history":
             self.send_json(200, history_payload())
+        elif path == "/api/backup":
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False})
+                return
+            self.send_json(200, backup_status())
         elif path == "/api/models":
             self.send_json(200, models_payload())
         elif path == "/api/speedhistory":
