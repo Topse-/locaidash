@@ -23,6 +23,7 @@ import re
 import secrets
 import ssl
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -865,6 +866,7 @@ def status_payload(max_age: float = 8.0) -> dict:
             if held:
                 model = {"engine": held["name"], "name": held["loaded"][0], "ctx": None}
         data = {"time": now_str(), "services": sv, "lock": holders, "exclusive": ENGINE_EXCLUSIVE, "model": model, "engines": engines,
+                "tiles": tiles_status(),
                 "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str()}
         _ST.update(t=time.time(), data=data)
         return data
@@ -1508,6 +1510,132 @@ def _engines_from_cfg(cfg: dict) -> list[dict]:
 
 
 ENGINES: list[dict] = _engines_from_cfg(CFG)
+
+
+# ---------------------------------------------------------------- custom status tiles (v0.3, experimental)
+# Display only: fixed read-only check types, no restart buttons, no command fields. Every value is strictly
+# validated; the checks run with short timeouts and never leave 127.0.0.1/localhost.
+TILE_TYPES = {"http": "HTTP", "tcp": "TCP port", "service": "Windows service", "process": "Process"}
+TILE_MAX = 20
+_TILE_ID_RE = re.compile(r"^tile-\d{1,3}$")
+_TILE_URL_RE = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d{1,5})(/[A-Za-z0-9._~%/?=&+-]*)?$")
+_TILE_TCP_RE = re.compile(r"^(?:(127\.0\.0\.1|localhost):)?(\d{1,5})$")
+_TILE_SVC_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$")
+_TILE_EXE_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,75}\.exe$", re.IGNORECASE)
+
+
+def tile_target_check(typ: str, target: str) -> tuple[str | None, str | None]:
+    """Validate and normalise the target of a tile. Returns (target, error)."""
+    v = str(target or "").strip()
+    if typ == "http":
+        v = v[:-1] if v.endswith("/") and v.count("/") == 3 else v
+        m = _TILE_URL_RE.match(v)
+        if not m or len(v) > 200 or ".." in v:
+            return None, "Adresse muss http://127.0.0.1:<Port>/Pfad oder http://localhost:<Port>/Pfad sein."
+        port_s = m.group(2)
+    elif typ == "tcp":
+        m = _TILE_TCP_RE.match(v)
+        if not m:
+            return None, "Port muss 127.0.0.1:<Port>, localhost:<Port> oder nur die Portnummer sein."
+        port_s = m.group(2)
+        v = f"{m.group(1) or '127.0.0.1'}:{int(port_s)}"
+    elif typ == "service":
+        if not _TILE_SVC_RE.match(v):
+            return None, "Ungueltiger Dienstname (erlaubt: Buchstaben, Ziffern, _ . -)."
+        return v, None
+    elif typ == "process":
+        if not _TILE_EXE_RE.match(v):
+            return None, "Ungueltiger Programmname (z. B. ollama.exe; erlaubt: Buchstaben, Ziffern, _ . -)."
+        return v, None
+    else:
+        return None, "Unbekannter Kachel-Typ."
+    n = int(port_s)
+    if not 1 <= n <= 65535 or port_s != str(n):
+        return None, "Port muss eine Zahl zwischen 1 und 65535 sein."
+    return v, None
+
+
+def _tiles_from_cfg(cfg: dict) -> list[dict]:
+    out = []
+    for t in (cfg.get("tiles") or [])[:TILE_MAX]:
+        if not isinstance(t, dict) or t.get("type") not in TILE_TYPES or not _TILE_ID_RE.match(str(t.get("id") or "")):
+            continue
+        tgt, err = tile_target_check(t["type"], t.get("target"))
+        if err:
+            continue
+        exp = t.get("expect")
+        exp = exp if isinstance(exp, int) and not isinstance(exp, bool) and 100 <= exp <= 599 else None
+        out.append({"id": t["id"], "type": t["type"], "name": str(t.get("name") or tgt)[:40], "target": tgt,
+                    "expect": exp if t["type"] == "http" else None})
+    return out
+
+
+TILES: list[dict] = _tiles_from_cfg(CFG)
+
+
+def tile_by_id(tid: str) -> dict | None:
+    return next((t for t in TILES if t["id"] == tid), None)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):   # a tile never follows a redirect (it could leave localhost)
+        return None
+
+
+_TILE_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+
+
+def tile_check(t: dict) -> dict:
+    """Read-only check of one tile: light (green/amber/off), response time in ms, short detail."""
+    res = {"id": t["id"], "name": t["name"], "type": t["type"], "light": "off", "ms": None, "detail": ""}
+    t0 = time.perf_counter()
+    typ, tgt = t["type"], t["target"]
+    if typ == "http":
+        code = 0
+        try:
+            with _TILE_OPENER.open(urllib.request.Request(tgt, method="GET"), timeout=3) as r:
+                code = r.status
+                r.read(65536)
+        except urllib.error.HTTPError as ex:
+            code = ex.code
+        except Exception:
+            code = 0
+        if code:
+            res["ms"] = round((time.perf_counter() - t0) * 1000)
+            res["light"] = ("green" if code == t["expect"] else "amber") if t.get("expect") else traffic_light(True, code)
+            res["detail"] = f"HTTP {code}"
+    elif typ == "tcp":
+        host, port = tgt.rsplit(":", 1)
+        try:
+            with socket.create_connection((host, int(port)), timeout=2):
+                res["ms"] = round((time.perf_counter() - t0) * 1000)
+                res["light"] = "green"
+        except OSError:
+            pass
+    elif typ == "service":
+        code, out = run(["sc.exe", "query", tgt], timeout=5)
+        m = re.search(r"STATE\s*:\s*\d+\s+([A-Z_]+)", out or "")
+        state = m.group(1) if m else ""
+        res["ms"] = round((time.perf_counter() - t0) * 1000)
+        res["light"] = "green" if state == "RUNNING" else "amber" if state.endswith("_PENDING") else "off"
+        res["detail"] = state or ("nicht gefunden" if code == 1060 else "unbekannt")
+    elif typ == "process":
+        code, out = run(["tasklist.exe", "/FI", f"IMAGENAME eq {tgt}", "/NH", "/FO", "CSV"], timeout=5)
+        res["ms"] = round((time.perf_counter() - t0) * 1000)
+        res["light"] = "green" if f'"{tgt.lower()}"' in (out or "").lower() else "off"
+    return res
+
+
+def tiles_status(only_enabled: bool = True) -> list[dict]:
+    order = SOURCES_STATE["order"] if "SOURCES_STATE" in globals() else []
+    ts = sorted(TILES, key=lambda t: order.index(t["id"]) if t["id"] in order else 999)
+    if only_enabled:
+        ts = [t for t in ts if source_enabled(t["id"])]
+    if not ts:
+        return []
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(ts))) as ex:
+        return list(ex.map(tile_check, ts))
 
 
 def engine_by_id(eid: str) -> dict | None:
@@ -2354,6 +2482,14 @@ MSG_EN: list[tuple[str, str]] = [
     (r"(.+?) ist nicht erreichbar\.", r"\1 is not reachable."),
     (r"Unbekannte Engine\.", "Unknown engine."),
     (r"Unbekannter Engine-Typ\.", "Unknown engine type."),
+    (r"Unbekannter Kachel-Typ\.", "Unknown tile type."),
+    (r"Unbekannte Kachel\.", "Unknown tile."),
+    (r"Zu viele Kacheln\.", "Too many tiles."),
+    (r"Adresse muss http://127\.0\.0\.1:<Port>/Pfad oder http://localhost:<Port>/Pfad sein\.", "Address must be http://127.0.0.1:<port>/path or http://localhost:<port>/path."),
+    (r"Port muss 127\.0\.0\.1:<Port>, localhost:<Port> oder nur die Portnummer sein\.", "Port must be 127.0.0.1:<port>, localhost:<port> or just the port number."),
+    (r"Ungueltiger Dienstname \(erlaubt: Buchstaben, Ziffern, _ \. -\)\.", "Invalid service name (allowed: letters, digits, _ . -)."),
+    (r"Ungueltiger Programmname \(z\. B\. ollama\.exe; erlaubt: Buchstaben, Ziffern, _ \. -\)\.", "Invalid program name (e.g. ollama.exe; allowed: letters, digits, _ . -)."),
+    (r"Erwarteter Status muss eine Zahl zwischen 100 und 599 sein\.", "Expected status must be a number between 100 and 599."),
     (r"Warnung: VRAM knapp: belegt (\d+) MiB \+ geschaetzt (\d+) MiB = (\d+) MiB von (\d+) MiB\.",
      r"Warning: VRAM tight: \1 MiB in use + \2 MiB estimated = \3 MiB of \4 MiB."),
     (r"Zu gross: (.+?) braucht etwa (\d+) MiB VRAM, die GPU hat (\d+) MiB\.", r"Too large: \1 needs about \2 MiB VRAM, the GPU has \3 MiB."),
@@ -2398,7 +2534,7 @@ SOURCE_TYPES = {
 }
 _SRC_CFG = CFG.get("sources") or {}
 def source_ids() -> list[str]:
-    return list(SOURCE_TYPES) + [e["id"] for e in ENGINES]
+    return list(SOURCE_TYPES) + [e["id"] for e in ENGINES] + [t["id"] for t in TILES]
 
 
 SOURCES_STATE = {
@@ -2437,7 +2573,18 @@ def _source_marker(sid: str) -> Path | None:
 def sources_payload(local: bool) -> dict:
     lis = listeners()
     out = []
+    tstat = {x["id"]: x for x in tiles_status(only_enabled=False)}
     for sid in SOURCES_STATE["order"]:
+        tl = tile_by_id(sid)
+        if tl:
+            ck = tstat.get(sid) or {}
+            item = {"id": sid, "name": tl["name"], "tile": True, "type": tl["type"], "type_name": TILE_TYPES[tl["type"]],
+                    "enabled": sid not in SOURCES_STATE["disabled"], "light": ck.get("light", "off"), "ms": ck.get("ms")}
+            if local:
+                item["fields"] = {"name": tl["name"], "target": tl["target"],
+                                  "expect": "" if tl["expect"] is None else str(tl["expect"])}
+            out.append(item)
+            continue
         e = engine_by_id(sid)
         if e:
             pr = engine_probe(e)
@@ -2463,6 +2610,7 @@ def sources_payload(local: bool) -> dict:
         res["engine_types"] = [{"type": k, "name": v["name"], "default_port": v["default_port"],
                                 "can_load": v["can_load"]} for k, v in ENGINE_TYPES.items()]
         res["suggestions"] = engine_suggestions()
+        res["tile_types"] = [{"type": k, "name": v} for k, v in TILE_TYPES.items()]
     return res
 
 
@@ -2500,6 +2648,75 @@ def validate_engine(body: dict, current_id: str | None = None) -> tuple[dict | N
     if err:
         return None, err
     return {"name": name, "base_url": url, "api_key_file": key or ""}, None
+
+
+def validate_tile(typ: str, body: dict) -> tuple[dict | None, str | None]:
+    name = str(body.get("name") or "").strip()
+    if not _NAME_RE.match(name):
+        return None, "Ungueltiger Name."
+    tgt, err = tile_target_check(typ, body.get("target"))
+    if err:
+        return None, err
+    exp = str(body.get("expect") if body.get("expect") is not None else "").strip()
+    if exp and (typ != "http" or not exp.isdigit() or not 100 <= int(exp) <= 599):
+        return None, "Erwarteter Status muss eine Zahl zwischen 100 und 599 sein."
+    return {"name": name, "target": tgt, "expect": int(exp) if exp else None}, None
+
+
+def sources_tile(body: dict) -> dict:
+    """Localhost only: add, edit or remove a custom status tile (display only, fixed check types)."""
+    op = body.get("op")
+    if op == "add":
+        typ = body.get("type")
+        if typ not in TILE_TYPES:
+            return {"ok": False, "message": "Unbekannter Kachel-Typ."}
+        if len(TILES) >= TILE_MAX:
+            return {"ok": False, "message": "Zu viele Kacheln."}
+        v, err = validate_tile(typ, body)
+        if err:
+            return {"ok": False, "message": err}
+        n = 1
+        while tile_by_id(f"tile-{n}"):
+            n += 1
+        new = {"id": f"tile-{n}", "type": typ, **v}
+    elif op in ("edit", "delete"):
+        cur = tile_by_id(str(body.get("id") or ""))
+        if not cur:
+            return {"ok": False, "message": "Unbekannte Kachel."}
+        if op == "edit":
+            v, err = validate_tile(cur["type"], body)
+            if err:
+                return {"ok": False, "message": err}
+            new = {**cur, **v}
+    else:
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+
+    def clean(t):
+        d = {k: t[k] for k in ("id", "type", "name", "target")}
+        if t.get("expect"):
+            d["expect"] = t["expect"]
+        return d
+
+    def mut(d):
+        lst = [x for x in (d.get("tiles") or []) if isinstance(x, dict)]
+        if op == "add":
+            lst.append(clean(new))
+        elif op == "edit":
+            lst = [clean(new) if x.get("id") == new["id"] else x for x in lst]
+        else:
+            lst = [x for x in lst if x.get("id") != cur["id"]]
+            src = d.get("sources") or {}
+            if src:
+                src["order"] = [s for s in src.get("order") or [] if s != cur["id"]]
+                src["disabled"] = [s for s in src.get("disabled") or [] if s != cur["id"]]
+        d["tiles"] = lst
+    bak = config_write(mut)
+    TILES[:] = _tiles_from_cfg(json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig")))
+    _order_fix()
+    status_invalidate()
+    tid = new["id"] if op != "delete" else cur["id"]
+    log_action(f"Kachel {op}: {tid}")
+    return {"ok": True, "id": tid, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
 def sources_exclusive(body: dict) -> dict:
@@ -2929,7 +3146,10 @@ T = {
         "set_on": "anzeigen", "set_up": "nach oben", "set_down": "nach unten", "set_save": "Speichern", "set_edit": "Pfade und Port (nur am PC)",
         "set_local_only": "Pfade und Ports bearbeiten: locAIdash direkt am PC unter 127.0.0.1 öffnen.", "set_restart": "Geänderte Pfade/Ports werden nach einem Neustart von locAIdash aktiv.",
         "set_empty": "leer = Standard", "set_shared": "gemeinsam für SearXNG, OpenCode und Strata-Stopp",
-        "set_exp": "Experimentell: Das Hinzufügen weiterer Quellen und KI-Engines (Ollama, llama.cpp/llama-swap, LM Studio, OpenAI-kompatibel, eigene Quellen) ist noch nicht ausreichend getestet.",
+        "set_exp": "Experimentell: Das Hinzufügen weiterer Quellen, KI-Engines (Ollama, llama.cpp/llama-swap, LM Studio, OpenAI-kompatibel) und eigener Status-Kacheln ist noch nicht ausreichend getestet.",
+        "set_tile_t": "Status-Kachel hinzufügen (nur am PC, nur Anzeige)", "set_tile": "Status-Kachel", "set_target": "Ziel",
+        "set_expect": "Erwarteter HTTP-Status (optional)", "set_tile_hint": "Nur Anzeige: Ampel und Antwortzeit. Kein Neustart, keine Befehle.",
+        "tt_http": "HTTP (http://127.0.0.1:<Port>/Pfad)", "tt_tcp": "TCP-Port (127.0.0.1:<Port>)", "tt_service": "Windows-Dienst (Dienstname)", "tt_process": "Programm (z. B. ollama.exe)",
         "set_eng_t": "KI-Engine hinzufügen (nur am PC)", "set_type": "Typ", "set_name": "Name", "set_url": "Adresse (http://127.0.0.1:<Port>)",
         "set_key": "API-Key-Datei (optional, absoluter Pfad)", "set_add": "Hinzufügen", "set_del": "Entfernen", "set_del_c": "Engine „{n}“ entfernen?",
         "set_sugg": "Automatisch gefunden:", "set_take": "Übernehmen", "set_eng_edit": "Name, Adresse, Key-Datei (nur am PC)", "set_engine": "KI-Engine",
@@ -2963,7 +3183,10 @@ T = {
         "set_on": "show", "set_up": "up", "set_down": "down", "set_save": "Save", "set_edit": "Paths and port (PC only)",
         "set_local_only": "To edit paths and ports, open locAIdash directly on the PC at 127.0.0.1.", "set_restart": "Changed paths/ports take effect after restarting locAIdash.",
         "set_empty": "empty = default", "set_shared": "shared by SearXNG, OpenCode and Strata stop",
-        "set_exp": "Experimental: adding further sources and AI engines (Ollama, llama.cpp/llama-swap, LM Studio, OpenAI-compatible, custom sources) is not yet sufficiently tested.",
+        "set_exp": "Experimental: adding further sources, AI engines (Ollama, llama.cpp/llama-swap, LM Studio, OpenAI-compatible) and custom status tiles is not yet sufficiently tested.",
+        "set_tile_t": "Add status tile (PC only, display only)", "set_tile": "Status tile", "set_target": "Target",
+        "set_expect": "Expected HTTP status (optional)", "set_tile_hint": "Display only: traffic light and response time. No restart, no commands.",
+        "tt_http": "HTTP (http://127.0.0.1:<port>/path)", "tt_tcp": "TCP port (127.0.0.1:<port>)", "tt_service": "Windows service (service name)", "tt_process": "Process (e.g. ollama.exe)",
         "set_eng_t": "Add AI engine (PC only)", "set_type": "Type", "set_name": "Name", "set_url": "Address (http://127.0.0.1:<port>)",
         "set_key": "API key file (optional, absolute path)", "set_add": "Add", "set_del": "Remove", "set_del_c": "Remove engine “{n}”?",
         "set_sugg": "Detected automatically:", "set_take": "Use", "set_eng_edit": "Name, address, key file (PC only)", "set_engine": "AI engine",
@@ -3117,14 +3340,17 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
     keys = ("set_found", "set_missing", "set_port_up", "set_port_down", "set_on", "set_up", "set_down",
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
-            "set_reach", "set_unreach", "set_noload", "set_ex_off_c")
+            "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
+            "tt_http", "tt_tcp", "tt_service", "tt_process")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
             f'<p id="exp" style="border:1px solid #b98a1e;border-radius:10px;padding:8px 10px;color:#f0c35a">⚠ {t["set_exp"]}</p>'
             f'<div class="card"><div id="list"></div><button class="primary" id="save" type="button">{t["set_save"]}</button>'
             f'<div class="err" id="msg"></div></div>'
             + (f'<div class="card" id="addcard"><h2 style="margin-top:0">{t["set_eng_t"]}</h2><div id="sugg"></div>'
-               f'<form class="edit" id="addf"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
+               f'<form class="edit" id="addf"></form></div>'
+               f'<div class="card"><h2 style="margin-top:0">{t["set_tile_t"]}</h2><p>{t["set_tile_hint"]}</p>'
+               f'<form class="edit" id="tilef"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
             + f'<div class="card"><h2 style="margin-top:0">{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl"'
             + ('' if local else ' disabled') + f'> {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
@@ -3145,7 +3371,21 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "db.addEventListener('click',async function(){if(!confirm(fm(M.set_del_c,{n:s.name})))return;try{var j=await post('/api/sources/engine',{op:'delete',id:s.id});msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}});"
               "f.addEventListener('submit',async function(ev){ev.preventDefault();var b={op:'edit',id:s.id};Array.prototype.forEach.call(f.querySelectorAll('input'),function(x){b[x.name]=x.value;});"
               "try{var j=await post('/api/sources/engine',b);msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}});return f;}"
-              "function renderAdd(){var f=document.getElementById('addf');if(!f||!D.engine_types)return;f.innerHTML='';"
+              "var PH={http:'http://127.0.0.1:3000/',tcp:'127.0.0.1:5432',service:'Spooler',process:'ollama.exe'};"
+              "function tileForm(s){var f=el('form','edit');f.appendChild(el('small',null,M.set_tile+' · '+s.type_name));"
+              "inp(f,'name',M.set_name,s.fields.name);inp(f,'target',M.set_target,s.fields.target,PH[s.type]);if(s.type==='http')inp(f,'expect',M.set_expect,s.fields.expect);"
+              "var sb=el('button','green',M.set_save);sb.type='submit';f.appendChild(sb);var db=el('button','red',M.set_del);db.type='button';f.appendChild(db);"
+              "db.addEventListener('click',async function(){if(!confirm(fm(M.set_del_c,{n:s.name})))return;try{var j=await post('/api/sources/tile',{op:'delete',id:s.id});msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}});"
+              "f.addEventListener('submit',async function(ev){ev.preventDefault();var b={op:'edit',id:s.id};Array.prototype.forEach.call(f.querySelectorAll('input'),function(x){b[x.name]=x.value;});"
+              "try{var j=await post('/api/sources/tile',b);msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}});return f;}"
+              "function renderTileAdd(){var f=document.getElementById('tilef');if(!f||!D.tile_types)return;f.innerHTML='';"
+              "var tw=el('label',null,M.set_type);var ts=el('select');ts.name='type';D.tile_types.forEach(function(x){var o=el('option',null,M['tt_'+x.type]);o.value=x.type;ts.appendChild(o);});tw.appendChild(ts);f.appendChild(tw);"
+              "inp(f,'name',M.set_name,'');var ti=inp(f,'target',M.set_target,'');var ew=el('label',null,M.set_expect);var ei=el('input');ei.name='expect';ei.inputMode='numeric';ei.maxLength=3;ew.appendChild(ei);f.appendChild(ew);"
+              "function ph(){ti.placeholder=PH[ts.value];ew.hidden=ts.value!=='http';if(ew.hidden)ei.value='';}ts.addEventListener('change',ph);ph();"
+              "var sb=el('button','green',M.set_add);sb.type='submit';f.appendChild(sb);"
+              "f.onsubmit=async function(ev){ev.preventDefault();var b={op:'add'};Array.prototype.forEach.call(f.querySelectorAll('input,select'),function(x){b[x.name]=x.value;});"
+              "try{var j=await post('/api/sources/tile',b);msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}};}"
+              "function renderAdd(){renderTileAdd();var f=document.getElementById('addf');if(!f||!D.engine_types)return;f.innerHTML='';"
               "var tw=el('label',null,M.set_type);var ts=el('select');ts.name='type';D.engine_types.forEach(function(x){var o=el('option',null,x.name+(x.can_load?'':' ('+M.set_noload+')'));o.value=x.type;ts.appendChild(o);});tw.appendChild(ts);f.appendChild(tw);"
               "var ni=inp(f,'name',M.set_name,'');var ui=inp(f,'base_url',M.set_url,'');inp(f,'api_key_file',M.set_key,'',M.set_empty);"
               "function dflt(){var x=D.engine_types.filter(function(y){return y.type===ts.value;})[0];ui.placeholder='http://127.0.0.1:'+x.default_port;ni.placeholder=x.name;}ts.addEventListener('change',dflt);dflt();"
@@ -3158,13 +3398,14 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "b.addEventListener('click',function(){ts.value=g.type;dflt();ni.value=g.name;ui.value=g.base_url;});r.appendChild(b);S.appendChild(r);});}}"
               "function render(){var L=document.getElementById('list');L.innerHTML='';"
               "D.sources.forEach(function(s,i){var r=el('div','row');var g=el('div','grow',s.name);"
-              "g.appendChild(el('small',null,s.custom?(M.set_engine+' · '+s.type_name+' · '+(s.port_up?M.set_reach:M.set_unreach)+' · '+s.port):((s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port}))));"
+              "g.appendChild(el('small',null,s.tile?(M.set_tile+' · '+M['tt_'+s.type].split(' (')[0]+' · '+(s.light==='green'?M.set_reach:s.light==='amber'?'?':M.set_unreach)+(s.ms!=null?' · '+s.ms+' ms':'')):s.custom?(M.set_engine+' · '+s.type_name+' · '+(s.port_up?M.set_reach:M.set_unreach)+' · '+s.port):((s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port}))));"
               "var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=s.enabled;cb.addEventListener('change',function(){s.enabled=cb.checked;});"
               "lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+M.set_on));"
               "var up=el('button',null,'↑');up.type='button';up.title=M.set_up;up.disabled=i===0;up.addEventListener('click',function(){D.sources.splice(i-1,0,D.sources.splice(i,1)[0]);render();});"
               "var dn=el('button',null,'↓');dn.type='button';dn.title=M.set_down;dn.disabled=i===D.sources.length-1;dn.addEventListener('click',function(){D.sources.splice(i+1,0,D.sources.splice(i,1)[0]);render();});"
               "r.appendChild(g);r.appendChild(lab);r.appendChild(up);r.appendChild(dn);L.appendChild(r);"
               "if(s.fields&&s.custom){L.appendChild(engForm(s));return;}"
+              "if(s.fields&&s.tile){L.appendChild(tileForm(s));return;}"
               "if(s.fields){var f=el('form','edit');f.appendChild(el('small',null,M.set_edit));"
               "Object.keys(s.fields).forEach(function(k){var w=el('label',null,k+(k==='tools_dir'?' ('+M.set_shared+')':''));var inp=el('input');inp.name=k;inp.value=s.fields[k];inp.placeholder=M.set_empty;inp.maxLength=260;w.appendChild(inp);f.appendChild(w);});"
               "var pw=el('label',null,'port');var pi=el('input');pi.name='port';pi.inputMode='numeric';pi.value=s.port;pi.maxLength=5;pw.appendChild(pi);f.appendChild(pw);"
@@ -3557,7 +3798,7 @@ class Handler(BaseHTTPRequestHandler):
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)
             return
-        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive"):
+        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile"):
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
@@ -3567,13 +3808,14 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             if not isinstance(body, dict):
                 body = {}
-            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive"):
+            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile"):
                 if not (ctx["local"] and s["local"]):
                     log_action(f"Abgelehnt: Quellen bearbeiten von {ctx['ip']} (nicht localhost)")
                     self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
                     return
                 res = (sources_edit if path == "/api/sources/edit" else
-                       sources_engine if path == "/api/sources/engine" else sources_exclusive)(body)
+                       sources_engine if path == "/api/sources/engine" else
+                       sources_tile if path == "/api/sources/tile" else sources_exclusive)(body)
             else:
                 res = sources_set_state(body)
             res["message"] = tr(res.get("message", ""), lang)

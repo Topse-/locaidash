@@ -307,7 +307,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       <summary><span data-i18n="status">Status</span> <span class="hint" id="hStatus"></span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
-        <div class="status-grid">
+        <div class="status-grid" id="stGrid">
           <div class="st"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
           <div class="st"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
           <div class="st"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
@@ -555,11 +555,23 @@ function renderS(s){
   const rows = [["dWsl","vWsl",sv.wsl],["dOdy","vOdy",sv.odysseus],["dWsx","vWsx",sv.wsl_searxng],["dOll","vOll",sv.wsl_ollama]];
   rows.forEach(([d,v,o]) => { led(d, o && o.up); $(v).textContent = o && o.up ? t("running") : t("stopped"); });
   $("hStatus").textContent = "WSL " + (sv.wsl && sv.wsl.up ? t("running") : t("stopped"));
+  renderTiles(s.tiles);
   const det = [];
   if (lang === "de") rows.forEach(([d,v,o]) => { if (o && o.detail && o.up) det.push(o.detail); });
   (s.disks || []).forEach(dk => det.push(dk.drive + ": " + nf(dk.free_gib,0) + " GB " + t("disk")));
   if (s.uptime) det.push(t("uptime") + ": " + s.uptime);
   $("stDetail").textContent = det.join(" · ");
+}
+function renderTiles(list){
+  // custom status tiles: display only (traffic light + response time), no buttons
+  const g = $("stGrid"); g.querySelectorAll(".ctile").forEach(x => x.remove());
+  (list || []).forEach(x => {
+    const d = document.createElement("div"); d.className = "st ctile"; d.title = x.detail || "";
+    const i = document.createElement("i"); i.className = "led" + (x.light === "green" ? " on" : x.light === "amber" ? " amber" : "");
+    const v = document.createElement("span"); v.className = "v";
+    v.textContent = x.light === "off" ? t("stopped") : (x.ms != null ? x.ms + " ms" : t("running"));
+    d.append(i, document.createTextNode(x.name), v); g.appendChild(d);
+  });
 }
 function renderLinks(){
   const L = BOOT.links || {}, box = $("links"); box.innerHTML = "";

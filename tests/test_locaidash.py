@@ -7,6 +7,7 @@ import importlib
 import json
 import os
 import secrets
+import socket
 import sys
 import tempfile
 import threading
@@ -428,6 +429,61 @@ class Engines(unittest.TestCase):
         for eid in (oid, lid):
             L.sources_engine({"op": "delete", "id": eid})
         self.assertIs(json.loads((TMP / "config.json").read_text(encoding="utf-8"))["engine_exclusive"], True)
+
+
+    def test_6_status_tiles(self):
+        bad = [("http", "http://192.168.1.5:80/"), ("http", "https://127.0.0.1:443/"), ("http", "http://127.0.0.1/"),
+               ("http", "http://127.0.0.1:80/../x"), ("http", "http://127.0.0.1:80/a b"), ("http", "http://evil.com@127.0.0.1:80/"),
+               ("tcp", "10.0.0.1:22"), ("tcp", "127.0.0.1:99999"), ("service", "Spooler & calc"), ("service", "-x"),
+               ("service", 'a"b'), ("process", "calc"), ("process", "a b.exe"), ("process", "x.exe;calc.exe"),
+               ("shell", "calc.exe")]
+        for typ, tgt in bad:
+            self.assertFalse(L.sources_tile({"op": "add", "type": typ, "name": "x", "target": tgt})["ok"], (typ, tgt))
+        self.assertFalse(L.sources_tile({"op": "add", "type": "tcp", "name": "x", "target": "1", "expect": "200"})["ok"])
+        self.assertFalse(L.sources_tile({"op": "add", "type": "http", "name": "x", "target": f"http://127.0.0.1:{self.oa.port}/", "expect": "abc"})["ok"])
+        self.assertEqual(L.TILES, [])
+        r = L.sources_tile({"op": "add", "type": "http", "name": "Mock", "target": f"http://127.0.0.1:{self.oa.port}/v1/models"})
+        self.assertTrue(r["ok"], r)
+        h = r["id"]
+        r = L.sources_tile({"op": "add", "type": "http", "name": "Mock 404", "target": f"http://localhost:{self.oa.port}/", "expect": "404"})
+        h404 = r["id"]
+        tcp = L.sources_tile({"op": "add", "type": "tcp", "name": "Port", "target": str(self.oa.port)})["id"]
+        with socket.socket() as so:
+            so.bind(("127.0.0.1", 0))
+            free = so.getsockname()[1]
+        closed = L.sources_tile({"op": "add", "type": "tcp", "name": "Closed", "target": f"127.0.0.1:{free}"})["id"]
+        calls = []
+        run = L.run
+        L.run = lambda cmd, timeout=120, **k: (calls.append(cmd), (0, "STATE              : 4  RUNNING" if cmd[0] == "sc.exe" else '"ollama.exe","123"'))[1]
+        try:
+            svc = L.sources_tile({"op": "add", "type": "service", "name": "Spooler", "target": "Spooler"})["id"]
+            prc = L.sources_tile({"op": "add", "type": "process", "name": "Ollama", "target": "ollama.exe"})["id"]
+            st = {x["id"]: x for x in L.tiles_status()}
+        finally:
+            L.run = run
+        self.assertEqual(st[h]["light"], "green")
+        self.assertIsNotNone(st[h]["ms"])
+        self.assertEqual(st[h404]["light"], "green")
+        self.assertEqual(st[tcp]["light"], "green")
+        self.assertEqual(st[closed]["light"], "off")
+        self.assertEqual((st[svc]["light"], st[prc]["light"]), ("green", "green"))
+        self.assertIn(["sc.exe", "query", "Spooler"], calls)          # argument list, no shell
+        self.assertIn(["tasklist.exe", "/FI", "IMAGENAME eq ollama.exe", "/NH", "/FO", "CSV"], calls)
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(cfg["tiles"]), 6)
+        self.assertNotIn("command", json.dumps(cfg["tiles"]))
+        # admins can disable and reorder tiles like other sources
+        ids = L.source_ids()
+        self.assertTrue(L.sources_set_state({"order": list(reversed(ids)), "enabled": {closed: False}})["ok"])
+        self.assertNotIn(closed, [x["id"] for x in L.tiles_status()])
+        self.assertTrue(any(x.get("tile") for x in L.sources_payload(False)["sources"]))
+        self.assertNotIn("fields", next(x for x in L.sources_payload(False)["sources"] if x.get("tile")))
+        self.assertTrue(L.sources_tile({"op": "edit", "id": h, "name": "Renamed", "target": f"http://127.0.0.1:{self.oa.port}/"})["ok"])
+        self.assertFalse(L.sources_tile({"op": "edit", "id": h, "name": "x", "target": "http://example.com:80/"})["ok"])
+        for tid in [t["id"] for t in list(L.TILES)]:
+            self.assertTrue(L.sources_tile({"op": "delete", "id": tid})["ok"])
+        self.assertEqual(json.loads((TMP / "config.json").read_text(encoding="utf-8"))["tiles"], [])
+        self.assertIn("Invalid service name", L.tr(L.sources_tile({"op": "add", "type": "service", "name": "x", "target": "a;b"})["message"], "en"))
 
 
 if __name__ == "__main__":
