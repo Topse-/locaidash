@@ -65,6 +65,7 @@ Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](
 - [HTTPS](#https)
 - [Voraussetzungen](#voraussetzungen)
 - [Einrichtung](#einrichtung)
+- [Installation mit KI-Assistent](#installation-mit-ki-assistent)
 - [Starten und Stoppen](#starten-und-stoppen)
 - [Firewall](#firewall)
 - [Geräte koppeln](#geräte-koppeln)
@@ -307,6 +308,28 @@ dann nur einmal pro Sitzung eine Warnung.
 `config.json`, `data/` (Gerätespeicher und TLS-Schlüssel) und `logs/` werden von
 Git ignoriert.
 
+## Installation mit KI-Assistent
+
+Du willst die Einrichtung nicht von Hand machen? Lass sie von einem KI-Coding-Assistenten (OpenCode,
+Claude Code, Codex und ähnlichen) zusammen mit dir erledigen. [`AGENTS.md`](AGENTS.md) ist für solche
+Assistenten geschrieben: Die Datei führt auch Nicht-Techniker Schritt für Schritt durch Voraussetzungen,
+`config.json`, Passwortdatei, Zertifikat (und die CA-Installation auf dem Phone über `/ca.crt`), die
+Open-WebUI-Skripte, den ersten Start, das Koppeln von Geräten (Familiengeräte bekommen die Rolle *Familie*)
+und die Fehlersuche. Öffne den locAIdash-Ordner in deinem Assistenten und sag ihm, er soll "locAIdash nach
+AGENTS.md installieren".
+
+Die Anleitung enthält harte Regeln für den Assistenten: Er macht nichts aus dem Internet erreichbar und leitet
+keinen Port weiter, gibt nie Passwörter oder Schlüssel aus, sichert Dateien vor jeder Änderung und fragt dich,
+bevor er die Firewall (`firewall-locaidash.ps1`) anfasst, den Autostart (`install-autostart.ps1`) einrichtet
+oder etwas löscht.
+
+**Open-WebUI-Vorlagen.** In [`templates/open-webui/`](templates/open-webui/) liegen neutrale Start- und
+Stopp-Skripte (`start-owui.ps1`, `stop-owui.ps1`, `owui.config.example.json`), die die Open-WebUI-Knöpfe des
+Dashboards benutzen. Kopiere sie in deinen Open-WebUI-Ordner (`paths.owui_dir`). Sie brauchen keine Konsole und
+fragen nichts ab, starten `open-webui.exe serve` im Hintergrund mit sauberer Python-Umgebung, schreiben Logs und
+eine PID-Datei, warten auf Port und `/health` und melden eindeutige Exit-Codes. Fehlt das Skript, sagt das
+Dashboard es sofort und verweist auf die Vorlagen; stürzt es ab, zeigt der Knopf den Exit-Code und die letzten
+Logzeilen, statt drei Minuten zu warten. Siehe die [Vorlagen-README](templates/open-webui/README.md).
 ## Starten und Stoppen
 
 ```powershell

@@ -63,6 +63,7 @@ If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://
 - [HTTPS](#https)
 - [Requirements](#requirements)
 - [Setup](#setup)
+- [Install with an AI assistant](#install-with-an-ai-assistant)
 - [Start and stop](#start-and-stop)
 - [Firewall](#firewall)
 - [Device pairing](#device-pairing)
@@ -289,6 +290,26 @@ a warning once per session.
 
 `config.json`, `data/` (device store and TLS keys), and `logs/` are git-ignored.
 
+## Install with an AI assistant
+
+Prefer not to do the setup by hand? Let an AI coding assistant (OpenCode, Claude Code, Codex and similar)
+do it together with you. [`AGENTS.md`](AGENTS.md) is written for such assistants: it walks a non-technical
+user step by step through the prerequisites, `config.json`, the password file, the certificate (and
+installing the CA on phones via `/ca.crt`), the Open WebUI scripts, the first start, device pairing
+(family devices get the *Familie* role) and troubleshooting. Open the locAIdash folder in your assistant
+and ask it to "install locAIdash following AGENTS.md".
+
+The guide has hard rules for the assistant: it never exposes anything to the internet or forwards a port, never
+prints passwords or keys, backs up files before changing them, and asks you before it touches the firewall
+(`firewall-locaidash.ps1`), sets up autostart (`install-autostart.ps1`) or deletes anything.
+
+**Open WebUI templates.** [`templates/open-webui/`](templates/open-webui/) contains neutral start and stop
+scripts (`start-owui.ps1`, `stop-owui.ps1`, `owui.config.example.json`) that the dashboard's Open WebUI
+buttons use. Copy them into your Open WebUI folder (`paths.owui_dir`). They need no console and no prompts,
+start `open-webui.exe serve` in the background with a clean Python environment, write logs and a pid file,
+wait for the port and `/health`, and report distinct exit codes. If the script is missing, the dashboard says
+so at once and points to the templates; if it crashes, the button shows the exit code and the last log lines
+instead of waiting three minutes. See the [template README](templates/open-webui/README.md).
 ## Start and stop
 
 ```powershell

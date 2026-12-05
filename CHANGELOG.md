@@ -3,7 +3,26 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **`AGENTS.md`**: install guide for AI coding agents (OpenCode, Claude Code, Codex, ...) that walks a
+  non-technical user through installing locAIdash on Windows: prerequisites, `config.json`, password file,
+  certificate and CA download for phones, Open WebUI scripts, first start, pairing (family devices get the
+  *Familie* role) and troubleshooting. Hard rules: nothing is exposed to the internet, no secrets are printed,
+  backups before changes, firewall and autostart only after asking. New README section "Install with an AI
+  assistant" (EN/DE).
+- **Open WebUI templates** in `templates/open-webui/`: `start-owui.ps1`, `stop-owui.ps1` and
+  `owui.config.example.json`. Neutral and non-interactive (no prompts, no console needed), clean Python
+  environment, logs and pid file, wait for port and `/health`, distinct exit codes, optional SearXNG step,
+  stop script that only stops the Open WebUI process.
+- The *Sources* page says where to get the Open WebUI start script when `start-owui.ps1` is missing.
 
+### Fixed
+- The Open WebUI start button could wait three minutes and then report only a timeout when the start script
+  died at once (interactive script without a console, empty log). The dashboard now reports a missing script
+  immediately, runs the script with a hidden console instead of none, keeps and watches the child process,
+  and returns its exit code plus the last log lines as soon as it ends early. The log always gets a header
+  line, the dashboard's own Python variables (`PYTHONHOME`, `PYTHONPATH`, `VIRTUAL_ENV`) are not passed on,
+  and a restart no longer stops a running Open WebUI if it cannot be started again.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL
