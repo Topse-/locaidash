@@ -383,5 +383,52 @@ class Engines(unittest.TestCase):
         self.assertTrue(len(list(TMP.glob("config.json.bak-*"))) >= 5)
 
 
+    def test_5_exclusivity_switch(self):
+        self.assertFalse(L.sources_exclusive({"exclusive": "no"})["ok"])
+        self.assertTrue(L.ENGINE_EXCLUSIVE)
+        oid, lid = self.add("ollama", self.ol.port), self.add("lmstudio", self.lm.port)
+        self.ol.loaded, self.lm.loaded = ["qwen3:8b"], []
+        r = L.sources_exclusive({"exclusive": False})
+        self.assertTrue(r["ok"], r)
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertIs(cfg["engine_exclusive"], False)
+        self.assertFalse(L.models_payload()["exclusive"])
+        # off: nothing is stopped or unloaded, both engines hold a model
+        L.DRY_RUN = False
+        r = L.act_engine_load({"engine": lid, "model": "gemma-3-12b"})
+        self.assertTrue(r["ok"], r)
+        self.assertNotIn("needs_confirm", r)
+        self.assertEqual((self.ol.loaded, self.lm.loaded), (["qwen3:8b"], ["gemma-3-12b"]))
+        self.assertIsNone(r["warning"])
+        # VRAM check warns only (in use + estimate > total), never blocks
+        met = L.metrics
+        L.metrics = lambda lang="de": {"gpu": {"ok": True, "used_mib": 12000, "total_mib": 16303}, "ram": {}}
+        try:
+            self.lm.loaded = []
+            r = L.act_engine_load({"engine": lid, "model": "gemma-3-12b"})
+            self.assertTrue(r["ok"], r)
+            self.assertIn("Warnung: VRAM knapp", r["message"])
+            self.assertIn("Warning: VRAM tight", L.tr(r["message"], "en"))
+            self.assertFalse(L.act_engine_load({"engine": oid, "model": "huge:70b"})["ok"])  # larger than the GPU
+        finally:
+            L.metrics = met
+        # Basalt while Strata holds a model: no confirm, Strata is not stopped (dry run)
+        L.DRY_RUN = True
+        gh = L.gpu_holders
+        L.gpu_holders = lambda: {"strata_procs": [], "strata_serving": True, "strata_holds": True, "basalt_holds": False}
+        try:
+            (L.BASALT_MODELS / "m.basalt").write_bytes(b"x" * 1024)
+            r = L.act_model_start({"engine": "basalt", "model": "m.basalt"})
+            self.assertTrue(r.get("dry_run"), r)
+            self.assertNotIn("Strata wuerde gestoppt", r["message"])
+            self.assertTrue(L.sources_exclusive({"exclusive": True})["ok"])
+            self.assertTrue(L.act_model_start({"engine": "basalt", "model": "m.basalt"}).get("needs_confirm"))
+        finally:
+            L.gpu_holders = gh
+        for eid in (oid, lid):
+            L.sources_engine({"op": "delete", "id": eid})
+        self.assertIs(json.loads((TMP / "config.json").read_text(encoding="utf-8"))["engine_exclusive"], True)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

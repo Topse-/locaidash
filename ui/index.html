@@ -396,6 +396,7 @@ const I18N = {
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
   wol_t:"PC aus?",wol_txt:"locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Wake-on-LAN geht über den Router, z. B. in der Fritzbox unter Heimnetz → Netzwerk → Gerät → „Computer starten“.",wol_link:"Fritzbox öffnen",
+  lock_off:"Sperre ausgeschaltet: mehrere Engines dürfen gleichzeitig Modelle halten.",c_vram_warn:"Achtung: Das Modell passt voraussichtlich nicht mehr in den freien VRAM.",
   est_unknown:"VRAM-Bedarf unbekannt · frei {f} von {t} GB",others:"anderen Engines",unreachable:"nicht erreichbar",unload:"Entladen",
   c_unload2:"{o} hält gerade ein Modell. Zuerst dort entladen/stoppen und dann {e} laden?",c_eunload:"Modell in {e} entladen?",
   bk_t:"Sicherung",bk_btn:"Sicherung starten",bk_running:"läuft",bk_ok:"OK",bk_err:"{n} Fehler",bk_none:"keine",
@@ -429,6 +430,7 @@ const I18N = {
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
   wol_t:"PC off?",wol_txt:"locAIdash runs on this PC and cannot wake it up itself. Use Wake-on-LAN on your router, e.g. in the Fritzbox under Home Network → Network → device → “Start computer”.",wol_link:"Open Fritzbox",
+  lock_off:"Lock switched off: several engines may hold models at the same time.",c_vram_warn:"Warning: the model probably no longer fits into the free VRAM.",
   est_unknown:"VRAM need unknown · free {f} of {t} GB",others:"other engines",unreachable:"not reachable",unload:"Unload",
   c_unload2:"{o} is holding a model. Unload/stop it first and then load {e}?",c_eunload:"Unload the model in {e}?",
   bk_t:"Backup",bk_btn:"Start backup",bk_running:"running",bk_ok:"OK",bk_err:"{n} errors",bk_none:"none",
@@ -523,18 +525,18 @@ function renderS(s){
     mc.classList.add("idle"); $("modelName").textContent = t("loading"); $("modelMeta").textContent = s.model.engine;
   } else { mc.classList.add("idle"); $("modelName").textContent = t("no_model"); $("modelMeta").textContent = ""; }
   // engines
-  const b = sv.basalt || {}, st = sv.strata || {};
+  const b = sv.basalt || {}, st = sv.strata || {}, ex = s.exclusive !== false;
   const bP = $("pBasalt"), sP = $("pStrata");
   bP.className = "pill"; sP.className = "pill";
   if (b.up) { bP.textContent = b.loading ? t("loading") : t("active"); bP.classList.add("on"); }
-  else if (lk.strata_holds) { bP.textContent = t("locked"); bP.classList.add("lockp"); } else bP.textContent = t("off");
+  else if (ex && lk.strata_holds) { bP.textContent = t("locked"); bP.classList.add("lockp"); } else bP.textContent = t("off");
   if (st.up) { sP.textContent = t("active"); sP.classList.add("on"); }
-  else if (lk.basalt_holds) { sP.textContent = t("locked"); sP.classList.add("lockp"); } else sP.textContent = t("off");
+  else if (ex && lk.basalt_holds) { sP.textContent = t("locked"); sP.classList.add("lockp"); } else sP.textContent = t("off");
   renderEngines(s.engines);
   $("sModel").textContent = st.model || (st.up ? t("app_only") : t("strata_in_app"));
-  $("lockState").textContent = lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
-  document.querySelectorAll('#engBasalt [data-act="basalt_start"],#engBasalt [data-act="basalt_switch"]').forEach(x => x.disabled = !!lk.strata_holds);
-  document.querySelector('#engStrata [data-act="strata_start"]').disabled = !!lk.basalt_holds;
+  $("lockState").textContent = !ex ? t("lock_off") : lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
+  document.querySelectorAll('#engBasalt [data-act="basalt_start"],#engBasalt [data-act="basalt_switch"]').forEach(x => x.disabled = ex && !!lk.strata_holds);
+  document.querySelector('#engStrata [data-act="strata_start"]').disabled = ex && !!lk.basalt_holds;
   $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
   const sel = $("bmodel"), cur = sel.value, ms = s.basalt_models || [];
   if (sel.options.length !== ms.length) {
@@ -664,7 +666,7 @@ function renderEst(){
   const items = pickItems(), it = items[+$("pickSel").value], g = (mdl && mdl.gpu) || {};
   const est = $("pickEst"), used = $("pickUsed"), need = $("pickNeed");
   if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
-  const o = othersVram(it), freeNow = g.free_mib, freeAfter = o.any && o.mib ? freeNow + o.mib : null;
+  const o = othersVram(it), freeNow = g.free_mib, freeAfter = mdl.exclusive !== false && o.any && o.mib ? freeNow + o.mib : null;
   const avail = freeAfter != null ? freeAfter : freeNow, e = it.est;
   let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : t("est_unknown", {f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)});
   if (freeAfter != null) s += t("est_after", {o: t("others"), a: nf(freeAfter/1024,1)});
@@ -680,7 +682,7 @@ async function loadModels(){ try { mdl = await api("/api/models"); renderPicker(
 $("pickSel").addEventListener("change", renderEst);
 $("pickBtn").addEventListener("click", async () => {
   const it = pickItems()[+$("pickSel").value]; if (!it) return;
-  if (!confirm(t("c_model", {m: it.label, e: it.ename}))) return;
+  if (!confirm(t("c_model", {m: it.label, e: it.ename}) + (mdl.exclusive === false && $("pickEst").classList.contains("bad") ? "\n\n" + t("c_vram_warn") : ""))) return;
   const b = $("pickBtn"); b.disabled = true; msg(t("working"));
   try {
     const body = {action: "engine_load", engine: it.engine, model: it.model};

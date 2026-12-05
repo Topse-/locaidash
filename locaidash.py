@@ -113,6 +113,9 @@ HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
 HIST_HOURS = max(1, min(48, int(HIST_CFG.get("hours", 6))))
 # model picker: VRAM estimate = model file size + overhead (KV cache, CUDA context), overridable per model
 VRAM_OVERHEAD_MIB = int(CFG.get("vram_overhead_mib", 1500))
+# Only one engine holds a model at a time (default). Can be switched off on the Sources page (PC only)
+# for machines with enough VRAM; then nothing is stopped/unloaded before a load, the VRAM check only warns.
+ENGINE_EXCLUSIVE = CFG.get("engine_exclusive", True) is not False
 VRAM_ESTIMATES = {str(k): int(v) for k, v in (CFG.get("vram_estimates_mib") or {}).items()}
 # backup: runs ONE predefined script with predefined arguments from the config (nothing from the request)
 BACKUP_CFG = CFG.get("backup") or {}
@@ -861,7 +864,7 @@ def status_payload(max_age: float = 8.0) -> dict:
             held = next((x for x in engines if x["loaded"]), None)
             if held:
                 model = {"engine": held["name"], "name": held["loaded"][0], "ctx": None}
-        data = {"time": now_str(), "services": sv, "lock": holders, "model": model, "engines": engines,
+        data = {"time": now_str(), "services": sv, "lock": holders, "exclusive": ENGINE_EXCLUSIVE, "model": model, "engines": engines,
                 "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str()}
         _ST.update(t=time.time(), data=data)
         return data
@@ -1329,10 +1332,10 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
     names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
     if model_file not in names:
         return {"ok": False, "message": "Unbekanntes Modell."}
-    blk = custom_block_message("basalt")
+    blk = custom_block_message("basalt") if ENGINE_EXCLUSIVE else None
     if blk:
         return {"ok": False, "message": blk}
-    if holders["strata_holds"]:
+    if ENGINE_EXCLUSIVE and holders["strata_holds"]:
         who = ", ".join(holders["strata_procs"]) or "Port 18500"
         return {"ok": False, "message": f"Gesperrt: Strata laeuft ({who}). Basalt und Strata duerfen nicht gleichzeitig "
                                         "ein Modell halten (16 GB VRAM). Zuerst Strata stoppen."}
@@ -1350,7 +1353,7 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
         if code == 2:
             return {"ok": False, "message": ld.get("message") or "Gesperrt durch Strata."}
         stop_basalt_tree()
-    if gpu_holders()["strata_holds"]:
+    if ENGINE_EXCLUSIVE and gpu_holders()["strata_holds"]:
         return {"ok": False, "message": "Gesperrt: Strata laeuft inzwischen. Basalt nicht gestartet."}
     pid = start_basalt_server(model_path)
     ok = wait_port(8080, True, 180)
@@ -1418,6 +1421,7 @@ def models_payload() -> dict:
     return {"gpu": {"ok": bool(g.get("ok")), "total_mib": total, "used_mib": used,
                     "free_mib": (total - used) if g.get("ok") else None},
             "holders": {"basalt": holders["basalt_holds"], "strata": holders["strata_holds"]},
+            "exclusive": ENGINE_EXCLUSIVE,
             "engine_vram_mib": per,
             "basalt": basalt,
             # Strata: read-only, only the model it is currently serving (chosen in the Strata app)
@@ -1471,7 +1475,8 @@ def act_model_start(body: dict) -> dict:
     kind = "switch" if gpu_holders()["basalt_holds"] else "start"
     return load_exclusive("basalt", "Basalt", bool(body.get("unload_other")),
                           [f"Basalt wuerde gestartet: Modell {model} ({kind})"],
-                          lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model))
+                          lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model),
+                          est_mib=vram_estimate(model, (BASALT_MODELS / model).stat().st_size)[0])
 
 
 # ---------------------------------------------------------------- user-added engines (v0.3, experimental)
@@ -1700,7 +1705,30 @@ def free_holder(h: dict) -> dict:
     return engine_unload(h["engine"], h["loaded"])
 
 
-def load_exclusive(eid: str, label: str, confirmed: bool, load_steps: list[str], do_load) -> dict:
+def vram_warning(est_mib: int | None) -> str | None:
+    """Exclusivity off: warn (never block) when the VRAM in use plus the new model's estimate exceeds the GPU."""
+    g = metrics().get("gpu") or {}
+    used, total = g.get("used_mib"), g.get("total_mib")
+    if est_mib and used is not None and total and used + est_mib > total:
+        return (f"Warnung: VRAM knapp: belegt {used} MiB + geschaetzt {est_mib} MiB = {used + est_mib} MiB "
+                f"von {total} MiB.")
+    return None
+
+
+def load_shared(load_steps: list[str], do_load, est_mib: int | None) -> dict:
+    """Exclusivity switched off: load without stopping/unloading any other engine."""
+    warn = vram_warning(est_mib)
+    head = [warn] if warn else []
+    if DRY_RUN:
+        steps = head + load_steps
+        return {"ok": True, "dry_run": True, "plan": steps, "warning": warn, "message": "DRY-RUN: " + "\n".join(steps)}
+    r = do_load()
+    return {"ok": bool(r.get("ok")), "warning": warn, "message": "\n".join(x for x in head + [r.get("message", "")] if x)}
+
+
+def load_exclusive(eid: str, label: str, confirmed: bool, load_steps: list[str], do_load, est_mib: int | None = None) -> dict:
+    if not ENGINE_EXCLUSIVE:
+        return load_shared(load_steps, do_load, est_mib)
     holders = other_holders(eid)
     blockers = [h["name"] for h in holders if not h["can_unload"]]
     if blockers:
@@ -1748,7 +1776,9 @@ def act_engine_load(body: dict) -> dict:
         return {"ok": False, "message": f"{e['name']} ist nicht erreichbar."}
     if model not in {m["id"] for m in pr["models"]}:
         return {"ok": False, "message": "Unbekanntes Modell."}
-    blk = vram_block(model, next((m["size"] for m in pr["models"] if m["id"] == model), 0))
+    size = next((m["size"] for m in pr["models"] if m["id"] == model), 0)
+    est = vram_estimate(model, size)[0] if (size or model in VRAM_ESTIMATES) else None
+    blk = vram_block(model, size)
     if blk:
         return {"ok": False, "message": blk}
     if model in pr["loaded"] and len(pr["loaded"]) == 1:
@@ -1757,10 +1787,10 @@ def act_engine_load(body: dict) -> dict:
     others_here = [m for m in pr["loaded"] if m != model]
 
     def do():
-        if others_here and ENGINE_TYPES[e["type"]]["can_unload"]:
+        if ENGINE_EXCLUSIVE and others_here and ENGINE_TYPES[e["type"]]["can_unload"]:
             engine_unload(e, others_here)
         return engine_load_one(e, model)
-    return load_exclusive(e["id"], e["name"], bool(body.get("unload_other")), steps, do)
+    return load_exclusive(e["id"], e["name"], bool(body.get("unload_other")), steps, do, est)
 
 
 def custom_block_message(exclude: str) -> str | None:
@@ -1948,10 +1978,10 @@ def refresh_after_strata(restart_oc: bool, restart_owui: bool) -> str:
 
 def act_strata(kind: str) -> dict:
     if kind == "start":
-        if gpu_holders()["basalt_holds"]:
+        if ENGINE_EXCLUSIVE and gpu_holders()["basalt_holds"]:
             return {"ok": False, "message": "Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein "
                                             "Modell halten (16 GB VRAM). Zuerst Basalt stoppen."}
-        blk = custom_block_message("strata")
+        blk = custom_block_message("strata") if ENGINE_EXCLUSIVE else None
         if blk:
             return {"ok": False, "message": blk}
         if not STRATA_DESKTOP.exists():
@@ -2324,6 +2354,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"(.+?) ist nicht erreichbar\.", r"\1 is not reachable."),
     (r"Unbekannte Engine\.", "Unknown engine."),
     (r"Unbekannter Engine-Typ\.", "Unknown engine type."),
+    (r"Warnung: VRAM knapp: belegt (\d+) MiB \+ geschaetzt (\d+) MiB = (\d+) MiB von (\d+) MiB\.",
+     r"Warning: VRAM tight: \1 MiB in use + \2 MiB estimated = \3 MiB of \4 MiB."),
     (r"Zu gross: (.+?) braucht etwa (\d+) MiB VRAM, die GPU hat (\d+) MiB\.", r"Too large: \1 needs about \2 MiB VRAM, the GPU has \3 MiB."),
     (r"Zu viele Engines\.", "Too many engines."),
     (r"Ungueltiger Name\.", "Invalid name."),
@@ -2426,7 +2458,7 @@ def sources_payload(local: bool) -> dict:
             item["fields"] = {k: str(_P.get(k) or "") for k in st["fields"]}
             item["field_kinds"] = st["fields"]
         out.append(item)
-    res = {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"])}
+    res = {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"]), "exclusive": ENGINE_EXCLUSIVE}
     if local:
         res["engine_types"] = [{"type": k, "name": v["name"], "default_port": v["default_port"],
                                 "can_load": v["can_load"]} for k, v in ENGINE_TYPES.items()]
@@ -2468,6 +2500,22 @@ def validate_engine(body: dict, current_id: str | None = None) -> tuple[dict | N
     if err:
         return None, err
     return {"name": name, "base_url": url, "api_key_file": key or ""}, None
+
+
+def sources_exclusive(body: dict) -> dict:
+    """Localhost only: switch the one-engine rule on or off (config.json backup before the write)."""
+    global ENGINE_EXCLUSIVE
+    v = body.get("exclusive")
+    if not isinstance(v, bool):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+
+    def mut(d):
+        d["engine_exclusive"] = v
+    bak = config_write(mut)
+    ENGINE_EXCLUSIVE = v
+    status_invalidate()
+    log_action(f"Engine-Sperre {'an' if v else 'aus'}")
+    return {"ok": True, "exclusive": v, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
 def sources_engine(body: dict) -> dict:
@@ -2886,6 +2934,9 @@ T = {
         "set_key": "API-Key-Datei (optional, absoluter Pfad)", "set_add": "Hinzufügen", "set_del": "Entfernen", "set_del_c": "Engine „{n}“ entfernen?",
         "set_sugg": "Automatisch gefunden:", "set_take": "Übernehmen", "set_eng_edit": "Name, Adresse, Key-Datei (nur am PC)", "set_engine": "KI-Engine",
         "set_reach": "erreichbar", "set_unreach": "nicht erreichbar", "set_noload": "nur Status, Modell und Geschwindigkeitstest",
+        "set_ex_t": "Nur eine Engine hält ein Modell", "set_ex_on": "Sperre an (empfohlen)",
+        "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Ändern nur direkt am PC.",
+        "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
         "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
@@ -2917,6 +2968,9 @@ T = {
         "set_key": "API key file (optional, absolute path)", "set_add": "Add", "set_del": "Remove", "set_del_c": "Remove engine “{n}”?",
         "set_sugg": "Detected automatically:", "set_take": "Use", "set_eng_edit": "Name, address, key file (PC only)", "set_engine": "AI engine",
         "set_reach": "reachable", "set_unreach": "not reachable", "set_noload": "status, model and speed test only",
+        "set_ex_t": "Only one engine holds a model", "set_ex_on": "Lock on (recommended)",
+        "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Can only be changed directly at the PC.",
+        "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
         "qr_nohost": "The QR code needs a host name: set pair_host or allowed_hosts in the config.",
@@ -3063,7 +3117,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
     keys = ("set_found", "set_missing", "set_port_up", "set_port_down", "set_on", "set_up", "set_down",
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
-            "set_reach", "set_unreach", "set_noload")
+            "set_reach", "set_unreach", "set_noload", "set_ex_off_c")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
             f'<p id="exp" style="border:1px solid #b98a1e;border-radius:10px;padding:8px 10px;color:#f0c35a">⚠ {t["set_exp"]}</p>'
@@ -3071,13 +3125,18 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             f'<div class="err" id="msg"></div></div>'
             + (f'<div class="card" id="addcard"><h2 style="margin-top:0">{t["set_eng_t"]}</h2><div id="sugg"></div>'
                f'<form class="edit" id="addf"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
+            + f'<div class="card"><h2 style="margin-top:0">{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl"'
+            + ('' if local else ' disabled') + f'> {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
               "function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}"
               "function fm(s,o){for(var k in o)s=s.replace('{'+k+'}',o[k]);return s;}"
               "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';}"
               "async function post(u,b){var r=await fetch(u,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
-              "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();return j;});}"
+              "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();document.getElementById('excl').checked=j.exclusive!==false;return j;});}"
+              "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
+              "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
+              "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
               "function inp(f,name,label,val,ph){var w=el('label',null,label);var i=el('input');i.name=name;i.value=val||'';if(ph)i.placeholder=ph;i.maxLength=260;w.appendChild(i);f.appendChild(w);return i;}"
               "function engForm(s){var f=el('form','edit');f.appendChild(el('small',null,M.set_eng_edit));"
               "inp(f,'name',M.set_name,s.fields.name);inp(f,'base_url',M.set_url,s.fields.base_url);inp(f,'api_key_file',M.set_key,s.fields.api_key_file,M.set_empty);"
@@ -3498,7 +3557,7 @@ class Handler(BaseHTTPRequestHandler):
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)
             return
-        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine"):
+        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive"):
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
@@ -3508,12 +3567,13 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             if not isinstance(body, dict):
                 body = {}
-            if path in ("/api/sources/edit", "/api/sources/engine"):
+            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive"):
                 if not (ctx["local"] and s["local"]):
                     log_action(f"Abgelehnt: Quellen bearbeiten von {ctx['ip']} (nicht localhost)")
                     self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
                     return
-                res = sources_edit(body) if path == "/api/sources/edit" else sources_engine(body)
+                res = (sources_edit if path == "/api/sources/edit" else
+                       sources_engine if path == "/api/sources/engine" else sources_exclusive)(body)
             else:
                 res = sources_set_state(body)
             res["message"] = tr(res.get("message", ""), lang)
