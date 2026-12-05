@@ -37,7 +37,8 @@ If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://
   images from the internet. Links in the UI (for example to Open WebUI or your router) are
   only followed when you tap them.
 - **LAN/VPN only.** Reachable only from the networks you allow in `config.json`.
-- **Your data stays on your PC.** Device pairings, logs and settings live in `data/`, `logs/`
+- **Your data stays on your PC.** Device pairings, logs, settings, the metrics history and
+  speed test results live in `data/`, `logs/`
   and `config.json` (plus the password file you choose). Logs can contain the IP addresses
   and labels of your own devices; they never leave the PC.
 - No personal data is sent to the developer or to any third party; you stay in control of
@@ -60,6 +61,9 @@ If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://
 - [Start and stop](#start-and-stop)
 - [Firewall](#firewall)
 - [Device pairing](#device-pairing)
+- [Roles](#roles)
+- [Install as an app](#install-as-an-app)
+- [Test mode (dry run)](#test-mode-dry-run)
 - [Password and lockout](#password-and-lockout)
 - [CSRF and browser protections](#csrf-and-browser-protections)
 - [Resource use](#resource-use)
@@ -89,13 +93,28 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
 ## Features
 
 - Live performance: dual rings for VRAM + RAM and GPU + CPU load, GPU temperature
-  and power draw (`nvidia-smi`), and a GPU load history. Metrics are polled only
-  while a page is open.
+  and power draw (`nvidia-smi`).
+- **History graphs**: GPU temperature, power, load and RAM/VRAM over the last 1, 3
+  or 6 hours. Sampled every 30 s into a small ring buffer in `data/`; drawn as
+  inline SVG (no chart library, nothing loaded from the internet).
 - AI engines: Basalt (start / switch model / stop) and Strata (start / stop) with
   a hard lock — only one engine may hold a model in VRAM.
+- **Model picker (Basalt)**: lists the models in `C:\basalt\models`, shows an
+  estimated VRAM need next to the free VRAM, and starts the chosen model with one
+  tap. If Strata holds a model, locAIdash asks first and then stops Strata before
+  Basalt starts — both engines never hold a model at the same time.
+- **Strata**: shows the model Strata is currently serving (read-only) and starts
+  the Strata app. The model is chosen in the Strata app itself: Strata's open API
+  only serves its current model, and locAIdash deliberately does not use the
+  Strata CLI or any unofficial API, so your app settings are never bypassed.
 - Currently loaded model with context size, plus a built-in speed test (tok/s)
-  against the active engine's OpenAI-compatible `/v1` endpoint.
-- Services: Open WebUI, SearXNG, OpenCode server.
+  against the active engine's OpenAI-compatible `/v1` endpoint. The last 50
+  results are stored locally in `data/speedtests.json` and shown as a history.
+- Services with traffic lights: Open WebUI, SearXNG and OpenCode server — green
+  (port open and HTTP answers), amber (port open, no proper answer), grey (off) —
+  each with start / restart / stop through the configured scripts.
+- **Backup button** (admin only): runs your own backup script from `config.json`
+  after a confirmation and shows the last run and its result.
 - **AI Full Stop**: stops all AI services (and WSL if it is running) — for example
   before gaming — and warns if VRAM is still in use afterwards.
 - Power: sleep, restart and shutdown (30 second delay, cancellable), each with
@@ -104,9 +123,15 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
   starts WSL).
 - Log viewer (secrets are masked) and quick links.
 - Phone: compact overview with collapsible sections. Desktop: everything on one screen.
-
-Known limitation: action result messages from the backend are currently German only.
-The rest of the UI can be switched between German and English at any time.
+- **Install as an app (PWA)** on the phone's home screen. The service worker caches
+  only the icons, the manifest and a static offline page; pages and API answers
+  behind the login are never cached.
+- **Roles**: each paired device is *admin* or *family* (see [Roles](#roles)).
+- **QR pairing**: the `/devices` page on the PC shows a QR code with a one-time link.
+- German and English, chosen from the browser language, with a manual toggle; also
+  for the messages that actions return.
+- Wake-on-LAN hint: locAIdash runs on the PC it controls, so it cannot wake that PC.
+  Use your router for that (for example the Fritzbox "Start computer" button).
 
 ## Security model
 
@@ -253,6 +278,40 @@ to the Public profile.
 Approval works only from a loopback connection on the PC, so a device on the LAN
 cannot approve itself.
 
+**With a QR code:** the `/devices` page shows a QR code. Scan it with the phone
+camera; the phone opens a one-time link (valid 10 minutes, usable once) and the
+request appears on the PC, marked *via QR*. It still has to be approved there.
+The link uses `pair_host` from `config.json`, or the first non-local entry in
+`allowed_hosts`.
+
+## Roles
+
+Each paired device has a role, chosen when you approve it and changeable later on
+`/devices`:
+
+- **admin**: everything.
+- **family**: sees the status, graphs and the loaded model. It cannot shut down,
+  restart services, run the backup, see logs or change anything. Optionally it may
+  start models (`roles.family_can_start_models`) and run the speed test
+  (`roles.family_can_speedtest`); both are off by default.
+
+The server checks the role on every request; hidden buttons are only a convenience.
+Devices paired before v0.2.0 are admins. The PC itself (localhost) is always admin.
+
+## Install as an app
+
+Open locAIdash on the phone and choose *Add to Home screen* (Android: browser menu
+→ *Install app*; iPhone: Share → *Add to Home Screen*). The phone must trust the
+locAIdash certificate (see [HTTPS](#https)), otherwise the browser does not allow
+the service worker.
+
+## Test mode (dry run)
+
+With `"dry_run": true` in `config.json`, locAIdash never starts or stops anything.
+Every action, the speed test and the backup only report what they would do,
+including the exact predefined commands. This is useful for trying the dashboard
+or testing changes.
+
 ## Password and lockout
 
 After a device is paired, every visit still needs the password (until a session
@@ -277,7 +336,8 @@ pointed to by `password_file`.
 
 The server is a single Python process (started with `pythonw`, no console window).
 It typically uses around **35 MB of RAM**. Live metrics are polled only while a
-browser page is open.
+browser page is open. For the history graphs, one `nvidia-smi` query runs every
+30 seconds in the background (`history.interval_s`).
 
 ## Configuration
 
@@ -295,6 +355,13 @@ See `config.example.json` for a complete template. Important keys:
 | `tls.enabled` | Must stay `true` for HTTPS |
 | `tls.cert` / `tls.key` | Server certificate and key (default under `data/tls/`) |
 | `tls.extra_san` | Extra DNS names for the certificate, for example `my-pc` |
+| `pair_host` | Host name used in the pairing QR code (default: first non-local `allowed_hosts` entry) |
+| `roles` | `family_can_start_models`, `family_can_speedtest` (both `false` by default) |
+| `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs |
+| `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |
+| `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
+| `backup` | `script`, `args` and `target_dir` of your own backup script (optional) |
+| `dry_run` | `true` = test mode, nothing is started or stopped |
 
 ## License
 

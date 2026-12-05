@@ -37,7 +37,8 @@ Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](
   oder Bilder aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI oder zum
   Router) werden nur geöffnet, wenn du sie antippst.
 - **Nur LAN/VPN.** Erreichbar nur aus den Netzen, die du in `config.json` erlaubst.
-- **Deine Daten bleiben auf deinem PC.** Gerätekopplungen, Protokolle und Einstellungen liegen in
+- **Deine Daten bleiben auf deinem PC.** Gerätekopplungen, Protokolle, Einstellungen, der Messwert-Verlauf und
+  Speed-Test-Ergebnisse liegen in
   `data/`, `logs/` und `config.json` (dazu die Passwortdatei, die du wählst). Protokolle können die
   IP-Adressen und Bezeichnungen deiner eigenen Geräte enthalten; sie verlassen den PC nicht.
 - Es werden keine personenbezogenen Daten an den Entwickler oder an Dritte gesendet; du behältst
@@ -61,6 +62,9 @@ Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](
 - [Starten und Stoppen](#starten-und-stoppen)
 - [Firewall](#firewall)
 - [Geräte koppeln](#geräte-koppeln)
+- [Rollen](#rollen)
+- [Als App installieren](#als-app-installieren)
+- [Testmodus (Trockenlauf)](#testmodus-trockenlauf)
 - [Passwort und Sperre](#passwort-und-sperre)
 - [CSRF und Browser-Schutz](#csrf-und-browser-schutz)
 - [Ressourcenverbrauch](#ressourcenverbrauch)
@@ -90,13 +94,30 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 ## Funktionen
 
 - Live-Leistung: Doppelringe für VRAM + RAM und GPU- + CPU-Last, GPU-Temperatur
-  und Aufnahme (`nvidia-smi`) sowie Verlauf der GPU-Last. Werte werden nur
-  abgefragt, solange eine Seite offen ist.
+  und Aufnahme (`nvidia-smi`).
+- **Verlaufsgrafiken**: GPU-Temperatur, Aufnahme, Last und RAM/VRAM der letzten 1,
+  3 oder 6 Stunden. Alle 30 s in einen kleinen Ringpuffer in `data/` geschrieben;
+  als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts aus dem Internet).
 - AI-Engines: Basalt (Start / Modell wechseln / Stopp) und Strata (Start / Stopp)
   mit einer harten Sperre — nur eine Engine darf ein Modell im VRAM halten.
+- **Modellauswahl (Basalt)**: listet die Modelle in `C:\basalt\models`, zeigt den
+  geschätzten VRAM-Bedarf neben dem freien VRAM und startet das gewählte Modell
+  mit einem Tippen. Hält Strata gerade ein Modell, fragt locAIdash nach und stoppt
+  Strata, bevor Basalt startet — beide Engines halten nie gleichzeitig ein Modell.
+- **Strata**: zeigt das Modell, das Strata gerade bereitstellt (nur lesend), und
+  startet die Strata-App. Das Modell wählst du in der Strata-App selbst: Die offene
+  Schnittstelle von Strata bedient nur das aktuelle Modell, und locAIdash nutzt
+  bewusst weder die Strata-Kommandozeile noch eine inoffizielle Schnittstelle,
+  damit deine Einstellungen in der App nie umgangen werden.
 - Aktuell geladenes Modell mit Kontextgröße, dazu ein integrierter Speed-Test
-  (tok/s) gegen den OpenAI-kompatiblen `/v1`-Endpunkt der aktiven Engine.
-- Dienste: Open WebUI, SearXNG, OpenCode-Server.
+  (tok/s) gegen den OpenAI-kompatiblen `/v1`-Endpunkt der aktiven Engine. Die
+  letzten 50 Ergebnisse werden lokal in `data/speedtests.json` gespeichert und als
+  Verlauf angezeigt.
+- Dienste mit Ampel: Open WebUI, SearXNG und OpenCode-Server — grün (Port offen und
+  HTTP antwortet), gelb (Port offen, keine richtige Antwort), grau (aus) — jeweils
+  mit Start / Neustart / Stopp über die konfigurierten Skripte.
+- **Sicherungs-Knopf** (nur Admin): startet nach Rückfrage dein eigenes
+  Sicherungsskript aus `config.json` und zeigt den letzten Lauf mit Ergebnis.
 - **AI Full Stop**: stoppt alle AI-Dienste (und WSL, falls es läuft) — zum Beispiel
   vor dem Spielen — und warnt, wenn danach noch VRAM belegt ist.
 - Energie: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
@@ -106,10 +127,16 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 - Protokollansicht (Geheimnisse werden maskiert) und Schnell-Links.
 - Handy: kompakte Übersicht mit aufklappbaren Abschnitten. Desktop: alles auf
   einem Bildschirm.
-
-Bekannte Einschränkung: Rückmeldungen zu Aktionen vom Backend sind derzeit nur
-auf Deutsch. Die übrige Oberfläche lässt sich jederzeit zwischen Deutsch und
-Englisch umschalten.
+- **Als App installieren (PWA)** auf dem Startbildschirm des Handys. Der Service
+  Worker speichert nur die Icons, das Manifest und eine statische Offline-Seite;
+  Seiten und API-Antworten hinter der Anmeldung werden nie zwischengespeichert.
+- **Rollen**: Jedes gekoppelte Gerät ist *Admin* oder *Familie* (siehe [Rollen](#rollen)).
+- **QR-Kopplung**: Die Seite `/devices` am PC zeigt einen QR-Code mit Einmal-Link.
+- Deutsch und Englisch, je nach Browsersprache, mit Umschalter; auch für die
+  Rückmeldungen von Aktionen.
+- Hinweis zu Wake-on-LAN: locAIdash läuft auf dem PC, den es steuert, und kann ihn
+  daher nicht aufwecken. Das geht über den Router (zum Beispiel in der Fritzbox
+  mit „Computer starten“).
 
 ## Sicherheitsmodell
 
@@ -266,6 +293,42 @@ das Profil Öffentlich umstellen.
 Die Freigabe funktioniert nur von einer Loopback-Verbindung am PC, ein Gerät im
 LAN kann sich also nicht selbst freigeben.
 
+**Mit QR-Code:** Die Seite `/devices` zeigt einen QR-Code. Mit der Handykamera
+scannen; das Handy öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nutzbar)
+und die Anfrage erscheint am PC mit dem Hinweis *via QR*. Freigeben musst du sie
+weiterhin dort. Der Link nutzt `pair_host` aus `config.json` oder den ersten
+nicht-lokalen Eintrag in `allowed_hosts`.
+
+## Rollen
+
+Jedes gekoppelte Gerät hat eine Rolle. Du wählst sie bei der Freigabe und kannst
+sie später auf `/devices` ändern:
+
+- **Admin**: alles.
+- **Familie**: sieht Status, Grafiken und das geladene Modell. Kann nicht
+  herunterfahren, keine Dienste neu starten, keine Sicherung starten, keine
+  Protokolle sehen und nichts einstellen. Optional darf sie Modelle starten
+  (`roles.family_can_start_models`) und den Speed-Test nutzen
+  (`roles.family_can_speedtest`); beides ist standardmäßig aus.
+
+Der Server prüft die Rolle bei jeder Anfrage; ausgeblendete Knöpfe sind nur
+Komfort. Geräte, die vor v0.2.0 gekoppelt wurden, sind Admins. Der PC selbst
+(localhost) ist immer Admin.
+
+## Als App installieren
+
+locAIdash am Handy öffnen und *Zum Startbildschirm hinzufügen* wählen (Android:
+Browsermenü → *App installieren*; iPhone: Teilen → *Zum Home-Bildschirm*). Das
+Handy muss dem locAIdash-Zertifikat vertrauen (siehe [HTTPS](#https)), sonst
+erlaubt der Browser den Service Worker nicht.
+
+## Testmodus (Trockenlauf)
+
+Mit `"dry_run": true` in `config.json` startet oder stoppt locAIdash nichts. Jede
+Aktion, der Speed-Test und die Sicherung melden nur, was sie tun würden, samt den
+genauen, fest hinterlegten Befehlen. Praktisch zum Ausprobieren oder zum Testen
+von Änderungen.
+
 ## Passwort und Sperre
 
 Nach dem Koppeln braucht jeder Besuch weiterhin das Passwort (bis ein
@@ -290,7 +353,9 @@ Sitzungs-Cookie gesetzt ist). Ein langes Passwort verwenden (mindestens
 
 Der Server ist ein einzelner Python-Prozess (gestartet mit `pythonw`, ohne
 Konsolenfenster). Er braucht typischerweise etwa **35 MB RAM**. Live-Werte
-werden nur abgefragt, solange eine Browserseite offen ist.
+werden nur abgefragt, solange eine Browserseite offen ist. Für die
+Verlaufsgrafiken läuft im Hintergrund alle 30 Sekunden eine `nvidia-smi`-Abfrage
+(`history.interval_s`).
 
 ## Konfiguration
 
@@ -308,6 +373,13 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `tls.enabled` | Muss für HTTPS `true` bleiben |
 | `tls.cert` / `tls.key` | Serverzertifikat und Schlüssel (Standard unter `data/tls/`) |
 | `tls.extra_san` | Zusätzliche DNS-Namen für das Zertifikat, zum Beispiel `my-pc` |
+| `pair_host` | Hostname im Kopplungs-QR-Code (Standard: erster nicht-lokaler Eintrag in `allowed_hosts`) |
+| `roles` | `family_can_start_models`, `family_can_speedtest` (beide standardmäßig `false`) |
+| `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken |
+| `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |
+| `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
+| `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional) |
+| `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
 
 ## Lizenz
 

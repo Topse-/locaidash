@@ -16,6 +16,7 @@
     "::1",
     "192.168.1.10"
   ],
+  "pair_host": "",
   "links": {
     "openwebui": "http://{host}:3000",
     "fritzbox": "http://192.168.1.1"
@@ -38,6 +39,24 @@
     "prompt": "Write about 150 words about the history of the bicycle. No lists.",
     "max_tokens": 256
   },
+  "roles": {
+    "family_can_start_models": false,
+    "family_can_speedtest": false
+  },
+  "history": {
+    "interval_s": 30,
+    "hours": 6
+  },
+  "vram_overhead_mib": 1500,
+  "vram_estimates_mib": {
+    "Example-Model.basalt": 14000
+  },
+  "backup": {
+    "script": "%USERPROFILE%\\Desktop\\backup\\my-backup.ps1",
+    "args": [],
+    "target_dir": "E:\\Backup"
+  },
+  "dry_run": false,
   "tls": {
     "enabled": true,
     "cert": "data/tls/locaidash.crt",
