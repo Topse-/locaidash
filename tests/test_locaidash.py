@@ -211,6 +211,24 @@ class T(unittest.TestCase):
 
 
 
+    def test_own_ips_and_pair_hint(self):
+        self.assertTrue(L.ip_is_own("127.0.0.1"))
+        self.assertTrue(L.ip_is_own("::1"))
+        real = L.own_ips
+        L.own_ips = lambda: {"192.168.1.10"}
+        try:
+            self.assertTrue(L.ip_is_own("192.168.1.10"))
+            self.assertFalse(L.ip_is_own("192.168.1.11"))
+            html = L.pair_page("de", "n", "csrf-token-value", True)
+            self.assertIn("127.0.0.1:8097", html)
+            self.assertIn("brauchst du keinen Code", html)
+            self.assertIn("http://127.0.0.1:8097", html)
+            en = L.pair_page("en", "n", "csrf-token-value", True)
+            self.assertIn("you don't need a code", en)
+            self.assertNotIn("brauchst du keinen Code", L.pair_page("de", "n", "c", False))
+        finally:
+            L.own_ips = real
+
     def test_home_checkbox_and_sources_toggle(self):
         html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
         self.assertIn('id="exLock"', html)
@@ -568,6 +586,9 @@ class ExclusiveHttp(unittest.TestCase):
     def setUpClass(cls):
         cls._nets = list(L.ALLOWED_NETS)
         L.ALLOWED_NETS.append(__import__("ipaddress").ip_network("192.168.0.0/16"))
+        cls._own = L.own_ips
+        L.own_ips = lambda: {"192.168.1.10"}
+
         class H(L.Handler):
             def client_ip(self):
                 return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
@@ -583,6 +604,7 @@ class ExclusiveHttp(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown()
         L.ALLOWED_NETS[:] = cls._nets
+        L.own_ips = cls._own
 
     def setUp(self):
         L.ENGINE_EXCLUSIVE = True
@@ -668,6 +690,16 @@ class ExclusiveHttp(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(_json.loads(data)["ok"])
         self.assertTrue(L.ENGINE_EXCLUSIVE)
+
+    def test_pair_page_hint_on_own_lan_ip(self):
+        st, hdr, data = self._req("GET", "/pair", headers={"Accept-Language": "de"}, ip="192.168.1.10")
+        self.assertEqual(st, 200, data[:200])
+        html = data.decode()
+        self.assertIn("127.0.0.1:8097", html)
+        self.assertIn("brauchst du keinen Code", html)
+        st, hdr, data = self._req("GET", "/pair", headers={"Accept-Language": "de"}, ip="192.168.1.30")
+        self.assertEqual(st, 200)
+        self.assertNotIn("brauchst du keinen Code", data.decode())
 
 
 if __name__ == "__main__":

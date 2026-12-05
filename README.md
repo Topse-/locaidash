@@ -301,7 +301,9 @@ to the Public profile.
    as on the desktop.
 
 Approval works only from a loopback connection on the PC, so a device on the LAN
-cannot approve itself.
+cannot approve itself. If you open the pairing page via one of the PC's own LAN
+addresses instead of `127.0.0.1`, a hint points you to
+`https://127.0.0.1:<port>/` (configured port), where you do not need a code.
 
 **With a QR code:** the `/devices` page shows a QR code. Scan it with the phone
 camera; the phone opens a one-time link (valid 10 minutes, usable once) and the

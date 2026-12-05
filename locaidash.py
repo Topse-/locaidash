@@ -227,6 +227,46 @@ def ip_is_local(addr: str) -> bool:
         return False
 
 
+def own_ips() -> set[str]:
+    """Non-loopback addresses of this PC (interface names + numeric allowed_hosts). No outbound connections."""
+    found: set[str] = set()
+    names = []
+    try:
+        names.append(socket.gethostname())
+    except Exception:
+        pass
+    for name in names:
+        try:
+            for res in socket.getaddrinfo(name, None):
+                try:
+                    ip = norm_ip(res[4][0])
+                except Exception:
+                    continue
+                if not (ip.is_loopback or ip.is_unspecified or ip.is_multicast):
+                    found.add(str(ip))
+        except Exception:
+            pass
+    for h in ALLOWED_HOSTS:
+        try:
+            ip = norm_ip(h)
+        except ValueError:
+            continue
+        if not ip.is_loopback:
+            found.add(str(ip))
+    return found
+
+
+def ip_is_own(addr: str) -> bool:
+    """True if addr is this PC (loopback or one of its own LAN/VPN addresses)."""
+    try:
+        ip = str(norm_ip(addr))
+    except ValueError:
+        return False
+    if ip_is_local(addr):
+        return True
+    return ip in own_ips()
+
+
 # ================================================================ reused from the original dashboard
 # ---------------------------------------------------------------- helpers
 def run(cmd: list[str], timeout: int = 120, env: dict | None = None, cwd: str | None = None) -> tuple[int, str]:
@@ -3245,6 +3285,7 @@ T = {
         "set_rt_hint": "Nur private LAN-Adressen (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Leer = nur allgemeiner Wake-on-LAN-Hinweis ohne Link. Ändern nur direkt am PC.",
         "set_ex_t": "Nur eine Engine hält ein Modell", "set_ex_on": "Sperre an (empfohlen)",
         "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Handy umschalten.",
+        "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
@@ -3284,6 +3325,7 @@ T = {
         "set_rt_hint": "Private LAN addresses only (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Empty = generic Wake-on-LAN hint without a link. Can only be changed directly at the PC.",
         "set_ex_t": "Only one engine holds a model", "set_ex_on": "Lock on (recommended)",
         "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Admins can also switch the lock on the home screen and from a phone.",
+        "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
@@ -3353,9 +3395,11 @@ def login_page(lang: str, nonce: str, lcsrf: str, err: str = "") -> str:
     return page_shell(lang, t["login_title"], body, nonce)
 
 
-def pair_page(lang: str, nonce: str, lcsrf: str) -> str:
+def pair_page(lang: str, nonce: str, lcsrf: str, own_lan: bool = False) -> str:
     t = T[lang]
-    body = (f'<div class="card"><h1>{t["pair_title"]}</h1><p>{t["pair_intro"]}</p>'
+    # scheme is only http/https, port is an int from the config
+    hint = (f'<p class="ok">{t["pair_on_pc"].format(scheme=SCHEME, port=PORT)}</p>' if own_lan else "")
+    body = (f'<div class="card"><h1>{t["pair_title"]}</h1>{hint}<p>{t["pair_intro"]}</p>'
             f'<div id="step1"><button class="primary" id="req" type="button">{t["pair_btn"]}</button></div>'
             f'<div id="step2" hidden><h2 style="margin-top:16px">{t["pair_code"]}</h2><div class="code" id="code">------</div>'
             f'<p>{t["pair_wait"].format(port=PORT, scheme=SCHEME)}</p></div><div class="err" id="msg"></div></div>')
@@ -3740,7 +3784,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             nonce = secrets.token_urlsafe(16)
             lc, ck = self.lcsrf()
-            self.send_html(200, pair_page(lang, nonce, lc), nonce, ck)
+            self.send_html(200, pair_page(lang, nonce, lc, ip_is_own(ctx["ip"]) and not ip_is_local(ctx["ip"])), nonce, ck)
             return
         if path == "/pair/status":
             if paired:

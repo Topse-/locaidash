@@ -317,7 +317,10 @@ das Profil Öffentlich umstellen.
    am Desktop eingeben.
 
 Die Freigabe funktioniert nur von einer Loopback-Verbindung am PC, ein Gerät im
-LAN kann sich also nicht selbst freigeben.
+LAN kann sich also nicht selbst freigeben. Öffnest du die Kopplungsseite über
+eine der eigenen LAN-Adressen des PCs statt über `127.0.0.1`, erscheint ein
+Hinweis auf `https://127.0.0.1:<Port>/` (konfigurierter Port), wo du keinen Code
+brauchst.
 
 **Mit QR-Code:** Die Seite `/devices` zeigt einen QR-Code. Mit der Handykamera
 scannen; das Handy öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nutzbar)

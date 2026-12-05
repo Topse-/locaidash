@@ -32,6 +32,9 @@ versioning: [SemVer](https://semver.org/).
   off, no other engine is stopped or unloaded before a load (Basalt and Strata may
   run together) and the VRAM check only warns (VRAM in use + new model's estimate
   vs. GPU memory).
+- Pairing page: if the client IP is one of the PC's own LAN addresses (for example
+  opening the dashboard via the LAN IP instead of `127.0.0.1`), a hint points to
+  `127.0.0.1` with the configured port (EN/DE).
 ### Changed
 - Router button is router-neutral: label and URL (`router`) are set on the *Sources*
   page at the PC only, with a `config.json` backup; only `http(s)` to private LAN
