@@ -116,6 +116,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .busy{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
+.picker{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line2)}.picker .btn{width:100%}
+.est{font-size:12px;color:var(--muted);margin:-2px 0 6px;font-variant-numeric:tabular-nums}.est.bad{color:var(--amber)}
+.vbar{position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-bottom:8px;display:flex}
+.vbar i{display:block;height:100%}#pickUsed{background:#3a4450}#pickNeed{background:var(--cyan)}#pickNeed.bad{background:var(--amber)}
 .rng{display:flex;gap:6px;margin-bottom:8px}.rng .btn{flex:1;min-height:34px}.rng .btn.on{color:var(--cyan);border-color:rgba(143,184,180,.5)}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .chart{background:rgba(0,0,0,.22);border:1px solid var(--line2);border-radius:10px;padding:6px 8px;min-width:0}
@@ -149,7 +153,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
  #sec-engines{grid-column:1;grid-row:4}#sec-services{grid-column:2;grid-row:4}
  #sec-status{grid-column:1;grid-row:5}#sec-power{grid-column:2;grid-row:5}#sec-graphs{grid-column:3;grid-row:4}#sec-logs{grid-column:3;grid-row:5}
  #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
- #sec-engines .lock{grid-column:1/-1;margin:0}#sec-engines .engine{margin:0}
+ #sec-engines .lock,#sec-engines .picker{grid-column:1/-1;margin:0}#sec-engines .engine{margin:0}
  #sec-logs .body{display:flex;flex-direction:column;overflow:hidden}#sec-logs .logs{flex:none;height:120px;max-height:none}
  .chart svg{height:54px}
  #sec-engines .body>*{min-width:0}#sec-engines .btn-row{gap:6px}#sec-engines .btn{flex:1 1 0;min-width:0;padding:0 6px;font-size:13px;min-height:40px}
@@ -241,6 +245,13 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       <summary><span data-i18n="engines">AI-Engines</span> <span class="hint" id="hEngines"></span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
+        <div class="picker" id="picker">
+          <div class="engine-h"><h3 data-i18n="pick_t">Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
+          <select class="model-sel" id="pickSel" aria-label="Model"></select>
+          <div class="est" id="pickEst"></div>
+          <div class="vbar"><i id="pickUsed"></i><i id="pickNeed"></i></div>
+          <button class="btn btn-green" id="pickBtn" type="button" data-perm="model_start" data-i18n="pick_start">Ausgewähltes Modell starten</button>
+        </div>
         <div class="lock"><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
         <div class="engine" id="engBasalt">
           <div class="engine-h"><h3>Basalt</h3><span class="pill" id="pBasalt">–</span></div>
@@ -372,6 +383,11 @@ const I18N = {
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
+  pick_t:"Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
+  est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
+  c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
+  strata_pick:"Strata startet mit dem in der Strata-App gewählten Modell.",loaded:"geladen",cfg:"Strata-Konfiguration",
+  files:"Dateien",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
   history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
@@ -394,6 +410,11 @@ const I18N = {
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
+  pick_t:"Choose model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
+  est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
+  c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
+  strata_pick:"Strata starts with the model chosen in the Strata app.",loaded:"loaded",cfg:"Strata configuration",
+  files:"files",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
   history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
 };
 let lang = "de";
@@ -409,7 +430,7 @@ function applyI18n(){
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   $("langBtn").textContent = lang === "de" ? "EN" : "DE";
-  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (spData) renderSpeedHist();
+  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (spData) renderSpeedHist();
 }
 function setLang(l){
   lang = l; try { localStorage.setItem("aib_lang", l); } catch(e) {}
@@ -585,6 +606,62 @@ function renderHist(){
   $("gTo").textContent = rows.length ? tf(last[0]) : "";
   $("hGraphs").textContent = histH + " h";
 }
+// ---- model picker
+let mdl = null;
+function pickItems(){
+  const out = [];
+  if (!mdl) return out;
+  (mdl.basalt || []).forEach(m => out.push({engine: "basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), est: m.est_mib, src: m.est_source, size: m.size_gib}));
+  const s = mdl.strata || {};
+  (s.configured || []).forEach(c => out.push({engine: "strata", model: c.name, label: c.name + " · " + t("cfg"), est: c.vram_reserve_mib || null, src: "config"}));
+  (s.files || []).forEach(f => out.push({engine: "strata", model: f.name, label: f.name + (f.parts > 1 ? " (" + f.parts + " " + t("files") + ")" : ""), est: f.est_mib, src: f.est_source, size: f.size_gib}));
+  return out;
+}
+function renderPicker(){
+  const sel = $("pickSel"), cur = sel.value, items = pickItems();
+  sel.innerHTML = "";
+  ["basalt", "strata"].forEach(e => {
+    const its = items.filter(x => x.engine === e); if (!its.length) return;
+    const g = document.createElement("optgroup"); g.label = e === "basalt" ? "Basalt" : "Strata";
+    its.forEach(x => { const o = document.createElement("option"); o.value = items.indexOf(x); o.textContent = x.label; g.appendChild(o); });
+    sel.appendChild(g);
+  });
+  if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
+  renderEst();
+}
+function renderEst(){
+  const items = pickItems(), it = items[+$("pickSel").value], g = (mdl && mdl.gpu) || {};
+  const est = $("pickEst"), used = $("pickUsed"), need = $("pickNeed");
+  if (!it || !g.ok) { est.textContent = it && it.engine === "strata" ? t("strata_pick") : ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
+  const other = it.engine === "basalt" ? "strata" : "basalt", oh = mdl.holders && mdl.holders[other];
+  const ov = mdl.engine_vram_mib && mdl.engine_vram_mib[other];
+  const freeNow = g.free_mib, freeAfter = oh && ov != null ? freeNow + ov : null;
+  const avail = freeAfter != null ? freeAfter : freeNow, e = it.est;
+  let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : "";
+  if (freeAfter != null) s += t("est_after", {o: other === "basalt" ? "Basalt" : "Strata", a: nf(freeAfter/1024,1)});
+  const bad = e && e > avail; if (bad) s += t("est_over");
+  if (it.engine === "strata") s += (s ? " · " : "") + t("strata_pick");
+  est.textContent = s; est.classList.toggle("bad", !!bad);
+  const usedNow = oh && ov != null ? g.used_mib - ov : g.used_mib;
+  used.style.width = Math.min(100, 100 * usedNow / g.total_mib) + "%";
+  need.style.width = e ? Math.min(100 - Math.min(100, 100 * usedNow / g.total_mib), 100 * e / g.total_mib) + "%" : "0";
+  need.classList.toggle("bad", !!bad);
+  $("pickSrc").textContent = e ? (it.src === "config" ? t("est_cfg") : t("est_size", {o: nf((mdl.overhead_mib||0)/1024,1)})) : "";
+}
+async function loadModels(){ try { mdl = await api("/api/models"); renderPicker(); } catch(e) {} }
+$("pickSel").addEventListener("change", renderEst);
+$("pickBtn").addEventListener("click", async () => {
+  const it = pickItems()[+$("pickSel").value]; if (!it) return;
+  const E = it.engine === "basalt" ? "Basalt" : "Strata", other = it.engine === "basalt" ? "strata" : "basalt";
+  const holds = mdl.holders && mdl.holders[other];
+  const ask = holds ? t("c_unload", {o: other === "basalt" ? "Basalt" : "Strata", e: E}).replaceAll("{o}", other === "basalt" ? "Basalt" : "Strata") : t("c_model", {m: it.label, e: E});
+  if (!confirm(ask)) return;
+  const b = $("pickBtn"); b.disabled = true; msg(t("working"));
+  try { const r = await api("/api/action", {action: "model_start", engine: it.engine, model: it.model, unload_other: !!holds}); msg(r.message || JSON.stringify(r), r.ok); }
+  catch(e) { msg(t("err_conn"), false); }
+  finally { b.disabled = false; pollM(); pollS(true); loadModels(); }
+});
+
 let spData = null;
 function renderSpeedHist(){
   const items = (spData && spData.items) || [], box = $("spList"); box.innerHTML = "";
@@ -660,10 +737,11 @@ if (BOOT.local) $("devLink").hidden = false;
 const ALLOWED = new Set(BOOT.allowed || []);
 document.querySelectorAll("[data-act]").forEach(b => { if (!ALLOWED.has(b.dataset.act)) b.hidden = true; });
 if (!ALLOWED.has("speedtest")) $("speedBtn").hidden = true;
+document.querySelectorAll("[data-perm]").forEach(b => { if (!ALLOWED.has(b.dataset.perm)) b.hidden = true; });
 if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x => x.hidden = true);
 if (BOOT.role !== "admin") $("roleTag").hidden = false;
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
-layout(); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist();
+layout(); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {});
 })();

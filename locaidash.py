@@ -76,6 +76,8 @@ STRATA_DESKTOP = _x(_P.get("strata_desktop", r"%LOCALAPPDATA%\Programs\Strata\st
 STRATA_STOP = TOOLS / "Strata-stop.ps1"
 STRATA_INSTANCES = _x(_P.get("strata_instances", r"%USERPROFILE%\.strata\data\native-instances"))
 STRATA_LOG_DIR = _x(_P.get("strata_log_dir", r"%LOCALAPPDATA%\Strata\install"))
+# Strata model files are only listed (read-only); the model itself is chosen in the Strata app
+STRATA_MODELS_DIR = _x(_P["strata_models_dir"]) if _P.get("strata_models_dir") else None
 
 OWUI_DIR = _x(_P.get("owui_dir", r"C:\open-webui"))
 OWUI_START = OWUI_DIR / "start-owui.ps1"
@@ -111,6 +113,9 @@ FAMILY_CAN_SPEEDTEST = bool(ROLES_CFG.get("family_can_speedtest", False))
 HIST_CFG = CFG.get("history") or {}
 HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
 HIST_HOURS = max(1, min(48, int(HIST_CFG.get("hours", 6))))
+# model picker: VRAM estimate = model file size + overhead (KV cache, CUDA context), overridable per model
+VRAM_OVERHEAD_MIB = int(CFG.get("vram_overhead_mib", 1500))
+VRAM_ESTIMATES = {str(k): int(v) for k, v in (CFG.get("vram_estimates_mib") or {}).items()}
 
 SESSION_TTL = int(CFG.get("session_hours", 12)) * 3600
 DEVICE_TTL = 365 * 86400
@@ -1295,6 +1300,165 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
     return {"ok": False, "message": f"Basalt lauscht nach 180 s nicht auf Port 8080 (PID {pid}). Log in {LOG_DIR} pruefen."}
 
 
+# ---------------------------------------------------------------- model picker (read-only listing)
+_SPLIT_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
+_STRATA_SKIP = ("mmproj", "mtp", "control-vector", "control_vector", "controlvector")
+
+
+def vram_estimate(name: str, size_bytes: int) -> tuple[int, str]:
+    if name in VRAM_ESTIMATES:
+        return VRAM_ESTIMATES[name], "config"
+    return int(size_bytes / 2**20) + VRAM_OVERHEAD_MIB, "size"
+
+
+def strata_model_files() -> list[dict]:
+    """gguf files in strata_models_dir; split models are grouped, projector/MTP/control files skipped."""
+    if not STRATA_MODELS_DIR or not STRATA_MODELS_DIR.is_dir():
+        return []
+    groups: dict[str, dict] = {}
+    for p in sorted(STRATA_MODELS_DIR.rglob("*.gguf")):
+        low = p.name.lower()
+        if any(s in low for s in _STRATA_SKIP):
+            continue
+        m = _SPLIT_RE.search(p.name)
+        base = p.name[:m.start()] + ".gguf" if m else p.name
+        try:
+            size = p.stat().st_size
+        except OSError:
+            continue
+        g = groups.setdefault(base, {"name": base, "size": 0, "parts": 0})
+        g["size"] += size
+        g["parts"] += 1
+    out = []
+    for g in groups.values():
+        est, src = vram_estimate(g["name"], g["size"])
+        out.append({"name": g["name"], "size_gib": round(g["size"] / 2**30, 1), "parts": g["parts"],
+                    "est_mib": est, "est_source": src})
+    return out
+
+
+def strata_configured() -> list[dict]:
+    """Model names from the Strata instance files (only model_name, aliases, vram_reserve_mib are read)."""
+    out = []
+    try:
+        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except Exception:
+        files = []
+    seen = set()
+    for f in files[:10]:
+        try:
+            j = json.loads(f.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        name = j.get("model_name")
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        al = j.get("aliases")
+        out.append({"name": str(name)[:200],
+                    "aliases": [str(a)[:100] for a in al][:10] if isinstance(al, list) else [],
+                    "vram_reserve_mib": j.get("vram_reserve_mib") if isinstance(j.get("vram_reserve_mib"), int) else None})
+    return out
+
+
+def engine_vram_mib() -> dict:
+    """VRAM per engine from nvidia-smi compute apps (read-only). WDDM drivers often report N/A -> None."""
+    code, out = run(["nvidia-smi", "--query-compute-apps=pid,process_name,used_memory",
+                     "--format=csv,noheader,nounits"], timeout=10)
+    res = {"basalt": None, "strata": None}
+    if code != 0:
+        return res
+    for line in out.strip().splitlines():
+        parts = [x.strip() for x in line.split(",")]
+        if len(parts) < 3:
+            continue
+        name = parts[1].replace("\\", "/").split("/")[-1].lower()
+        try:
+            mib = int(float(parts[2]))
+        except ValueError:
+            continue
+        key = "basalt" if name.startswith("basalt") else "strata" if name.startswith("strata") else None
+        if key:
+            res[key] = (res[key] or 0) + mib
+    return res
+
+
+def models_payload() -> dict:
+    g = metrics().get("gpu") or {}
+    holders = gpu_holders()
+    total, used = g.get("total_mib"), g.get("used_mib")
+    per = engine_vram_mib()
+    sv_b = {}
+    try:
+        code, body = http_get(f"http://127.0.0.1:{PORTS['basalt']}/health", timeout=3)
+        sv_b = json.loads(body) if code == 200 else {}
+    except Exception:
+        sv_b = {}
+    loaded = sv_b.get("model") if sv_b.get("loaded") else None
+    basalt = []
+    for m in basalt_models_cached():
+        try:
+            size = (BASALT_MODELS / m["file"]).stat().st_size
+        except OSError:
+            size = 0
+        est, src = vram_estimate(m["file"], size)
+        basalt.append({"file": m["file"], "alias": m["alias"], "size_gib": round(size / 2**30, 1),
+                       "est_mib": est, "est_source": src, "loaded": bool(loaded and loaded == m["alias"])})
+    st = strata_model()
+    return {"gpu": {"ok": bool(g.get("ok")), "total_mib": total, "used_mib": used,
+                    "free_mib": (total - used) if g.get("ok") else None},
+            "holders": {"basalt": holders["basalt_holds"], "strata": holders["strata_holds"]},
+            "engine_vram_mib": per,
+            "basalt": basalt,
+            "strata": {"current": st.get("model"), "configured": strata_configured(), "files": strata_model_files()},
+            "overhead_mib": VRAM_OVERHEAD_MIB}
+
+
+def act_model_start(body: dict) -> dict:
+    """One-tap model start. Basalt and Strata never hold a model at the same time:
+    the other engine is stopped first, but only when the user confirmed it (unload_other)."""
+    engine = str(body.get("engine") or "").lower()
+    model = str(body.get("model") or "")
+    unload = bool(body.get("unload_other"))
+    if engine not in ("basalt", "strata"):
+        return {"ok": False, "message": "Unbekanntes Modell."}
+    holders = gpu_holders()
+    other = "strata" if engine == "basalt" else "basalt"
+    other_holds = holders["strata_holds"] if engine == "basalt" else holders["basalt_holds"]
+    if engine == "basalt":
+        names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
+        if model not in names:
+            return {"ok": False, "message": "Unbekanntes Modell."}
+    if other_holds and not unload:
+        o = other.capitalize()
+        return {"ok": False, "needs_confirm": True, "other": o,
+                "message": f"Zuerst {o} stoppen, dann {engine.capitalize()} starten. Bitte bestaetigen."}
+    steps = []
+    if other_holds:
+        steps.append(f"{other.capitalize()} wuerde gestoppt")
+    if engine == "basalt":
+        kind = "switch" if holders["basalt_holds"] else "start"
+        steps.append(f"Basalt wuerde gestartet: Modell {model} ({kind})")
+    else:
+        steps.append("Strata wuerde gestartet (das Modell waehlt die Strata-App)")
+    if DRY_RUN:
+        return {"ok": True, "dry_run": True, "plan": steps, "message": "DRY-RUN: " + "; ".join(steps) + "."}
+    lines = []
+    if other_holds:
+        r = act_strata("stop") if other == "strata" else act_basalt("stop", None)
+        lines.append(r.get("message", ""))
+        if other == "strata":
+            wait_port(PORTS["strata"], False, 60)
+        if (gpu_holders()["strata_holds"] if other == "strata" else gpu_holders()["basalt_holds"]):
+            return {"ok": False, "message": "\n".join(lines + [f"{other.capitalize()}: Stopp fehlgeschlagen."])}
+    if engine == "basalt":
+        r = act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model)
+    else:
+        r = act_strata("start")
+    lines.append(r.get("message", ""))
+    return {"ok": bool(r.get("ok")), "message": "\n".join(x for x in lines if x)}
+
+
 def strata_key_fp() -> str:
     """SHA-256 des aktuellen Instanz-Schluessels. Der Schluessel selbst wird nie zurueckgegeben."""
     try:
@@ -1541,6 +1705,7 @@ ACTIONS = {
     "searxng_restart": lambda b: act_searxng("restart"),
     "searxng_stop": lambda b: act_searxng("stop"),
     "stop_all": lambda b: act_stop_all(),
+    "model_start": act_model_start,
     "power_standby": lambda b: act_power("standby"),
     "power_restart": lambda b: act_power("restart"),
     "power_shutdown": lambda b: act_power("shutdown"),
@@ -1573,7 +1738,7 @@ def dry_plan(name: str) -> list[str]:
 
 
 # actions that handle DRY_RUN themselves (they report a detailed plan)
-DRY_AWARE: set[str] = set()
+DRY_AWARE: set[str] = {"model_start"}
 
 
 def run_action(name: str, body: dict, client: str) -> dict:
@@ -1685,6 +1850,10 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Sicherung fertig: nichts fehlgeschlagen", "Backup finished: nothing failed"),
     (r"Sicherung fertig: (\d+) Fehler", r"Backup finished: \1 errors"),
     (r"Sicherung beendet \(Code (-?\d+)\)", r"Backup ended (code \1)"),
+    (r"Zuerst (\w+) stoppen, dann (\w+) starten\. Bitte bestaetigen\.", r"First stop \1, then start \2. Please confirm."),
+    (r"Strata wuerde gestartet \(das Modell waehlt die Strata-App\)", "Strata would be started (the Strata app picks the model)"),
+    (r"Basalt wuerde gestartet: Modell (.+?) \((start|switch)\)", r"Basalt would be started: model \1 (\2)"),
+    (r"(\w+): Stopp fehlgeschlagen\.", r"\1: stop failed."),
     (r"Zuerst ", "First "),
     (r" stoppen, dann ", " stop, then "),
     (r"wuerde gestoppt", "would be stopped"),
@@ -2122,6 +2291,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, metrics(lang))
         elif path == "/api/history":
             self.send_json(200, history_payload())
+        elif path == "/api/models":
+            self.send_json(200, models_payload())
         elif path == "/api/speedhistory":
             self.send_json(200, {"items": speed_history()})
         elif path == "/api/status":
