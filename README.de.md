@@ -63,6 +63,7 @@ Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](
 - [Firewall](#firewall)
 - [Geräte koppeln](#geräte-koppeln)
 - [Rollen](#rollen)
+- [Quellen (Einstellungsseite)](#quellen-einstellungsseite)
 - [Als App installieren](#als-app-installieren)
 - [Testmodus (Trockenlauf)](#testmodus-trockenlauf)
 - [Passwort und Sperre](#passwort-und-sperre)
@@ -315,6 +316,28 @@ Der Server prüft die Rolle bei jeder Anfrage; ausgeblendete Knöpfe sind nur
 Komfort. Geräte, die vor v0.2.0 gekoppelt wurden, sind Admins. Der PC selbst
 (localhost) ist immer Admin.
 
+## Quellen (Einstellungsseite)
+
+Die Seite *Quellen* (`/settings`, nur Admins) erkennt, welche Quellen installiert
+sind — Basalt, Strata, Open WebUI, SearXNG und OpenCode — anhand ihrer bekannten
+Dateien und Ports (nur lesend).
+
+- **Von jedem Admin-Gerät (auch vom Handy):** Quellen an- und ausschalten und die
+  Reihenfolge ändern. Eine ausgeschaltete Quelle verschwindet aus dem Dashboard,
+  und der Server lehnt ihre Aktionen ab.
+- **Nur direkt am PC (`127.0.0.1`):** Pfade, Ports und den Basalt-Modellordner
+  ändern oder eine nicht erkannte Quelle eintragen. Der Server erzwingt das. Pfade
+  müssen existieren, Ports müssen Zahlen sein (1–65535). Ein Feld für Befehle gibt
+  es nicht: Start und Stopp nutzen immer die fest hinterlegten Vorlagen je
+  Engine-Typ, beliebige Befehle lassen sich also nicht ausführen.
+
+Änderungen landen in `config.json` (Schlüssel `sources`, `paths`, `ports`). Vor
+jedem Schreiben wird eine Sicherung `config.json.bak-JJJJMMTT-HHMMSS` angelegt.
+`config.json` bleibt lesbar und lässt sich weiter von Hand bearbeiten. Geänderte
+Pfade und Ports wirken nach einem Neustart von locAIdash; An/Aus und Reihenfolge
+sofort. Grenze: Jeder Quellentyp gibt es einmal; eine zweite Instanz desselben Typs
+wird nicht unterstützt.
+
 ## Als App installieren
 
 locAIdash am Handy öffnen und *Zum Startbildschirm hinzufügen* wählen (Android:
@@ -380,6 +403,8 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
 | `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional) |
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
+| `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
+| `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
 
 ## Lizenz
 

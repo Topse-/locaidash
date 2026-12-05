@@ -69,7 +69,7 @@ BASALT_HELPER = BASALT_ROOT / "basalt-model.py"
 BASALT_BIN = BASALT_ROOT / "bin" / "basalt.exe"
 BASALT_CONFIG = BASALT_ROOT / "basalt_config.json"
 BASALT_CUDA = BASALT_ROOT / "cuda-libs"
-BASALT_MODELS = BASALT_ROOT / "models"
+BASALT_MODELS = _x(_P["basalt_models_dir"]) if _P.get("basalt_models_dir") else BASALT_ROOT / "models"
 BASALT_KEY = BASALT_ROOT / "basalt-api.key"
 
 STRATA_DESKTOP = _x(_P.get("strata_desktop", r"%LOCALAPPDATA%\Programs\Strata\strata-desktop.exe"))
@@ -1892,6 +1892,19 @@ MSG_EN: list[tuple[str, str]] = [
      r"DRY-RUN: speed test against \1 (\2) would run now. Nothing was sent."),
     (r"DRY-RUN: ", "DRY-RUN: "),
     (r"Nur fuer Admin-Geraete\.", "Admin devices only."),
+    (r"Quelle ist ausgeschaltet\.", "This source is disabled."),
+    (r"Nur direkt am PC \(127\.0\.0\.1\)\.", "Only directly at the PC (127.0.0.1)."),
+    (r"Ungueltige Eingabe\.", "Invalid input."),
+    (r"Unbekannte Quelle\.", "Unknown source."),
+    (r"Ungueltiger Pfad\.", "Invalid path."),
+    (r"Pfad muss absolut sein\.", "Path must be absolute."),
+    (r"Ordner nicht gefunden: ", "Folder not found: "),
+    (r"Datei nicht gefunden: ", "File not found: "),
+    (r"Port muss eine Zahl zwischen 1 und 65535 sein\.", "Port must be a number between 1 and 65535."),
+    (r"Port muss eine Zahl sein\.", "Port must be a number."),
+    (r"Port wird von locAIdash selbst benutzt\.", "Port is used by locAIdash itself."),
+    (r"Gespeichert\. Sicherung: (.+?)\. Wirksam nach Neustart von locAIdash\.", r"Saved. Backup: \1. Takes effect after restarting locAIdash."),
+    (r"Gespeichert\. Sicherung: ", "Saved. Backup: "),
     (r"Unbekannte Aktion\.", "Unknown action."),
     (r"Fehler: ", "Error: "),
     (r"Kein Modell ausgewaehlt\.", "No model selected."),
@@ -1991,6 +2004,169 @@ def tr(text: str, lang: str) -> str:
             line = rx.sub(rep, line)
         out.append(line)
     return "\n".join(out)
+
+
+# ---------------------------------------------------------------- sources (settings page)
+# Known source types. Start/stop always use the predefined templates in this file; the settings
+# page can only change paths/ports (validated) and which sources are shown in which order.
+SOURCE_TYPES = {
+    "basalt": {"name": "Basalt", "port": "basalt",
+               "fields": {"basalt_root": "dir", "basalt_models_dir": "dir"}},
+    "strata": {"name": "Strata", "port": "strata",
+               "fields": {"strata_desktop": "file", "strata_instances": "dir"}},
+    "owui": {"name": "Open WebUI", "port": "owui", "fields": {"owui_dir": "dir"}},
+    "searxng": {"name": "SearXNG", "port": "searxng", "fields": {"tools_dir": "dir"}},
+    "opencode": {"name": "OpenCode", "port": "opencode", "fields": {"tools_dir": "dir"}},
+}
+_SRC_CFG = CFG.get("sources") or {}
+SOURCES_STATE = {
+    "order": [s for s in (_SRC_CFG.get("order") or []) if s in SOURCE_TYPES],
+    "disabled": {s for s in (_SRC_CFG.get("disabled") or []) if s in SOURCE_TYPES},
+}
+for _s in SOURCE_TYPES:
+    if _s not in SOURCES_STATE["order"]:
+        SOURCES_STATE["order"].append(_s)
+_CFG_WRITE_LOCK = threading.Lock()
+ACTION_SOURCE = {"basalt": "basalt", "model": "basalt", "strata": "strata", "owui": "owui",
+                 "searxng": "searxng", "opencode": "opencode"}
+
+
+def action_source(name: str) -> str | None:
+    return ACTION_SOURCE.get(name.split("_", 1)[0])
+
+
+def source_enabled(sid: str | None) -> bool:
+    return sid is None or sid not in SOURCES_STATE["disabled"]
+
+
+def _source_marker(sid: str) -> Path | None:
+    """File whose existence means 'installed' (read-only check)."""
+    return {"basalt": BASALT_BIN, "strata": STRATA_DESKTOP, "owui": OWUI_START,
+            "searxng": SEARX_START, "opencode": OC_START}.get(sid)
+
+
+def sources_payload(local: bool) -> dict:
+    lis = listeners()
+    out = []
+    for sid in SOURCES_STATE["order"]:
+        st = SOURCE_TYPES[sid]
+        mk = _source_marker(sid)
+        port = PORTS[st["port"]]
+        item = {"id": sid, "name": st["name"], "enabled": sid not in SOURCES_STATE["disabled"],
+                "installed": bool(mk and mk.exists()), "port": port, "port_up": port in lis}
+        if local:   # paths only for the PC itself
+            item["fields"] = {k: str(_P.get(k) or "") for k in st["fields"]}
+            item["field_kinds"] = st["fields"]
+        out.append(item)
+    return {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"])}
+
+
+_SRC_RESTART = {"needed": False}
+_BAD_CHARS = re.compile(r'[\x00-\x1f"<>|*?]')
+
+
+def validate_path(value: str, kind: str) -> tuple[str | None, str | None]:
+    v = str(value or "").strip()
+    if not v:
+        return "", None          # empty = use the default
+    if len(v) > 260 or _BAD_CHARS.search(v):
+        return None, "Ungueltiger Pfad."
+    if not Path(os.path.expanduser(os.path.expandvars(v))).is_absolute():
+        return None, "Pfad muss absolut sein."
+    p = _x(v)
+    if kind == "dir" and not p.is_dir():
+        return None, f"Ordner nicht gefunden: {v}"
+    if kind == "file" and not p.is_file():
+        return None, f"Datei nicht gefunden: {v}"
+    return v, None
+
+
+def validate_port(value) -> tuple[int | None, str | None]:
+    if isinstance(value, bool):
+        return None, "Port muss eine Zahl sein."
+    try:
+        n = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None, "Port muss eine Zahl sein."
+    if not 1 <= n <= 65535 or str(value).strip() != str(n):
+        return None, "Port muss eine Zahl zwischen 1 und 65535 sein."
+    if n == PORT:
+        return None, "Port wird von locAIdash selbst benutzt."
+    return n, None
+
+
+def config_write(mutate) -> str:
+    """Read config.json, apply mutate(dict), keep a timestamped backup, write it back (pretty JSON)."""
+    with _CFG_WRITE_LOCK:
+        raw = CONFIG_FILE.read_text(encoding="utf-8-sig")
+        data = json.loads(raw)
+        mutate(data)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        bak = CONFIG_FILE.with_name(f"{CONFIG_FILE.name}.bak-{stamp}")
+        n = 1
+        while bak.exists():
+            bak = CONFIG_FILE.with_name(f"{CONFIG_FILE.name}.bak-{stamp}-{n}")
+            n += 1
+        bak.write_text(raw, encoding="utf-8")
+        tmp = CONFIG_FILE.with_name(CONFIG_FILE.name + ".tmp")
+        tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        os.replace(tmp, CONFIG_FILE)
+    return bak.name
+
+
+def sources_set_state(body: dict) -> dict:
+    """Admin (also from the phone): enable/disable and order. Nothing else."""
+    order = body.get("order")
+    enabled = body.get("enabled")
+    if not isinstance(order, list) or sorted(order) != sorted(SOURCE_TYPES) or not isinstance(enabled, dict):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    if any(k not in SOURCE_TYPES or not isinstance(v, bool) for k, v in enabled.items()):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    disabled = sorted(k for k in SOURCE_TYPES if enabled.get(k) is False)
+
+    def mut(d):
+        d["sources"] = {**(d.get("sources") or {}), "order": list(order), "disabled": disabled}
+    bak = config_write(mut)
+    SOURCES_STATE["order"] = list(order)
+    SOURCES_STATE["disabled"] = set(disabled)
+    log_action(f"Quellen geaendert: Reihenfolge {order}, aus {disabled}")
+    return {"ok": True, "message": f"Gespeichert. Sicherung: {bak}"}
+
+
+def sources_edit(body: dict) -> dict:
+    """Localhost only: paths and port of one known source. Strictly validated, no commands."""
+    sid = body.get("id")
+    if sid not in SOURCE_TYPES:
+        return {"ok": False, "message": "Unbekannte Quelle."}
+    st = SOURCE_TYPES[sid]
+    fields = body.get("fields") or {}
+    if not isinstance(fields, dict) or any(k not in st["fields"] and k != "port" for k in fields):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    new_paths, new_port = {}, None
+    for k, kind in st["fields"].items():
+        if k in fields:
+            v, err = validate_path(fields[k], kind)
+            if err:
+                return {"ok": False, "message": err}
+            new_paths[k] = v
+    if "port" in fields:
+        new_port, err = validate_port(fields["port"])
+        if err:
+            return {"ok": False, "message": err}
+
+    def mut(d):
+        p = d.setdefault("paths", {})
+        for k, v in new_paths.items():
+            if v:
+                p[k] = v
+            else:
+                p.pop(k, None)
+        if new_port is not None:
+            d.setdefault("ports", {})[st["port"]] = new_port
+    bak = config_write(mut)
+    _SRC_RESTART["needed"] = True
+    log_action(f"Quelle {sid} bearbeitet: Felder {sorted(new_paths)}{' + Port' if new_port else ''}")
+    return {"ok": True, "message": f"Gespeichert. Sicherung: {bak}. Wirksam nach Neustart von locAIdash."}
 
 
 # ---------------------------------------------------------------- QR code (pure Python, no dependency)
@@ -2234,6 +2410,11 @@ T = {
         "dev_approved": "Freigegebene Geräte", "dev_none_a": "Noch keine Geräte freigegeben.",
         "dev_approve": "Freigeben", "dev_reject": "Ablehnen", "dev_revoke": "Sperren", "dev_label": "Name (optional)", "dev_role": "Rolle", "role_admin": "Admin",
         "role_family": "Familie", "dev_setrole": "Rolle setzen", "dev_viaqr": "via QR",
+        "only_admin": "Nur für Admin-Geräte.", "set_title": "Quellen", "set_hint": "Gefundene Quellen an- und ausschalten und die Reihenfolge ändern. Pfade und Ports lassen sich nur direkt am PC (127.0.0.1) ändern.",
+        "set_found": "gefunden", "set_missing": "nicht gefunden", "set_port_up": "Port {p} offen", "set_port_down": "Port {p} zu",
+        "set_on": "anzeigen", "set_up": "nach oben", "set_down": "nach unten", "set_save": "Speichern", "set_edit": "Pfade und Port (nur am PC)",
+        "set_local_only": "Pfade und Ports bearbeiten: locAIdash direkt am PC unter 127.0.0.1 öffnen.", "set_restart": "Geänderte Pfade/Ports werden nach einem Neustart von locAIdash aktiv.",
+        "set_empty": "leer = Standard", "set_shared": "gemeinsam für SearXNG, OpenCode und Strata-Stopp",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
         "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
@@ -2255,6 +2436,11 @@ T = {
         "dev_approved": "Approved devices", "dev_none_a": "No devices approved yet.",
         "dev_approve": "Approve", "dev_reject": "Reject", "dev_revoke": "Revoke", "dev_label": "Name (optional)", "dev_role": "Role", "role_admin": "Admin",
         "role_family": "Family", "dev_setrole": "Set role", "dev_viaqr": "via QR",
+        "only_admin": "Admin devices only.", "set_title": "Sources", "set_hint": "Turn detected sources on or off and change their order. Paths and ports can only be changed directly at the PC (127.0.0.1).",
+        "set_found": "found", "set_missing": "not found", "set_port_up": "port {p} open", "set_port_down": "port {p} closed",
+        "set_on": "show", "set_up": "up", "set_down": "down", "set_save": "Save", "set_edit": "Paths and port (PC only)",
+        "set_local_only": "To edit paths and ports, open locAIdash directly on the PC at 127.0.0.1.", "set_restart": "Changed paths/ports take effect after restarting locAIdash.",
+        "set_empty": "empty = default", "set_shared": "shared by SearXNG, OpenCode and Strata stop",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
         "qr_nohost": "The QR code needs a host name: set pair_host or allowed_hosts in the config.",
@@ -2292,6 +2478,9 @@ border:1px solid rgba(143,184,180,.28);padding:4px 8px;border-radius:999px}
 .role{font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:#ffb020;margin-left:6px}
 .qrwrap{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.qrwrap svg{border-radius:8px;flex:none;max-width:100%;height:auto}
 .qrwrap div{flex:1;min-width:220px}
+.chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:#8b97a8}.chk input{width:20px;min-height:20px;margin:0}
+.edit{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;padding:0 0 14px;width:100%}.edit small{width:100%;color:#8b97a8;font-size:12px}
+.edit label{display:flex;flex-direction:column;font-size:12px;color:#8b97a8;flex:1;min-width:200px}.edit input{margin-top:4px;min-height:40px;font-size:14px}
 .mono{font-family:ui-monospace,Consolas,monospace;font-weight:800;color:#8fb8b4;letter-spacing:.12em;font-size:20px}
 a{color:#8fb8b4}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(143,184,180,.45);outline-offset:2px}"""
 
@@ -2392,6 +2581,42 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
     return page_shell(lang, t["dev_title"], body, nonce, script, wide=True)
 
 
+def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
+    t = T[lang]
+    keys = ("set_found", "set_missing", "set_port_up", "set_port_down", "set_on", "set_up", "set_down",
+            "set_save", "set_edit", "set_restart", "set_empty", "set_shared")
+    msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
+    body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
+            f'<div class="card"><div id="list"></div><button class="primary" id="save" type="button">{t["set_save"]}</button>'
+            f'<div class="err" id="msg"></div></div>'
+            + ('' if local else f'<p>{t["set_local_only"]}</p>')
+            + f'<a class="btn" href="/">{t["back"]}</a>')
+    script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
+              "function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}"
+              "function fm(s,o){for(var k in o)s=s.replace('{'+k+'}',o[k]);return s;}"
+              "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';}"
+              "async function post(u,b){var r=await fetch(u,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
+              "function render(){var L=document.getElementById('list');L.innerHTML='';"
+              "D.sources.forEach(function(s,i){var r=el('div','row');var g=el('div','grow',s.name);"
+              "g.appendChild(el('small',null,(s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port})));"
+              "var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=s.enabled;cb.addEventListener('change',function(){s.enabled=cb.checked;});"
+              "lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+M.set_on));"
+              "var up=el('button',null,'↑');up.type='button';up.title=M.set_up;up.disabled=i===0;up.addEventListener('click',function(){D.sources.splice(i-1,0,D.sources.splice(i,1)[0]);render();});"
+              "var dn=el('button',null,'↓');dn.type='button';dn.title=M.set_down;dn.disabled=i===D.sources.length-1;dn.addEventListener('click',function(){D.sources.splice(i+1,0,D.sources.splice(i,1)[0]);render();});"
+              "r.appendChild(g);r.appendChild(lab);r.appendChild(up);r.appendChild(dn);L.appendChild(r);"
+              "if(s.fields){var f=el('form','edit');f.appendChild(el('small',null,M.set_edit));"
+              "Object.keys(s.fields).forEach(function(k){var w=el('label',null,k+(k==='tools_dir'?' ('+M.set_shared+')':''));var inp=el('input');inp.name=k;inp.value=s.fields[k];inp.placeholder=M.set_empty;inp.maxLength=260;w.appendChild(inp);f.appendChild(w);});"
+              "var pw=el('label',null,'port');var pi=el('input');pi.name='port';pi.inputMode='numeric';pi.value=s.port;pi.maxLength=5;pw.appendChild(pi);f.appendChild(pw);"
+              "var sb=el('button','green',M.set_save);sb.type='submit';f.appendChild(sb);"
+              "f.addEventListener('submit',async function(ev){ev.preventDefault();var fl={};Array.prototype.forEach.call(f.querySelectorAll('input'),function(x){fl[x.name]=x.value;});"
+              "try{var j=await post('/api/sources/edit',{id:s.id,fields:fl});msg(j.message+(j.ok?' '+M.set_restart:''),j.ok);}catch(e){msg('error');}});"
+              "L.appendChild(f);}});}"
+              "document.getElementById('save').addEventListener('click',async function(){var en={};D.sources.forEach(function(s){en[s.id]=!!s.enabled;});"
+              "try{var j=await post('/api/sources/state',{order:D.sources.map(function(s){return s.id;}),enabled:en});msg(j.message,j.ok);}catch(e){msg('error');}});"
+              "fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();if(j.restart_needed)msg(M.set_restart,true);});")
+    return page_shell(lang, t["set_title"], body, nonce, script, wide=True)
+
+
 UI_FILE = APP_DIR / "ui" / "index.html"
 # PWA files: static, contain nothing personal, served before pairing/login (browsers fetch the
 # manifest and icons without cookies). The service worker caches only these files.
@@ -2413,6 +2638,7 @@ PWA_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme
 def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin") -> str:
     allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
+            "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
             "links": {"openwebui": LINKS.get("openwebui", ""), "fritzbox": LINKS.get("fritzbox", "")}}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
@@ -2663,6 +2889,16 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, metrics(lang))
         elif path == "/api/history":
             self.send_json(200, history_payload())
+        elif path in ("/settings", "/api/sources"):
+            if ctx_role(ctx) != "admin":
+                self.send_html(403, T[lang]["only_admin"]) if path == "/settings" else self.send_json(403, {"ok": False})
+                return
+            local = ctx["local"] and s["local"]
+            if path == "/settings":
+                nonce = secrets.token_urlsafe(16)
+                self.send_html(200, settings_page(lang, nonce, s["csrf"], local), nonce)
+            else:
+                self.send_json(200, sources_payload(local))
         elif path == "/api/backup":
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False})
@@ -2748,6 +2984,9 @@ class Handler(BaseHTTPRequestHandler):
             if name not in ACTIONS:
                 self.send_json(400, {"ok": False, "message": "Unbekannte Aktion."})
                 return
+            if not source_enabled(action_source(name)):
+                self.send_json(403, {"ok": False, "message": tr("Quelle ist ausgeschaltet.", lang)})
+                return
             if not role_allows(ctx_role(ctx), name):
                 log_action(f"Abgelehnt: Aktion {name} von {ctx['ip']} (Rolle {ctx_role(ctx)})")
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
@@ -2755,6 +2994,27 @@ class Handler(BaseHTTPRequestHandler):
             res = dict(run_action_ex(name, body, ctx["ip"]))
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)
+            return
+        if path in ("/api/sources/state", "/api/sources/edit"):
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            if path == "/api/sources/edit":
+                if not (ctx["local"] and s["local"]):
+                    log_action(f"Abgelehnt: Quellen bearbeiten von {ctx['ip']} (nicht localhost)")
+                    self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
+                    return
+                res = sources_edit(body)
+            else:
+                res = sources_set_state(body)
+            res["message"] = tr(res.get("message", ""), lang)
+            self.send_json(200 if res.get("ok") else 400, res)
             return
         if path == "/api/speedtest":
             if not role_allows(ctx_role(ctx), "speedtest"):

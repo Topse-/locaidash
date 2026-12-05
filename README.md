@@ -62,6 +62,7 @@ If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://
 - [Firewall](#firewall)
 - [Device pairing](#device-pairing)
 - [Roles](#roles)
+- [Sources (settings page)](#sources-settings-page)
 - [Install as an app](#install-as-an-app)
 - [Test mode (dry run)](#test-mode-dry-run)
 - [Password and lockout](#password-and-lockout)
@@ -298,6 +299,28 @@ Each paired device has a role, chosen when you approve it and changeable later o
 The server checks the role on every request; hidden buttons are only a convenience.
 Devices paired before v0.2.0 are admins. The PC itself (localhost) is always admin.
 
+## Sources (settings page)
+
+The *Sources* page (`/settings`, admins only) detects which sources are installed
+— Basalt, Strata, Open WebUI, SearXNG and OpenCode — by checking their known
+files and ports (read-only).
+
+- **From any admin device (also the phone):** turn sources on or off and change
+  their order. A disabled source disappears from the dashboard and its actions are
+  refused by the server.
+- **Only directly on the PC (`127.0.0.1`):** edit paths, ports and the Basalt model
+  folder, or fill in a source that was not detected. The server enforces this.
+  Paths must exist, ports must be numbers (1–65535). There is no field for
+  commands: start and stop always use the predefined templates for each engine
+  type, so nothing arbitrary can be executed.
+
+Changes are written to `config.json` (keys `sources`, `paths`, `ports`). Before
+every write, a timestamped backup `config.json.bak-YYYYMMDD-HHMMSS` is created.
+`config.json` stays readable and can still be edited by hand. Changed paths and
+ports take effect after restarting locAIdash; on/off and order apply right away.
+Limit: each source type exists once; a second instance of the same type is not
+supported.
+
 ## Install as an app
 
 Open locAIdash on the phone and choose *Add to Home screen* (Android: browser menu
@@ -362,6 +385,8 @@ See `config.example.json` for a complete template. Important keys:
 | `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
 | `backup` | `script`, `args` and `target_dir` of your own backup script (optional) |
 | `dry_run` | `true` = test mode, nothing is started or stopped |
+| `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
+| `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
 
 ## License
 

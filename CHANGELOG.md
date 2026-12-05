@@ -20,6 +20,9 @@ versioning: [SemVer](https://semver.org/).
 - Roles per paired device (admin / family), enforced on the server.
 - QR code pairing with a one-time link; approval stays localhost-only.
 - Wake-on-LAN hint.
+- Sources settings page: detected sources can be turned on/off and reordered by
+  admins; paths and ports can only be edited at the PC (127.0.0.1), strictly
+  validated, with a timestamped backup of `config.json` before every write.
 - Test mode (`dry_run`) that only reports what actions would do.
 ### Changed
 - Backend action messages are now available in English and German; the language

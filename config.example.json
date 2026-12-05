@@ -27,7 +27,8 @@
     "owui_dir": "C:\\open-webui",
     "strata_desktop": "%LOCALAPPDATA%\\Programs\\Strata\\strata-desktop.exe",
     "strata_instances": "%USERPROFILE%\\.strata\\data\\native-instances",
-    "strata_log_dir": "%LOCALAPPDATA%\\Strata\\install"
+    "strata_log_dir": "%LOCALAPPDATA%\\Strata\\install",
+    "basalt_models_dir": ""
   },
   "wsl": {
     "distro_preferred": "Ubuntu-24.04",
@@ -65,5 +66,15 @@
       "my-pc",
       "my-pc.fritz.box"
     ]
+  },
+  "sources": {
+    "order": [
+      "basalt",
+      "strata",
+      "owui",
+      "searxng",
+      "opencode"
+    ],
+    "disabled": []
   }
 }

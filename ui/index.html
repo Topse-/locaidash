@@ -170,6 +170,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
   <header class="top">
     <span class="live" id="live" title=""></span>
     <div class="grow"><h1>locAIdash <span class="pill lockp" id="roleTag" hidden data-i18n="role_family">Familie</span></h1><div class="sub" id="sub">–</div></div>
+    <a class="hbtn" id="setLink" href="/settings" hidden data-i18n="settings">Quellen</a>
     <a class="hbtn" id="devLink" href="/devices" hidden data-i18n="devices">Geräte</a>
     <button class="hbtn" id="langBtn" type="button">EN</button>
     <button class="hbtn" id="logoutBtn" type="button" data-i18n="logout">Abmelden</button>
@@ -280,18 +281,18 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       <summary><span data-i18n="services">Dienste</span> <span class="hint" id="hServices"></span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
-        <div class="svc-row"><i class="led" id="dOwui"></i><div class="name">Open WebUI<small id="tOwui"></small></div>
+        <div class="svc-row" id="rowOwui"><i class="led" id="dOwui"></i><div class="name">Open WebUI<small id="tOwui"></small></div>
           <div class="acts">
             <button class="btn sm btn-green" type="button" data-act="owui_start" data-i18n="start">Starten</button>
             <button class="btn sm" type="button" data-act="owui_restart" data-confirm="c_owui_restart" data-i18n="restart">Neustart</button>
             <button class="btn sm btn-red" type="button" data-act="owui_stop" data-confirm="c_owui_stop" data-i18n="stop">Stoppen</button>
           </div></div>
-        <div class="svc-row"><i class="led" id="dSx"></i><div class="name">SearXNG<small id="tSx"></small></div>
+        <div class="svc-row" id="rowSx"><i class="led" id="dSx"></i><div class="name">SearXNG<small id="tSx"></small></div>
           <div class="acts">
             <button class="btn sm" type="button" data-act="searxng_restart" data-confirm="c_sx_restart" data-i18n="restart">Neustart</button>
             <button class="btn sm btn-red" type="button" data-act="searxng_stop" data-confirm="c_sx_stop" data-i18n="stop">Stoppen</button>
           </div></div>
-        <div class="svc-row"><i class="led" id="dOc"></i><div class="name">OpenCode Handy<small id="tOc"></small></div>
+        <div class="svc-row" id="rowOc"><i class="led" id="dOc"></i><div class="name">OpenCode Handy<small id="tOc"></small></div>
           <div class="acts">
             <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
             <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
@@ -401,7 +402,7 @@ const I18N = {
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
-  history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
+  history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -432,7 +433,7 @@ const I18N = {
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
-  history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
+  history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
 };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -768,6 +769,16 @@ if (!ALLOWED.has("speedtest")) $("speedBtn").hidden = true;
 document.querySelectorAll("[data-perm]").forEach(b => { if (!ALLOWED.has(b.dataset.perm)) b.hidden = true; });
 if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x => x.hidden = true);
 if (BOOT.role !== "admin") $("roleTag").hidden = false;
+if (BOOT.role === "admin") $("setLink").hidden = false;
+// sources: hide disabled ones, apply the chosen order
+(function(){
+  const S = BOOT.sources || {}, off = new Set(S.disabled || []);
+  const map = {basalt: ["engBasalt", "picker"], strata: ["engStrata"], owui: ["rowOwui"], searxng: ["rowSx"], opencode: ["rowOc"]};
+  Object.keys(map).forEach(k => { if (off.has(k)) map[k].forEach(id => { const e = $(id); if (e) e.hidden = true; }); });
+  (S.order || []).forEach(k => { const e = $(map[k] && map[k][0]); if (e && e.id.startsWith("row")) e.parentNode.appendChild(e); });
+  const eo = (S.order || []).filter(k => k === "basalt" || k === "strata");
+  if (eo[0] === "strata") { const b = $("engBasalt"), s = $("engStrata"); b.parentNode.insertBefore(s, b); }
+})();
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
 layout(); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
