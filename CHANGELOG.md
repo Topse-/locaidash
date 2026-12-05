@@ -36,6 +36,9 @@ versioning: [SemVer](https://semver.org/).
   opening the dashboard via the LAN IP instead of `127.0.0.1`), a hint points to
   `127.0.0.1` with the configured port (EN/DE).
 ### Changed
+- AI Full Stop button: muted dark rose background and softer text, no glow or
+  gradient (easier on HDR displays). Contrast meets WCAG AA. There is no light
+  theme.
 - Router button is router-neutral: label and URL (`router`) are set on the *Sources*
   page at the PC only, with a `config.json` backup; only `http(s)` to private LAN
   addresses (RFC 1918, `fritz.box`, `*.lan`, `*.home`, `*.local`, …). Without a

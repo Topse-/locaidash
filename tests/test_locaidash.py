@@ -244,6 +244,24 @@ class T(unittest.TestCase):
         self.assertIn("disabled", src_remote)  # router fields still locked when not local
 
 
+    def test_fullstop_button_is_muted(self):
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        css = ui.read_text(encoding="utf-8")
+        import re
+        block = re.search(r"\.fullstop\{[^}]+\}", css)
+        self.assertIsNotNone(block)
+        body = block.group(0)
+        self.assertNotIn("linear-gradient", body)
+        self.assertNotIn("#ff5a7a", body)
+        self.assertNotIn("#fff", body)
+        self.assertTrue("box-shadow:none" in body or "box-shadow" not in body)
+        self.assertNotIn("animation", body)
+        self.assertIn("background:#4a242c", body)
+        self.assertIn("color:#f0d0d4", body)
+        # text #f0d0d4 on #4a242c is WCAG AA (contrast ~9.3:1)
+        self.assertIn(".fullstop:hover:not(:disabled)", css)
+
+
 
 # ---- mock engines (standard library HTTP server on 127.0.0.1, random port). They answer the documented
 # endpoints of each engine type so the real load/unload code paths run without touching real engines.

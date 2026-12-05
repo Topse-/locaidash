@@ -66,7 +66,9 @@ header.top .grow{flex:1;min-width:0}
 .model .meta span{font-size:11px;color:var(--muted)}
 .tok{text-align:right;flex:none}.tok b{display:block;font-size:20px;font-weight:800;color:var(--cyan);letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
 .tok em{font-style:normal;font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.fullstop{width:100%;min-height:52px;border-radius:14px;background:linear-gradient(180deg,#ff5a7a,#c81e4a);color:#fff;font-weight:800;font-size:17px;letter-spacing:.03em;box-shadow:0 8px 24px rgba(200,30,74,.32),inset 0 1px 0 rgba(255,255,255,.2)}
+.fullstop{width:100%;min-height:52px;border-radius:14px;border:1px solid #8a4a54;background:#4a242c;color:#f0d0d4;font-weight:750;font-size:17px;letter-spacing:.03em;box-shadow:none}
+.fullstop:hover:not(:disabled){background:#5a2c36;border-color:#a05862}
+.fullstop:disabled{opacity:.45;cursor:not-allowed}
 .stop-hint{text-align:center;font-size:11px;color:var(--muted);margin:4px 0 8px}
 #msg{white-space:pre-line}
 .acc{display:flex;flex-direction:column;gap:5px}
