@@ -98,6 +98,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .svc-row .name{flex:1;min-width:110px;font-weight:650}.svc-row .name small{display:block;font-weight:500;font-size:11px;color:var(--muted)}
 .svc-row .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .led{width:8px;height:8px;border-radius:50%;flex:none;background:#3a4450}.led.on{background:var(--green);box-shadow:none}
+.led.amber{background:var(--amber)}.svc-row .led{width:12px;height:12px}
 .status-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .st{display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.22);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:650;min-height:42px;min-width:0}
 .st .v{margin-left:auto;color:var(--muted);font-weight:500;font-size:11px}
@@ -279,6 +280,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
         <div class="svc-row"><i class="led" id="dOc"></i><div class="name">OpenCode Handy<small id="tOc"></small></div>
           <div class="acts">
             <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
+            <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
             <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
           </div></div>
       </div>
@@ -365,7 +367,8 @@ const I18N = {
   c_basalt_stop:"Basalt wirklich stoppen?",c_strata_start:"Strata starten? Das kann einige Minuten dauern.",c_strata_stop:"Strata wirklich stoppen?",
   c_owui_restart:"Open WebUI neu starten? Laufende Chats werden kurz unterbrochen.",c_owui_stop:"Open WebUI wirklich stoppen?",
   c_sx_restart:"SearXNG neu starten? Die Websuche ist kurz weg.",c_sx_stop:"SearXNG wirklich stoppen? Die Websuche ist dann weg.",
-  c_oc_stop:"OpenCode-Handy-Server stoppen?",c_standby:"PC jetzt in den Standby schicken?",c_restart:"PC neu starten? (30 s Vorlauf)",
+  c_oc_stop:"OpenCode-Handy-Server stoppen?",c_oc_restart:"OpenCode-Handy-Server neu starten?",
+  l_green:"läuft · antwortet",l_amber:"Port offen · antwortet nicht",c_standby:"PC jetzt in den Standby schicken?",c_restart:"PC neu starten? (30 s Vorlauf)",
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
@@ -386,7 +389,8 @@ const I18N = {
   c_basalt_stop:"Really stop Basalt?",c_strata_start:"Start Strata? This can take a few minutes.",c_strata_stop:"Really stop Strata?",
   c_owui_restart:"Restart Open WebUI? Running chats are briefly interrupted.",c_owui_stop:"Really stop Open WebUI?",
   c_sx_restart:"Restart SearXNG? Web search is briefly unavailable.",c_sx_stop:"Really stop SearXNG? Web search will be unavailable.",
-  c_oc_stop:"Stop the OpenCode Handy server?",c_standby:"Put the PC to sleep now?",c_restart:"Restart the PC? (30 s delay)",
+  c_oc_stop:"Stop the OpenCode Handy server?",c_oc_restart:"Restart the OpenCode Handy server?",
+  l_green:"running · responding",l_amber:"port open · not responding",c_standby:"Put the PC to sleep now?",c_restart:"Restart the PC? (30 s delay)",
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
@@ -493,7 +497,11 @@ function renderS(s){
   }
   // services
   const svc = [["dOwui","tOwui",sv.owui],["dSx","tSx",sv.searxng],["dOc","tOc",sv.opencode]];
-  let n = 0; svc.forEach(([d,tx,o]) => { const up = o && o.up; if (up) n++; led(d, up); $(tx).textContent = up ? t("running") : t("stopped"); });
+  let n = 0; svc.forEach(([d,tx,o]) => {
+    const l = (o && o.light) || (o && o.up ? "green" : "off"); if (o && o.up) n++;
+    $(d).classList.toggle("on", l === "green"); $(d).classList.toggle("amber", l === "amber");
+    $(d).title = l; $(tx).textContent = l === "green" ? t("l_green") : l === "amber" ? t("l_amber") + (o.http ? " (HTTP " + o.http + ")" : "") : t("stopped");
+  });
   $("hServices").textContent = t("n_running", {n});
   // status
   const rows = [["dWsl","vWsl",sv.wsl],["dOdy","vOdy",sv.odysseus],["dWsx","vWsx",sv.wsl_searxng],["dOll","vOll",sv.wsl_ollama]];

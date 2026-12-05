@@ -557,6 +557,16 @@ def wsl_related_status() -> dict:
     }
 
 
+def traffic_light(port_up: bool, http_code: int, auth_ok: bool = False) -> str:
+    """green = port listening and HTTP answers, amber = port listening but HTTP fails, off = not running.
+    auth_ok: a 401/403 also counts as a healthy answer (service protected by its own password)."""
+    if not port_up:
+        return "off"
+    if 200 <= http_code < 400 or (auth_ok and http_code in (401, 403)):
+        return "green"
+    return "amber"
+
+
 def service_status() -> dict:
     lis = listeners()
     procs = processes()
@@ -572,16 +582,17 @@ def service_status() -> dict:
     except Exception:
         b = {}
     st = strata_model()
-    owui_code, _ = http_get("http://127.0.0.1:3000/health", timeout=4)
-    sx_code, _ = http_get("http://127.0.0.1:8888/", timeout=4)
+    owui_code, _ = http_get("http://127.0.0.1:3000/health", timeout=4) if up(3000) else (0, "")
+    sx_code, _ = http_get("http://127.0.0.1:8888/", timeout=4) if up(8888) else (0, "")
+    oc_code, _ = http_get("http://127.0.0.1:4096/", timeout=4) if up(4096) else (0, "")
     return {
         "basalt": {"up": up(8080) or "basalt.exe" in names, "port": up(8080),
                    "model": b.get("model") if b.get("loaded") else None,
                    "loading": bool(b.get("loading"))},
         "strata": {"up": st["serving"] or st["app_running"], "port": st["serving"], "model": st.get("model")},
-        "owui": {"up": up(3000), "http": owui_code},
-        "opencode": {"up": up(4096)},
-        "searxng": {"up": up(8888), "http": sx_code},
+        "owui": {"up": up(3000), "http": owui_code, "light": traffic_light(up(3000), owui_code)},
+        "opencode": {"up": up(4096), "http": oc_code, "light": traffic_light(up(4096), oc_code, auth_ok=True)},
+        "searxng": {"up": up(8888), "http": sx_code, "light": traffic_light(up(8888), sx_code)},
         **wsl_related_status(),
     }
 
@@ -1395,6 +1406,15 @@ def act_opencode(kind: str) -> dict:
     return {"ok": ok, "message": "OpenCode-Handy-Server gestoppt." if ok else f"Port 4096 lauscht noch (Code {code})."}
 
 
+def act_opencode_restart() -> dict:
+    if 4096 in listeners():
+        ps_file(OC_STOP, timeout=60)
+        wait_port(4096, False, 30)
+    code, _out = ps_file(OC_START, timeout=120)
+    ok = 4096 in listeners()
+    return {"ok": ok, "message": "OpenCode-Handy-Server neu gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
+
+
 def act_searxng(kind: str = "restart") -> dict:
     if kind == "stop":
         if 8888 not in listeners():
@@ -1517,6 +1537,7 @@ ACTIONS = {
     "owui_stop": lambda b: act_owui("stop"),
     "opencode_start": lambda b: act_opencode("start"),
     "opencode_stop": lambda b: act_opencode("stop"),
+    "opencode_restart": lambda b: act_opencode_restart(),
     "searxng_restart": lambda b: act_searxng("restart"),
     "searxng_stop": lambda b: act_searxng("stop"),
     "stop_all": lambda b: act_stop_all(),
@@ -1525,6 +1546,30 @@ ACTIONS = {
     "power_shutdown": lambda b: act_power("shutdown"),
     "power_cancel": lambda b: act_power("cancel"),
 }
+
+
+def _ps_cmd(path: Path) -> str:
+    return f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{path}"'
+
+
+def dry_plan(name: str) -> list[str]:
+    """The predefined commands an action runs (shown in dry-run mode; nothing is executed)."""
+    plans = {
+        "owui_start": [_ps_cmd(OWUI_START)],
+        "owui_stop": [_ps_cmd(OWUI_STOP)],
+        "owui_restart": [_ps_cmd(OWUI_STOP), _ps_cmd(OWUI_START)],
+        "opencode_start": [_ps_cmd(OC_START)],
+        "opencode_stop": [_ps_cmd(OC_STOP)],
+        "opencode_restart": [_ps_cmd(OC_STOP), _ps_cmd(OC_START)],
+        "searxng_stop": [_ps_cmd(SEARX_STOP)],
+        "searxng_restart": [_ps_cmd(SEARX_STOP), _ps_cmd(SEARX_START)],
+        "strata_stop": [_ps_cmd(STRATA_STOP)],
+        "power_standby": ["rundll32.exe powrprof.dll,SetSuspendState 0,1,0"],
+        "power_restart": ["shutdown.exe /r /t 30"],
+        "power_shutdown": ["shutdown.exe /s /t 30"],
+        "power_cancel": ["shutdown.exe /a"],
+    }
+    return plans.get(name, [])
 
 
 # actions that handle DRY_RUN themselves (they report a detailed plan)
@@ -1537,8 +1582,10 @@ def run_action(name: str, body: dict, client: str) -> dict:
     try:
         log_action(f"Aktion {name} von {client} model={body.get('model') or '-'}{' (DRY-RUN)' if DRY_RUN else ''}")
         if DRY_RUN and name not in DRY_AWARE:
-            res = {"ok": True, "dry_run": True,
-                   "message": f"DRY-RUN: Aktion {name} wuerde jetzt ausgefuehrt. Nichts wurde geaendert."}
+            plan = dry_plan(name)
+            res = {"ok": True, "dry_run": True, "plan": plan,
+                   "message": f"DRY-RUN: Aktion {name} wuerde jetzt ausgefuehrt. Nichts wurde geaendert."
+                              + ("".join("\n> " + c for c in plan))}
         else:
             res = ACTIONS[name](body)
     except Exception as e:
@@ -2165,7 +2212,10 @@ class Handler(BaseHTTPRequestHandler):
             if not role_allows(ctx_role(ctx), "speedtest"):
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
-            self.send_json(200, speed_test())
+            res = dict(speed_test())
+            if res.get("dry_run"):
+                res["message"] = tr(res["message"], lang)
+            self.send_json(200, res)
             return
         if path.startswith("/devices/"):
             if not ctx["local"] or not s["local"]:
