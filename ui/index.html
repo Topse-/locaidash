@@ -156,7 +156,8 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
  #sec-engines{grid-column:1;grid-row:4}#sec-services{grid-column:2;grid-row:4}
  #sec-status{grid-column:1;grid-row:5}#sec-power{grid-column:2;grid-row:5}#sec-graphs{grid-column:3;grid-row:4}#sec-logs{grid-column:3;grid-row:5}
  #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
- #sec-engines .lock,#sec-engines .picker{grid-column:1/-1;margin:0}#sec-engines .engine{margin:0}
+ #sec-engines .lock,#sec-engines .picker{grid-column:1/-1;margin:0}
+ #sec-engines .eng-list{display:contents}#sec-engines .engine{margin:0}
  #sec-logs .body{display:flex;flex-direction:column;overflow:hidden}#sec-logs .logs{flex:none;height:120px;max-height:none}
  .chart svg{height:54px}
  #sec-engines .body>*{min-width:0}#sec-engines .btn-row{gap:6px}#sec-engines .btn{flex:1 1 0;min-width:0;padding:0 6px;font-size:13px;min-height:40px}
@@ -250,7 +251,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
         <div class="picker" id="picker">
-          <div class="engine-h"><h3 data-i18n="pick_t">Basalt-Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
+          <div class="engine-h"><h3 data-i18n="pick_t">Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
           <select class="model-sel" id="pickSel" aria-label="Model"></select>
           <div class="est" id="pickEst"></div>
           <div class="vbar"><i id="pickUsed"></i><i id="pickNeed"></i></div>
@@ -266,6 +267,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
             <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
           </div>
         </div>
+        <div id="engList" class="eng-list"></div>
         <div class="engine" id="engStrata">
           <div class="engine-h"><h3>Strata</h3><span class="pill" id="pStrata">–</span></div>
           <div class="emodel" id="sModel">–</div>
@@ -394,11 +396,13 @@ const I18N = {
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
   wol_t:"PC aus?",wol_txt:"locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Wake-on-LAN geht über den Router, z. B. in der Fritzbox unter Heimnetz → Netzwerk → Gerät → „Computer starten“.",wol_link:"Fritzbox öffnen",
+  est_unknown:"VRAM-Bedarf unbekannt · frei {f} von {t} GB",others:"anderen Engines",unreachable:"nicht erreichbar",unload:"Entladen",
+  c_unload2:"{o} hält gerade ein Modell. Zuerst dort entladen/stoppen und dann {e} laden?",c_eunload:"Modell in {e} entladen?",
   bk_t:"Sicherung",bk_btn:"Sicherung starten",bk_running:"läuft",bk_ok:"OK",bk_err:"{n} Fehler",bk_none:"keine",
   bk_last:"Letzte Sicherung: {a} · {r}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
   bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
   c_backup:"Sicherung jetzt starten? Das kopiert Konfiguration und Modelle auf das Sicherungslaufwerk und kann lange dauern.",
-  pick_t:"Basalt-Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
+  pick_t:"Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
@@ -425,11 +429,13 @@ const I18N = {
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
   wol_t:"PC off?",wol_txt:"locAIdash runs on this PC and cannot wake it up itself. Use Wake-on-LAN on your router, e.g. in the Fritzbox under Home Network → Network → device → “Start computer”.",wol_link:"Open Fritzbox",
+  est_unknown:"VRAM need unknown · free {f} of {t} GB",others:"other engines",unreachable:"not reachable",unload:"Unload",
+  c_unload2:"{o} is holding a model. Unload/stop it first and then load {e}?",c_eunload:"Unload the model in {e}?",
   bk_t:"Backup",bk_btn:"Start backup",bk_running:"running",bk_ok:"OK",bk_err:"{n} errors",bk_none:"none",
   bk_last:"Last backup: {a} · {r}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
   bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
   c_backup:"Start the backup now? It copies configuration and models to the backup drive and can take a long time.",
-  pick_t:"Choose Basalt model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
+  pick_t:"Choose model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
@@ -524,6 +530,7 @@ function renderS(s){
   else if (lk.strata_holds) { bP.textContent = t("locked"); bP.classList.add("lockp"); } else bP.textContent = t("off");
   if (st.up) { sP.textContent = t("active"); sP.classList.add("on"); }
   else if (lk.basalt_holds) { sP.textContent = t("locked"); sP.classList.add("lockp"); } else sP.textContent = t("off");
+  renderEngines(s.engines);
   $("sModel").textContent = st.model || (st.up ? t("app_only") : t("strata_in_app"));
   $("lockState").textContent = lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
   document.querySelectorAll('#engBasalt [data-act="basalt_start"],#engBasalt [data-act="basalt_switch"]').forEach(x => x.disabled = !!lk.strata_holds);
@@ -630,29 +637,40 @@ let mdl = null;
 function pickItems(){
   const out = [];
   if (!mdl) return out;
-  (mdl.basalt || []).forEach(m => out.push({engine: "basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), est: m.est_mib, src: m.est_source, size: m.size_gib}));
+  (mdl.basalt || []).forEach(m => out.push({engine: "basalt", ename: "Basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), est: m.est_mib, src: m.est_source}));
+  (mdl.engines || []).forEach(e => { if (!e.caps || !e.caps.can_load || !e.up) return;
+    (e.models || []).forEach(m => out.push({engine: e.id, ename: e.name, model: m.id, label: m.id + (m.loaded ? " · " + t("loaded") : ""), est: m.est_mib, src: m.est_source})); });
   return out;
 }
 function renderPicker(){
   const sel = $("pickSel"), cur = sel.value, items = pickItems();
   sel.innerHTML = "";
-  items.forEach((x, i) => { const o = document.createElement("option"); o.value = i; o.textContent = x.label; sel.appendChild(o); });
+  const groups = [];
+  items.forEach((x, i) => { let g = groups.find(q => q.k === x.engine);
+    if (!g) { g = {k: x.engine, el: document.createElement("optgroup")}; g.el.label = x.ename; groups.push(g); sel.appendChild(g.el); }
+    const o = document.createElement("option"); o.value = i; o.textContent = x.label; g.el.appendChild(o); });
   if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
   renderEst();
+}
+function othersVram(it){
+  // VRAM held by the other engines (known values only) and whether any other engine holds a model
+  let mib = 0, any = false;
+  const h = mdl.holders || {}, ev = mdl.engine_vram_mib || {};
+  ["basalt", "strata"].forEach(k => { if (k !== it.engine && h[k]) { any = true; if (ev[k] != null) mib += ev[k]; } });
+  (mdl.engines || []).forEach(e => { if (e.id !== it.engine && (e.loaded || []).length) { any = true; if (e.vram_mib) mib += e.vram_mib; } });
+  return {mib, any};
 }
 function renderEst(){
   const items = pickItems(), it = items[+$("pickSel").value], g = (mdl && mdl.gpu) || {};
   const est = $("pickEst"), used = $("pickUsed"), need = $("pickNeed");
   if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
-  const other = it.engine === "basalt" ? "strata" : "basalt", oh = mdl.holders && mdl.holders[other];
-  const ov = mdl.engine_vram_mib && mdl.engine_vram_mib[other];
-  const freeNow = g.free_mib, freeAfter = oh && ov != null ? freeNow + ov : null;
+  const o = othersVram(it), freeNow = g.free_mib, freeAfter = o.any && o.mib ? freeNow + o.mib : null;
   const avail = freeAfter != null ? freeAfter : freeNow, e = it.est;
-  let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : "";
-  if (freeAfter != null) s += t("est_after", {o: other === "basalt" ? "Basalt" : "Strata", a: nf(freeAfter/1024,1)});
+  let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : t("est_unknown", {f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)});
+  if (freeAfter != null) s += t("est_after", {o: t("others"), a: nf(freeAfter/1024,1)});
   const bad = e && e > avail; if (bad) s += t("est_over");
   est.textContent = s; est.classList.toggle("bad", !!bad);
-  const usedNow = oh && ov != null ? g.used_mib - ov : g.used_mib;
+  const usedNow = freeAfter != null ? g.used_mib - o.mib : g.used_mib;
   used.style.width = Math.min(100, 100 * usedNow / g.total_mib) + "%";
   need.style.width = e ? Math.min(100 - Math.min(100, 100 * usedNow / g.total_mib), 100 * e / g.total_mib) + "%" : "0";
   need.classList.toggle("bad", !!bad);
@@ -662,15 +680,46 @@ async function loadModels(){ try { mdl = await api("/api/models"); renderPicker(
 $("pickSel").addEventListener("change", renderEst);
 $("pickBtn").addEventListener("click", async () => {
   const it = pickItems()[+$("pickSel").value]; if (!it) return;
-  const E = it.engine === "basalt" ? "Basalt" : "Strata", other = it.engine === "basalt" ? "strata" : "basalt";
-  const holds = mdl.holders && mdl.holders[other];
-  const ask = holds ? t("c_unload", {o: other === "basalt" ? "Basalt" : "Strata", e: E}).replaceAll("{o}", other === "basalt" ? "Basalt" : "Strata") : t("c_model", {m: it.label, e: E});
-  if (!confirm(ask)) return;
+  if (!confirm(t("c_model", {m: it.label, e: it.ename}))) return;
   const b = $("pickBtn"); b.disabled = true; msg(t("working"));
-  try { const r = await api("/api/action", {action: "model_start", engine: it.engine, model: it.model, unload_other: !!holds}); msg(r.message || JSON.stringify(r), r.ok); }
+  try {
+    const body = {action: "engine_load", engine: it.engine, model: it.model};
+    let r = await api("/api/action", body);
+    if (r.needs_confirm) {
+      if (!confirm(t("c_unload2", {o: (r.others || []).join(", "), e: it.ename}))) { msg(""); return; }
+      msg(t("working")); body.unload_other = true; r = await api("/api/action", body);
+    }
+    msg(r.message || JSON.stringify(r), r.ok);
+  }
   catch(e) { msg(t("err_conn"), false); }
   finally { b.disabled = false; pollM(); pollS(true); loadModels(); }
 });
+function renderEngines(list){
+  const box = $("engList"); box.innerHTML = "";
+  (list || []).forEach(e => {
+    const d = document.createElement("div"); d.className = "engine";
+    const h = document.createElement("div"); h.className = "engine-h";
+    const h3 = document.createElement("h3"); h3.textContent = e.name;
+    const pill = document.createElement("span"); pill.className = "pill" + (e.loaded.length ? " on" : "");
+    pill.textContent = !e.up ? t("unreachable") : e.loaded.length ? t("active") : t("off");
+    h.append(h3, pill);
+    const m = document.createElement("div"); m.className = "emodel";
+    m.textContent = e.loaded.length ? e.loaded.join(", ") : (e.up ? t("no_model") : e.base_url);
+    d.append(h, m);
+    if (e.caps && e.caps.can_unload && ALLOWED.has("engine_unload") && e.loaded.length) {
+      const row = document.createElement("div"); row.className = "btn-row";
+      const bt = document.createElement("button"); bt.type = "button"; bt.className = "btn btn-red"; bt.textContent = t("unload");
+      bt.addEventListener("click", async () => {
+        if (!confirm(t("c_eunload", {e: e.name}))) return;
+        bt.disabled = true; msg(t("working"));
+        try { const r = await api("/api/action", {action: "engine_unload", engine: e.id}); msg(r.message || JSON.stringify(r), r.ok); }
+        catch(x) { msg(t("err_conn"), false); } finally { bt.disabled = false; pollS(true); loadModels(); }
+      });
+      row.appendChild(bt); d.appendChild(row);
+    }
+    box.appendChild(d);
+  });
+}
 
 // ---- backup status
 let bkData = null;
@@ -773,7 +822,7 @@ if (BOOT.role === "admin") $("setLink").hidden = false;
 // sources: hide disabled ones, apply the chosen order
 (function(){
   const S = BOOT.sources || {}, off = new Set(S.disabled || []);
-  const map = {basalt: ["engBasalt", "picker"], strata: ["engStrata"], owui: ["rowOwui"], searxng: ["rowSx"], opencode: ["rowOc"]};
+  const map = {basalt: ["engBasalt"], strata: ["engStrata"], owui: ["rowOwui"], searxng: ["rowSx"], opencode: ["rowOc"]};
   Object.keys(map).forEach(k => { if (off.has(k)) map[k].forEach(id => { const e = $(id); if (e) e.hidden = true; }); });
   (S.order || []).forEach(k => { const e = $(map[k] && map[k][0]); if (e && e.id.startsWith("row")) e.parentNode.appendChild(e); });
   const eo = (S.order || []).filter(k => k === "basalt" || k === "strata");
