@@ -682,7 +682,7 @@ def gpu_metrics() -> dict:
         return {"ok": False}
 
 
-def metrics() -> dict:
+def metrics(lang: str = "de") -> dict:
     now = time.time()
     with _MET_LOCK:
         if _MET["data"] is not None and now - _MET["t"] < 2.0:
@@ -703,7 +703,7 @@ def metrics() -> dict:
         out["power"] = None
     out["speed"] = STATE["speed"]
     out["busy"] = ACTION_LOCK.locked() or SPEED_LOCK.locked()
-    out["last_action"] = LAST_ACTION
+    out["last_action"] = {"text": tr(LAST_ACTION["text"], lang), "at": LAST_ACTION["at"]}
     return out
 
 
@@ -1397,6 +1397,112 @@ def run_action(name: str, body: dict, client: str) -> dict:
 
 
 
+# ---------------------------------------------------------------- backend messages DE -> EN
+# Action messages are written in German (as in the action log) and translated on output.
+# Regex fragments, applied in order; dynamic parts (model names, codes, PIDs) are kept.
+MSG_EN: list[tuple[str, str]] = [
+    (r"Es laeuft bereits eine Aktion\. Bitte warten\.", "Another action is running. Please wait."),
+    (r"DRY-RUN: Aktion (\S+) wuerde jetzt ausgefuehrt\. Nichts wurde geaendert\.",
+     r"DRY-RUN: action \1 would run now. Nothing was changed."),
+    (r"DRY-RUN: ", "DRY-RUN: "),
+    (r"Nur fuer Admin-Geraete\.", "Admin devices only."),
+    (r"Unbekannte Aktion\.", "Unknown action."),
+    (r"Fehler: ", "Error: "),
+    (r"Kein Modell ausgewaehlt\.", "No model selected."),
+    (r"Unbekanntes Modell\.", "Unknown model."),
+    (r"Gesperrt: Strata laeuft \((.*?)\)\. Basalt und Strata duerfen nicht gleichzeitig ein Modell halten \(16 GB VRAM\)\. Zuerst Strata stoppen\.",
+     r"Locked: Strata is running (\1). Basalt and Strata must not hold a model at the same time (16 GB VRAM). Stop Strata first."),
+    (r"Gesperrt: Basalt laeuft\. Strata und Basalt duerfen nicht gleichzeitig ein Modell halten \(16 GB VRAM\)\. Zuerst Basalt stoppen\.",
+     "Locked: Basalt is running. Strata and Basalt must not hold a model at the same time (16 GB VRAM). Stop Basalt first."),
+    (r"Modellauswahl fehlgeschlagen \(Code (-?\d+)\)\.", r"Model selection failed (code \1)."),
+    (r"Basalt laeuft bereits mit (.+?)\.", r"Basalt is already running with \1."),
+    (r"Basalt: Modell gewechselt auf (.+?)\.", r"Basalt: switched model to \1."),
+    (r"Gesperrt durch Strata\.", "Locked by Strata."),
+    (r"Gesperrt: Strata laeuft inzwischen\. Basalt nicht gestartet\.", "Locked: Strata is running now. Basalt was not started."),
+    (r"Basalt gestartet, Modell (.+?) geladen \(PID (\d+)\)\.", r"Basalt started, model \1 loaded (PID \2)."),
+    (r"Basalt laeuft \(PID (\d+)\), Modell (.+?) wird noch geladen\.", r"Basalt is running (PID \1), model \2 is still loading."),
+    (r"Basalt lauscht nach 180 s nicht auf Port 8080 \(PID (\d+)\)\. Log in (.+?) pruefen\.",
+     r"Basalt is not listening on port 8080 after 180 s (PID \1). Check the log in \2."),
+    (r"Basalt laeuft nicht\.", "Basalt is not running."),
+    (r"Basalt gestoppt \(", "Basalt stopped ("),
+    (r"PID (\d+): beendet", r"PID \1: terminated"),
+    (r"PID (\d+): Fehler", r"PID \1: error"),
+    (r"OpenCode Handy und Open WebUI mit neuem Key neu gestartet", "OpenCode Handy and Open WebUI restarted with the new key"),
+    (r"OpenCode Handy mit neuem Key neu gestartet", "OpenCode Handy restarted with the new key"),
+    (r"OpenCode Handy konnte nicht neu gestartet werden", "OpenCode Handy could not be restarted"),
+    (r"Open WebUI mit neuem Key neu gestartet", "Open WebUI restarted with the new key"),
+    (r"Open WebUI konnte nicht neu gestartet werden", "Open WebUI could not be restarted"),
+    (r"OpenCode Handy und Open WebUI liefen nicht, nichts neu gestartet", "OpenCode Handy and Open WebUI were not running, nothing restarted"),
+    (r"Nicht gefunden: ", "Not found: "),
+    (r"Strata laeuft bereits mit (.+?)\. OpenCode Handy und Open WebUI bleiben unveraendert\.",
+     r"Strata is already running with \1. OpenCode Handy and Open WebUI stay unchanged."),
+    (r"Strata-App gestartet, aber die API hat innerhalb von 12 Minuten nicht mit einem geladenen Modell geantwortet\. "
+     r"Modell in der Strata-App laden, dann OpenCode Handy und Open WebUI bei Bedarf selbst neu starten\.",
+     "Strata app started, but the API did not answer with a loaded model within 12 minutes. Load a model in the "
+     "Strata app, then restart OpenCode Handy and Open WebUI yourself if needed."),
+    (r"Strata gestartet, Modell (.+?) geladen", r"Strata started, model \1 loaded"),
+    (r"Strata-stop ausgefuehrt \(Code (-?\d+)\)\.", r"Strata stop script ran (code \1)."),
+    (r"Strata-App gestartet\. Das Modell waehlt die Strata-App selbst \(zuletzt: (.+?)\)\.",
+     r"Strata app started. The Strata app picks the model itself (last: \1)."),
+    (r"Open WebUI laeuft nicht\.", "Open WebUI is not running."),
+    (r"Open WebUI gestoppt\.", "Open WebUI stopped."),
+    (r"Open WebUI lauscht noch auf Port 3000\.", "Open WebUI is still listening on port 3000."),
+    (r"Open WebUI laeuft bereits\.", "Open WebUI is already running."),
+    (r"Open WebUI neu gestartet\.", "Open WebUI restarted."),
+    (r"Open WebUI gestartet\.", "Open WebUI started."),
+    (r"Open WebUI lauscht nach 180 s nicht auf Port 3000\.", "Open WebUI is not listening on port 3000 after 180 s."),
+    (r"OpenCode-Handy-Server laeuft bereits\.", "OpenCode Handy server is already running."),
+    (r"OpenCode-Handy-Server neu gestartet\.", "OpenCode Handy server restarted."),
+    (r"OpenCode-Handy-Server gestartet\.", "OpenCode Handy server started."),
+    (r"OpenCode-Handy-Server gestoppt\.", "OpenCode Handy server stopped."),
+    (r"Start fehlgeschlagen \(Code (-?\d+)\)\.", r"Start failed (code \1)."),
+    (r"Port 4096 lauscht noch \(Code (-?\d+)\)\.", r"Port 4096 is still listening (code \1)."),
+    (r"SearXNG laeuft nicht\.", "SearXNG is not running."),
+    (r"SearXNG gestoppt\.", "SearXNG stopped."),
+    (r"SearXNG lauscht noch auf Port 8888\.", "SearXNG is still listening on port 8888."),
+    (r"SearXNG neu gestartet\.", "SearXNG restarted."),
+    (r"SearXNG antwortet nach 90 s nicht auf Port 8888\.", "SearXNG does not answer on port 8888 after 90 s."),
+    (r"Standby wird ausgefuehrt\.", "Going to sleep."),
+    (r"Neustart in 30 Sekunden\. Abbrechen mit 'Abbrechen \(shutdown /a\)'\.", "Restart in 30 seconds. Cancel with 'Cancel (shutdown /a)'."),
+    (r"Herunterfahren in 30 Sekunden\. Abbrechen mit 'Abbrechen \(shutdown /a\)'\.", "Shutdown in 30 seconds. Cancel with 'Cancel (shutdown /a)'."),
+    (r"Geplanter Neustart/Herunterfahren abgebrochen\.", "Scheduled restart/shutdown cancelled."),
+    (r"Nichts abzubrechen\.", "Nothing to cancel."),
+    (r": Stopp fehlgeschlagen\. ", ": stop failed. "),
+    (r": war bereits aus", ": was already off"),
+    (r"WSL: Stopp unvollstaendig \(noch aktiv: (.*?)\)", r"WSL: stop incomplete (still active: \1)"),
+    (r"noch aktiv", "still active"),
+    (r"unbekannt", "unknown"),
+    (r": gestoppt", ": stopped"),
+    (r"Das Dashboard bleibt an\.", "The dashboard stays on."),
+    (r'Hinweis: Die geplante Aufgabe "SearXNG nach Ruhemodus" startet SearXNG nach einem Standby wieder\.',
+     'Note: the scheduled task "SearXNG nach Ruhemodus" starts SearXNG again after sleep.'),
+    (r"Sicherung gestartet \(PID (\d+)\)\. Das kann lange dauern\.", r"Backup started (PID \1). This can take a long time."),
+    (r"Eine Sicherung laeuft bereits\.", "A backup is already running."),
+    (r"Sicherungsskript nicht konfiguriert oder nicht gefunden\.", "Backup script not configured or not found."),
+    (r"Sicherung fertig: nichts fehlgeschlagen", "Backup finished: nothing failed"),
+    (r"Sicherung fertig: (\d+) Fehler", r"Backup finished: \1 errors"),
+    (r"Sicherung beendet \(Code (-?\d+)\)", r"Backup ended (code \1)"),
+    (r"Zuerst ", "First "),
+    (r" stoppen, dann ", " stop, then "),
+    (r"wuerde gestoppt", "would be stopped"),
+    (r"wuerde gestartet", "would be started"),
+    (r"Modell", "model"),
+]
+_MSG_EN_RE = [(re.compile(a), b) for a, b in MSG_EN]
+
+
+def tr(text: str, lang: str) -> str:
+    """Translate a German action message for the UI. German stays unchanged."""
+    if lang != "en" or not text:
+        return text
+    out = []
+    for line in str(text).split("\n"):
+        for rx, rep in _MSG_EN_RE:
+            line = rx.sub(rep, line)
+        out.append(line)
+    return "\n".join(out)
+
+
 # ================================================================ HTML
 T = {
     "de": {
@@ -1587,7 +1693,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def lang(self) -> str:
         v = self.cookie("aib_lang")
-        return v if v in ("de", "en") else "de"
+        if v in ("de", "en"):
+            return v
+        al = (self.headers.get("Accept-Language") or "").strip().lower()
+        return "de" if al.startswith("de") else "en"
 
     def _sec_headers(self, nonce: str | None = None) -> None:
         self.send_header("Cache-Control", "no-store")
@@ -1755,7 +1864,7 @@ class Handler(BaseHTTPRequestHandler):
             nonce = secrets.token_urlsafe(16)
             self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"]), nonce)
         elif path == "/api/metrics":
-            self.send_json(200, metrics())
+            self.send_json(200, metrics(lang))
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
@@ -1829,7 +1938,9 @@ class Handler(BaseHTTPRequestHandler):
             if name not in ACTIONS:
                 self.send_json(400, {"ok": False, "message": "Unbekannte Aktion."})
                 return
-            self.send_json(200, run_action_ex(name, body, ctx["ip"]))
+            res = dict(run_action_ex(name, body, ctx["ip"]))
+            res["message"] = tr(str(res.get("message") or ""), lang)
+            self.send_json(200, res)
             return
         if path == "/api/speedtest":
             self.send_json(200, speed_test())

@@ -356,7 +356,8 @@ const I18N = {
   logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
 };
 let lang = "de";
-try { lang = localStorage.getItem("aib_lang") || (document.cookie.match(/(?:^|; )aib_lang=(de|en)/)||[])[1] || "de"; } catch(e) {}
+const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
+try { lang = localStorage.getItem("aib_lang") || (document.cookie.match(/(?:^|; )aib_lang=(de|en)/)||[])[1] || navLang; } catch(e) { lang = navLang; }
 if (!I18N[lang]) lang = "de";
 const $ = id => document.getElementById(id);
 const t = (k, v) => { let s = (I18N[lang][k] ?? I18N.de[k] ?? k); if (v) for (const x in v) s = s.replace("{"+x+"}", v[x]); return s; };
