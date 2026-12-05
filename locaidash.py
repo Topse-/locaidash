@@ -1496,15 +1496,23 @@ def engines_models() -> list[dict]:
     return out
 
 
-def vram_block(model: str, size_bytes: int) -> str | None:
-    """Refuse a load whose estimate exceeds the whole GPU memory (all other engines are freed first)."""
-    if not size_bytes and model not in VRAM_ESTIMATES:
-        return None
+def vram_over(model: str, size_bytes: int) -> str | None:
+    """Warn (never block) when the estimate exceeds the whole GPU memory. Engines such as Basalt can
+    offload parts of a model to system RAM, so a large model may still work, only slower."""
+    if not ENGINE_EXCLUSIVE or (not size_bytes and model not in VRAM_ESTIMATES):
+        return None    # lock off: load_shared() warns with the VRAM in use included
     est, _ = vram_estimate(model, size_bytes)
     total = (metrics().get("gpu") or {}).get("total_mib")
     if est and total and est > total:
-        return f"Zu gross: {model} braucht etwa {est} MiB VRAM, die GPU hat {total} MiB."
+        return f"Warnung: {model} braucht etwa {est} MiB VRAM, die GPU hat {total} MiB (Teile laufen evtl. im RAM, langsamer)."
     return None
+
+
+def _with_warning(r: dict, warn: str | None) -> dict:
+    if warn:
+        r["warning"] = warn
+        r["message"] = warn + "\n" + (r.get("message") or "")
+    return r
 
 
 def act_model_start(body: dict) -> dict:
@@ -1519,14 +1527,12 @@ def act_model_start(body: dict) -> dict:
     names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
     if model not in names:
         return {"ok": False, "message": "Unbekanntes Modell."}
-    blk = vram_block(model, (BASALT_MODELS / model).stat().st_size)
-    if blk:
-        return {"ok": False, "message": blk}
+    size = (BASALT_MODELS / model).stat().st_size
     kind = "switch" if gpu_holders()["basalt_holds"] else "start"
-    return load_exclusive("basalt", "Basalt", bool(body.get("unload_other")),
-                          [f"Basalt wuerde gestartet: Modell {model} ({kind})"],
-                          lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model),
-                          est_mib=vram_estimate(model, (BASALT_MODELS / model).stat().st_size)[0])
+    return _with_warning(load_exclusive("basalt", "Basalt", bool(body.get("unload_other")),
+                                        [f"Basalt wuerde gestartet: Modell {model} ({kind})"],
+                                        lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model),
+                                        est_mib=vram_estimate(model, size)[0]), vram_over(model, size))
 
 
 # ---------------------------------------------------------------- user-added engines (v0.3, experimental)
@@ -1954,9 +1960,6 @@ def act_engine_load(body: dict) -> dict:
         return {"ok": False, "message": "Unbekanntes Modell."}
     size = next((m["size"] for m in pr["models"] if m["id"] == model), 0)
     est = vram_estimate(model, size)[0] if (size or model in VRAM_ESTIMATES) else None
-    blk = vram_block(model, size)
-    if blk:
-        return {"ok": False, "message": blk}
     if model in pr["loaded"] and len(pr["loaded"]) == 1:
         return {"ok": True, "message": f"{e['name']}: Modell {model} ist bereits geladen."}
     steps = [f"{e['name']} wuerde Modell {model} laden"] + ["> " + x for x in plan_text(e, engine_plan(e, "load", model=model))]
@@ -1966,7 +1969,8 @@ def act_engine_load(body: dict) -> dict:
         if ENGINE_EXCLUSIVE and others_here and ENGINE_TYPES[e["type"]]["can_unload"]:
             engine_unload(e, others_here)
         return engine_load_one(e, model)
-    return load_exclusive(e["id"], e["name"], bool(body.get("unload_other")), steps, do, est)
+    return _with_warning(load_exclusive(e["id"], e["name"], bool(body.get("unload_other")), steps, do, est),
+                         vram_over(model, size))
 
 
 def custom_block_message(exclude: str) -> str | None:
@@ -2542,7 +2546,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Erwarteter Status muss eine Zahl zwischen 100 und 599 sein\.", "Expected status must be a number between 100 and 599."),
     (r"Warnung: VRAM knapp: belegt (\d+) MiB \+ geschaetzt (\d+) MiB = (\d+) MiB von (\d+) MiB\.",
      r"Warning: VRAM tight: \1 MiB in use + \2 MiB estimated = \3 MiB of \4 MiB."),
-    (r"Zu gross: (.+?) braucht etwa (\d+) MiB VRAM, die GPU hat (\d+) MiB\.", r"Too large: \1 needs about \2 MiB VRAM, the GPU has \3 MiB."),
+    (r"Warnung: (.+?) braucht etwa (\d+) MiB VRAM, die GPU hat (\d+) MiB \(Teile laufen evtl\. im RAM, langsamer\)\.",
+     r"Warning: \1 needs about \2 MiB VRAM, the GPU has \3 MiB (parts may run in RAM, slower)."),
     (r"Zu viele Engines\.", "Too many engines."),
     (r"Ungueltiger Name\.", "Invalid name."),
     (r"Adresse muss http://127\.0\.0\.1:<Port> oder http://localhost:<Port> sein\.", "Address must be http://127.0.0.1:<port> or http://localhost:<port>."),

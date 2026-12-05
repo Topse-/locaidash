@@ -384,15 +384,15 @@ reorder them like other sources.
   official mechanism (Basalt and Strata through their existing scripts). A
   llama.cpp server or OpenAI-compatible server that serves a model cannot be
   unloaded from here, so it blocks loading elsewhere until you stop it yourself.
-  A model whose VRAM estimate exceeds the whole GPU memory is refused.
+  If a model's VRAM estimate exceeds the whole GPU memory, you get a warning (no
+  block), because engines such as Basalt can run parts of a model in system RAM.
 - **The one-engine lock can be switched off** for machines with enough VRAM:
   *Sources* page → *Only one engine holds a model*, only directly on the PC
   (`127.0.0.1`), with a `config.json` backup (key `engine_exclusive`, default
   `true`). When it is off, locAIdash does not stop or unload any other engine
   before a load, and Basalt and Strata may run at the same time. The VRAM check
   still runs: if the VRAM in use plus the new model's estimate exceeds the GPU
-  memory, you get a warning (no block). Only a model larger than the whole GPU
-  memory is still refused.
+  memory, you get a warning (no block).
 - **Speed test** works with every engine that serves the OpenAI-compatible
   `/v1/chat/completions` endpoint, when no Basalt or Strata model is loaded.
 - **Strata is unchanged**: current model shown, start button, stop through the

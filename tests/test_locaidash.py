@@ -339,7 +339,10 @@ class Engines(unittest.TestCase):
         self.assertTrue(r["dry_run"])
         self.assertIn('"keep_alive": 0', r["message"])
         self.assertFalse([c for c in self.ol.calls[n:] if c[0] == "POST"])
-        self.assertFalse(L.act_engine_load({"engine": oid, "model": "huge:70b"})["ok"])       # VRAM check
+        r = L.act_engine_load({"engine": oid, "model": "huge:70b", "unload_other": True})  # VRAM check warns only
+        self.assertTrue(r["ok"] and r["dry_run"], r)
+        self.assertIn("16303 MiB", r["warning"])
+        self.assertIn("parts may run in RAM", L.tr(r["message"], "en"))
         self.assertFalse(L.act_engine_load({"engine": oid, "model": "nope"})["ok"])
         self.assertEqual(L.ENGINES[0]["id"], oid)
         self.assertIn(oid, L.sources_payload(True)["sources"][-1]["id"])
@@ -438,7 +441,10 @@ class Engines(unittest.TestCase):
             self.assertTrue(r["ok"], r)
             self.assertIn("Warnung: VRAM knapp", r["message"])
             self.assertIn("Warning: VRAM tight", L.tr(r["message"], "en"))
-            self.assertFalse(L.act_engine_load({"engine": oid, "model": "huge:70b"})["ok"])  # larger than the GPU
+            L.DRY_RUN = True
+            r = L.act_engine_load({"engine": oid, "model": "huge:70b"})              # larger than the GPU: warns only
+            self.assertTrue(r["ok"] and r.get("dry_run"), r)
+            self.assertIn("Warnung: VRAM knapp", r["message"])
         finally:
             L.metrics = met
         # Basalt while Strata holds a model: no confirm, Strata is not stopped (dry run)

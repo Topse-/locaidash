@@ -403,16 +403,16 @@ Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
   sie dann über ihren offiziellen Weg (Basalt und Strata über die bestehenden
   Skripte). Ein llama.cpp-Server oder OpenAI-kompatibler Server, der ein Modell
   bereitstellt, lässt sich von hier nicht entladen und sperrt daher das Laden
-  woanders, bis du ihn selbst beendest. Ein Modell, dessen VRAM-Schätzung den
-  gesamten GPU-Speicher übersteigt, wird abgelehnt.
+  woanders, bis du ihn selbst beendest. Übersteigt die VRAM-Schätzung eines
+  Modells den gesamten GPU-Speicher, gibt es eine Warnung (keine Sperre), weil
+  Engines wie Basalt Teile eines Modells im Arbeitsspeicher laufen lassen können.
 - **Die Sperre „nur eine Engine“ lässt sich ausschalten**, für Rechner mit genug
   VRAM: Seite *Quellen* → *Nur eine Engine hält ein Modell*, nur direkt am PC
   (`127.0.0.1`), mit Sicherung von `config.json` (Schlüssel `engine_exclusive`,
   Standard `true`). Ist sie aus, stoppt oder entlädt locAIdash vor dem Laden keine
   andere Engine, und Basalt und Strata dürfen gleichzeitig laufen. Die VRAM-Prüfung
   läuft weiter: Übersteigen belegter VRAM plus Schätzung des neuen Modells den
-  GPU-Speicher, gibt es eine Warnung (keine Sperre). Nur ein Modell, das größer
-  als der gesamte GPU-Speicher ist, wird weiterhin abgelehnt.
+  GPU-Speicher, gibt es eine Warnung (keine Sperre).
 - **Speed-Test** funktioniert mit jeder Engine, die den OpenAI-kompatiblen
   Endpunkt `/v1/chat/completions` bereitstellt, wenn kein Basalt- oder
   Strata-Modell geladen ist.

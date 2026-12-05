@@ -38,7 +38,7 @@ versioning: [SemVer](https://semver.org/).
 - Only one engine holds a model across **all** engines (Basalt, Strata and added
   engines): locAIdash asks first, then unloads or stops the others through their
   official mechanisms. Engines that cannot be unloaded from here block the load.
-- Loads whose VRAM estimate exceeds the whole GPU memory are refused.
+- A warning (no block) when a model's VRAM estimate exceeds the GPU memory.
 - Strata is unchanged (current model, start, stop via the existing script, no
   model selection).
 
