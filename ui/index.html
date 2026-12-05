@@ -330,7 +330,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
           </div>
           <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
         </div>
-        <div class="wol" id="wol"><strong data-i18n="wol_t">PC aus?</strong> <span data-i18n="wol_txt">locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Wake-on-LAN geht über den Router, z. B. in der Fritzbox unter Heimnetz → Netzwerk → Gerät → „Computer starten“.</span> <a id="wolLink" hidden target="_blank" rel="noopener noreferrer"></a></div>
+        <div class="wol" id="wol"><strong data-i18n="wol_t">PC aus?</strong> <span data-i18n="wol_txt">locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.</span> <a id="wolLink" hidden target="_blank" rel="noopener noreferrer"></a></div>
         <div class="bk">
           <div class="engine-h"><h3 data-i18n="bk_t">Sicherung</h3><span class="pill" id="bkPill">–</span></div>
           <div class="bk-txt" id="bkTxt"></div>
@@ -394,8 +394,8 @@ const I18N = {
   l_green:"läuft · antwortet",l_amber:"Port offen · antwortet nicht",c_standby:"PC jetzt in den Standby schicken?",c_restart:"PC neu starten? (30 s Vorlauf)",
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
-  last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
-  wol_t:"PC aus?",wol_txt:"locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Wake-on-LAN geht über den Router, z. B. in der Fritzbox unter Heimnetz → Netzwerk → Gerät → „Computer starten“.",wol_link:"Fritzbox öffnen",
+  last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",stale:"Keine Verbindung",
+  wol_t:"PC aus?",wol_txt:"locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.",wol_link:"{r} öffnen",
   lock_off:"Sperre ausgeschaltet: mehrere Engines dürfen gleichzeitig Modelle halten.",c_vram_warn:"Achtung: Das Modell passt voraussichtlich nicht mehr in den freien VRAM.",
   est_unknown:"VRAM-Bedarf unbekannt · frei {f} von {t} GB",others:"anderen Engines",unreachable:"nicht erreichbar",unload:"Entladen",
   c_unload2:"{o} hält gerade ein Modell. Zuerst dort entladen/stoppen und dann {e} laden?",c_eunload:"Modell in {e} entladen?",
@@ -428,8 +428,8 @@ const I18N = {
   l_green:"running · responding",l_amber:"port open · not responding",c_standby:"Put the PC to sleep now?",c_restart:"Restart the PC? (30 s delay)",
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
-  last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
-  wol_t:"PC off?",wol_txt:"locAIdash runs on this PC and cannot wake it up itself. Use Wake-on-LAN on your router, e.g. in the Fritzbox under Home Network → Network → device → “Start computer”.",wol_link:"Open Fritzbox",
+  last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",stale:"No connection",
+  wol_t:"PC off?",wol_txt:"locAIdash runs on this PC and cannot wake it up itself. Use your router's Wake-on-LAN function.",wol_link:"Open {r}",
   lock_off:"Lock switched off: several engines may hold models at the same time.",c_vram_warn:"Warning: the model probably no longer fits into the free VRAM.",
   est_unknown:"VRAM need unknown · free {f} of {t} GB",others:"other engines",unreachable:"not reachable",unload:"Unload",
   c_unload2:"{o} is holding a model. Unload/stop it first and then load {e}?",c_eunload:"Unload the model in {e}?",
@@ -577,8 +577,9 @@ function renderLinks(){
   const L = BOOT.links || {}, box = $("links"); box.innerHTML = "";
   const add = (href, label) => { if (!href) return; const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label + " ↗"; box.appendChild(a); };
   add((L.openwebui || "").replace("{host}", location.hostname), t("links_owui"));
-  add(L.fritzbox, t("links_fritz"));
-  const w = $("wolLink"); if (L.fritzbox) { w.href = L.fritzbox; w.textContent = t("wol_link") + " ↗"; w.hidden = false; }
+  const R = BOOT.router;
+  if (R && R.url) { add(R.url, R.label);
+    const w = $("wolLink"); w.href = R.url; w.textContent = t("wol_link", {r: R.label}) + " ↗"; w.hidden = false; }
 }
 function renderLogs(){
   const sel = $("logSel"), cur = sel.value, items = (logsData && logsData.logs) || [];

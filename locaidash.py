@@ -93,6 +93,54 @@ PORTS.update({k: int(v) for k, v in (CFG.get("ports") or {}).items() if k in POR
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in CFG.get("allowed_networks", ["127.0.0.0/8", "::1/128"])]
 ALLOWED_HOSTS = {h.lower() for h in CFG.get("allowed_hosts", [])}
 LINKS = CFG.get("links", {})
+# Router button (Wake-on-LAN hint): neutral label + URL to a private LAN address. Older configs with
+# links.fritzbox are migrated to {"label": "Fritzbox", "url": <that URL>}. Nothing set = generic hint only.
+_ROUTER_URL_RE = re.compile(r"^(https?)://([A-Za-z0-9.-]{1,253})(?::(\d{1,5}))?(/[A-Za-z0-9._~%/?=&+-]*)?$")
+_ROUTER_HOSTS = ("fritz.box", "speedport.ip")
+_ROUTER_SUFFIXES = (".fritz.box", ".lan", ".home", ".local", ".home.arpa", ".internal", ".localdomain")
+_RFC1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+
+
+def validate_router_url(url: str) -> tuple[str | None, str | None]:
+    """http(s) to a private LAN address or LAN host name only (RFC 1918 IPv4, fritz.box, *.lan, *.home, ...)."""
+    v = str(url or "").strip()
+    err = "Router-Adresse muss http(s):// mit privater LAN-Adresse sein (z. B. 192.168.1.1, fritz.box, router.lan)."
+    m = _ROUTER_URL_RE.match(v)
+    if not m or len(v) > 200 or ".." in v:
+        return None, err
+    host = m.group(2).lower().rstrip(".")
+    if m.group(3) and not 1 <= int(m.group(3)) <= 65535:
+        return None, err
+    try:
+        ip = ipaddress.ip_address(host)
+        if not any(ip in n for n in _RFC1918):
+            return None, err
+    except ValueError:
+        if host.replace(".", "").isdigit():
+            return None, err
+        labels = host.split(".")
+        if any(not re.match(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", x) or re.match(r"^(0x[0-9a-f]*|\d+)$", x)
+               for x in labels) or host == "localhost":   # no numeric/hex forms (browsers read 0x7f000001 as an IP)
+            return None, err
+        if not (host in _ROUTER_HOSTS or host.endswith(_ROUTER_SUFFIXES) or len(labels) == 1):
+            return None, err
+    return v, None
+
+
+def _router_from_cfg(cfg: dict) -> dict | None:
+    r = cfg.get("router")
+    if isinstance(r, dict):
+        url, err = validate_router_url(r.get("url") or "")
+        if err:
+            return None
+        label = str(r.get("label") or "").strip()[:40] or "Router"
+        return {"label": label if not re.search(r'[\x00-\x1f<>"&]', label) else "Router", "url": url}
+    old = (cfg.get("links") or {}).get("fritzbox")
+    url, err = validate_router_url(old or "")
+    return {"label": "Fritzbox", "url": url} if old and not err else None
+
+
+ROUTER = _router_from_cfg(CFG)
 CFG_WSL_DISTRO = str((CFG.get("wsl") or {}).get("distro_preferred", "Ubuntu-24.04"))
 CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odysseus"))
 VRAM_WARN_MIB = int(CFG.get("vram_warn_mib", 2048))
@@ -2483,6 +2531,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Unbekannte Engine\.", "Unknown engine."),
     (r"Unbekannter Engine-Typ\.", "Unknown engine type."),
     (r"Unbekannter Kachel-Typ\.", "Unknown tile type."),
+    (r"Router-Adresse muss http\(s\):// mit privater LAN-Adresse sein \(z\. B\. 192\.168\.1\.1, fritz\.box, router\.lan\)\.",
+     "Router address must be http(s):// with a private LAN address (e.g. 192.168.1.1, fritz.box, router.lan)."),
     (r"Unbekannte Kachel\.", "Unknown tile."),
     (r"Zu viele Kacheln\.", "Too many tiles."),
     (r"Adresse muss http://127\.0\.0\.1:<Port>/Pfad oder http://localhost:<Port>/Pfad sein\.", "Address must be http://127.0.0.1:<port>/path or http://localhost:<port>/path."),
@@ -2605,7 +2655,8 @@ def sources_payload(local: bool) -> dict:
             item["fields"] = {k: str(_P.get(k) or "") for k in st["fields"]}
             item["field_kinds"] = st["fields"]
         out.append(item)
-    res = {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"]), "exclusive": ENGINE_EXCLUSIVE}
+    res = {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"]), "exclusive": ENGINE_EXCLUSIVE,
+           "router": ROUTER}
     if local:
         res["engine_types"] = [{"type": k, "name": v["name"], "default_port": v["default_port"],
                                 "can_load": v["can_load"]} for k, v in ENGINE_TYPES.items()]
@@ -2717,6 +2768,30 @@ def sources_tile(body: dict) -> dict:
     tid = new["id"] if op != "delete" else cur["id"]
     log_action(f"Kachel {op}: {tid}")
     return {"ok": True, "id": tid, "message": f"Gespeichert. Sicherung: {bak}"}
+
+
+def sources_router(body: dict) -> dict:
+    """Localhost only: label and URL of the router button. Empty URL = generic Wake-on-LAN hint, no link."""
+    global ROUTER
+    label = str(body.get("label") or "").strip()
+    url = str(body.get("url") or "").strip()
+    if url:
+        url, err = validate_router_url(url)
+        if err:
+            return {"ok": False, "message": err}
+        if not label:
+            label = "Router"
+        if not _NAME_RE.match(label):
+            return {"ok": False, "message": "Ungueltiger Name."}
+    else:
+        label = ""
+
+    def mut(d):
+        d["router"] = {"label": label, "url": url}
+    bak = config_write(mut)
+    ROUTER = {"label": label, "url": url} if url else None
+    log_action("Router-Knopf geaendert")
+    return {"ok": True, "router": ROUTER, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
 def sources_exclusive(body: dict) -> dict:
@@ -3154,6 +3229,8 @@ T = {
         "set_key": "API-Key-Datei (optional, absoluter Pfad)", "set_add": "Hinzufügen", "set_del": "Entfernen", "set_del_c": "Engine „{n}“ entfernen?",
         "set_sugg": "Automatisch gefunden:", "set_take": "Übernehmen", "set_eng_edit": "Name, Adresse, Key-Datei (nur am PC)", "set_engine": "KI-Engine",
         "set_reach": "erreichbar", "set_unreach": "nicht erreichbar", "set_noload": "nur Status, Modell und Geschwindigkeitstest",
+        "set_rt_t": "Router-Knopf (Wake-on-LAN)", "set_rt_label": "Name (z. B. Fritzbox)", "set_rt_url": "Adresse (z. B. http://192.168.1.1)",
+        "set_rt_hint": "Nur private LAN-Adressen (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Leer = nur allgemeiner Wake-on-LAN-Hinweis ohne Link. Ändern nur direkt am PC.",
         "set_ex_t": "Nur eine Engine hält ein Modell", "set_ex_on": "Sperre an (empfohlen)",
         "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Ändern nur direkt am PC.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
@@ -3191,6 +3268,8 @@ T = {
         "set_key": "API key file (optional, absolute path)", "set_add": "Add", "set_del": "Remove", "set_del_c": "Remove engine “{n}”?",
         "set_sugg": "Detected automatically:", "set_take": "Use", "set_eng_edit": "Name, address, key file (PC only)", "set_engine": "AI engine",
         "set_reach": "reachable", "set_unreach": "not reachable", "set_noload": "status, model and speed test only",
+        "set_rt_t": "Router button (Wake-on-LAN)", "set_rt_label": "Name (e.g. Fritzbox)", "set_rt_url": "Address (e.g. http://192.168.1.1)",
+        "set_rt_hint": "Private LAN addresses only (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Empty = generic Wake-on-LAN hint without a link. Can only be changed directly at the PC.",
         "set_ex_t": "Only one engine holds a model", "set_ex_on": "Lock on (recommended)",
         "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Can only be changed directly at the PC.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
@@ -3351,6 +3430,10 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
                f'<form class="edit" id="addf"></form></div>'
                f'<div class="card"><h2 style="margin-top:0">{t["set_tile_t"]}</h2><p>{t["set_tile_hint"]}</p>'
                f'<form class="edit" id="tilef"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
+            + f'<div class="card"><h2 style="margin-top:0">{t["set_rt_t"]}</h2><form class="edit" id="rtf">'
+            + f'<label>{t["set_rt_label"]}<input name="label" id="rtl" maxlength="40"' + ('' if local else ' disabled') + '></label>'
+            + f'<label>{t["set_rt_url"]}<input name="url" id="rtu" maxlength="200" placeholder="http://192.168.1.1"' + ('' if local else ' disabled') + '></label>'
+            + (f'<button class="green" type="submit">{t["set_save"]}</button>' if local else '') + f'</form><p>{t["set_rt_hint"]}</p></div>'
             + f'<div class="card"><h2 style="margin-top:0">{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl"'
             + ('' if local else ' disabled') + f'> {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
@@ -3359,7 +3442,10 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "function fm(s,o){for(var k in o)s=s.replace('{'+k+'}',o[k]);return s;}"
               "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';}"
               "async function post(u,b){var r=await fetch(u,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
-              "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();document.getElementById('excl').checked=j.exclusive!==false;return j;});}"
+              "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();document.getElementById('excl').checked=j.exclusive!==false;"
+              "var R=j.router||{};document.getElementById('rtl').value=R.label||'';document.getElementById('rtu').value=R.url||'';return j;});}"
+              "document.getElementById('rtf').addEventListener('submit',async function(ev){ev.preventDefault();"
+              "try{var j=await post('/api/sources/router',{label:document.getElementById('rtl').value,url:document.getElementById('rtu').value});msg(j.message,j.ok);}catch(e){msg('error');}});"
               "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
               "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
               "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
@@ -3441,7 +3527,7 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
     allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
-            "links": {"openwebui": LINKS.get("openwebui", ""), "fritzbox": LINKS.get("fritzbox", "")}}
+            "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
 
@@ -3798,7 +3884,7 @@ class Handler(BaseHTTPRequestHandler):
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)
             return
-        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile"):
+        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile", "/api/sources/router"):
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
@@ -3808,14 +3894,15 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             if not isinstance(body, dict):
                 body = {}
-            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile"):
+            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile", "/api/sources/router"):
                 if not (ctx["local"] and s["local"]):
                     log_action(f"Abgelehnt: Quellen bearbeiten von {ctx['ip']} (nicht localhost)")
                     self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
                     return
                 res = (sources_edit if path == "/api/sources/edit" else
                        sources_engine if path == "/api/sources/engine" else
-                       sources_tile if path == "/api/sources/tile" else sources_exclusive)(body)
+                       sources_tile if path == "/api/sources/tile" else
+                       sources_router if path == "/api/sources/router" else sources_exclusive)(body)
             else:
                 res = sources_set_state(body)
             res["message"] = tr(res.get("message", ""), lang)

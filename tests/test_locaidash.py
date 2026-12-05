@@ -134,6 +134,34 @@ class T(unittest.TestCase):
         self.assertFalse(L.invite_consume("nope"))
         self.assertEqual(L.pair_host(), "my-pc.lan")
 
+    def test_router(self):
+        ok = ["http://192.168.1.1", "http://fritz.box", "https://fritz.box/", "http://10.0.0.1:8080/admin",
+              "http://172.20.1.1", "http://router.lan", "http://gw.home", "http://box.local", "http://speedport.ip",
+              "http://router"]
+        bad = ["ftp://192.168.1.1", "http://8.8.8.8", "http://172.32.0.1", "http://127.0.0.1", "http://localhost",
+               "http://example.com", "http://evil.com/fritz.box", "http://fritz.box.evil.com", "javascript:alert(1)",
+               "http://192.168.1.1:99999", "http://192.168.1.1/a b", "http://user@192.168.1.1", "http://[::1]/",
+               "http://192.168.1.1/../x", "http://999.1.1.1", "http://0x7f000001"]
+        for u in ok:
+            self.assertIsNone(L.validate_router_url(u)[1], u)
+        for u in bad:
+            self.assertIsNotNone(L.validate_router_url(u)[1], u)
+        # migration from links.fritzbox; nothing set = no link
+        self.assertEqual(L._router_from_cfg({"links": {"fritzbox": "http://fritz.box"}}), {"label": "Fritzbox", "url": "http://fritz.box"})
+        self.assertIsNone(L._router_from_cfg({}))
+        self.assertIsNone(L._router_from_cfg({"router": {"label": "", "url": ""}, "links": {"fritzbox": "http://fritz.box"}}))
+        self.assertIsNone(L._router_from_cfg({"links": {"fritzbox": "http://example.com"}}))
+        self.assertFalse(L.sources_router({"label": "R", "url": "http://example.com"})["ok"])
+        self.assertFalse(L.sources_router({"label": "<b>", "url": "http://192.168.1.1"})["ok"])
+        r = L.sources_router({"label": "Speedport", "url": "http://192.168.2.1"})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(json.loads((TMP / "config.json").read_text(encoding="utf-8"))["router"], {"label": "Speedport", "url": "http://192.168.2.1"})
+        self.assertIn('"router": {"label": "Speedport"', L.main_page("n", "c", True, "127.0.0.1"))
+        self.assertTrue(L.sources_router({"label": "", "url": ""})["ok"])
+        self.assertIsNone(L.ROUTER)
+        self.assertIn('"router": null', L.main_page("n", "c", True, "127.0.0.1"))
+        self.assertIn("Router address must be", L.tr(L.sources_router({"url": "http://1.1.1.1"})["message"], "en"))
+
     def test_sources(self):
         self.assertFalse(L.sources_set_state({"order": ["basalt"], "enabled": {}})["ok"])
         order = ["opencode", "basalt", "strata", "owui", "searxng"]
