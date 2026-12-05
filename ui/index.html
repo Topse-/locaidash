@@ -10,6 +10,13 @@ This program is free software under the GNU Affero General Public License v3 (se
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <title>locAIdash</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#07090d">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="locAIdash">
 <style>
 :root{--bg:#07090d;--card:#121821;--card2:#171e28;--line:rgba(143,184,180,.12);--line2:rgba(255,255,255,.08);--text:#e8eef7;--muted:#8b97a8;
 --cyan:#8fb8b4;--amber:#ffb020;--green:#6eab86;--red:#ff4d6a;--vram:#ffb020;--ram:#5aa8ff;--gpu:#c9a0ff;--cpu:#6eab86}
@@ -540,6 +547,8 @@ if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x =
 if (BOOT.role !== "admin") $("roleTag").hidden = false;
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
 layout(); applyI18n(); pollM(); pollS();
+// PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {});
 })();
 </script>
 </body>

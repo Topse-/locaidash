@@ -1624,7 +1624,7 @@ def page_shell(lang: str, title: str, body: str, nonce: str, script: str = "", w
     other = "en" if lang == "de" else "de"
     return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">'
-            f'<title>locAIdash · {htmlmod.escape(title)}</title><style>{BASE_CSS}</style></head><body>'
+            f'<title>locAIdash · {htmlmod.escape(title)}</title>{PWA_HEAD}<style>{BASE_CSS}</style></head><body>'
             f'<div class="wrap{" wide" if wide else ""}"><div class="top"><div><span class="badge">locAIdash</span></div>'
             f'<button class="lang" type="button" data-lang="{other}">{other.upper()}</button></div>{body}</div>'
             f'<script nonce="{nonce}">{LANG_JS}{script}</script></body></html>')
@@ -1703,6 +1703,21 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
 
 
 UI_FILE = APP_DIR / "ui" / "index.html"
+# PWA files: static, contain nothing personal, served before pairing/login (browsers fetch the
+# manifest and icons without cookies). The service worker caches only these files.
+_UI = APP_DIR / "ui"
+STATIC_FILES = {
+    "/manifest.webmanifest": (_UI / "manifest.webmanifest", "application/manifest+json", "no-cache"),
+    "/sw.js": (_UI / "sw.js", "text/javascript; charset=utf-8", "no-cache"),
+    "/offline.html": (_UI / "offline.html", "text/html; charset=utf-8", "no-cache"),
+    "/icons/icon-192.png": (_UI / "icons" / "icon-192.png", "image/png", "max-age=86400"),
+    "/icons/icon-512.png": (_UI / "icons" / "icon-512.png", "image/png", "max-age=86400"),
+    "/icons/maskable-512.png": (_UI / "icons" / "maskable-512.png", "image/png", "max-age=86400"),
+    "/icons/apple-touch-icon.png": (_UI / "icons" / "apple-touch-icon.png", "image/png", "max-age=86400"),
+}
+PWA_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#07090d">'
+            '<link rel="icon" href="/icons/icon-192.png"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">'
+            '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">')
 
 
 def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin") -> str:
@@ -1763,6 +1778,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; " + (f"script-src 'nonce-{nonce}'; " if nonce else "") +
                          "style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                         "manifest-src 'self'; worker-src 'self'; "
                          "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
     def send_html(self, code: int, html: str, nonce: str | None = None, set_cookies: list[str] | None = None) -> None:
@@ -1795,6 +1811,26 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Set-Cookie", c)
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def send_static(self, path: str) -> None:
+        fpath, ctype, cache = STATIC_FILES[path]
+        try:
+            data = fpath.read_bytes()
+        except OSError:
+            self.send_json(404, {"ok": False})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        if path == "/sw.js":
+            self.send_header("Service-Worker-Allowed", "/")
+        self.end_headers()
+        self.wfile.write(data)
 
     def read_body(self) -> bytes:
         try:
@@ -1862,6 +1898,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = urlsplit(self.path).path
         lang = self.lang()
+        if path in STATIC_FILES:
+            self.send_static(path)
+            return
         if path == "/favicon.ico":
             self.send_response(204)
             self.send_header("Content-Length", "0")
