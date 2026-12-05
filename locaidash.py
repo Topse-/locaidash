@@ -119,6 +119,8 @@ BACKUP_CFG = CFG.get("backup") or {}
 BACKUP_SCRIPT = _x(BACKUP_CFG["script"]) if BACKUP_CFG.get("script") else None
 BACKUP_ARGS = [str(a) for a in (BACKUP_CFG.get("args") or [])]
 BACKUP_DIR = _x(BACKUP_CFG["target_dir"]) if BACKUP_CFG.get("target_dir") else None
+# QR pairing: host name the phone uses to reach this PC (default: first non-local allowed host)
+PAIR_HOST = str(CFG.get("pair_host") or "").strip().lower()
 
 SESSION_TTL = int(CFG.get("session_hours", 12)) * 3600
 DEVICE_TTL = 365 * 86400
@@ -1064,7 +1066,7 @@ def pair_cleanup() -> None:
         PENDING.pop(k, None)
 
 
-def pair_request(ip: str, ua: str) -> tuple[dict | None, str | None]:
+def pair_request(ip: str, ua: str, via: str = "") -> tuple[dict | None, str | None]:
     now = time.time()
     with _DEV_LOCK:
         pair_cleanup()
@@ -1077,9 +1079,51 @@ def pair_request(ip: str, ua: str) -> tuple[dict | None, str | None]:
         secret = secrets.token_urlsafe(32)
         code = f"{secrets.randbelow(1000000):06d}"
         PENDING[pid] = {"code": code, "ip": ip, "ua": (ua or "")[:200], "label": ua_label(ua), "created": now,
-                        "secret": _sha(secret), "status": "pending", "token": None}
-    log_action(f"Geraete-Anfrage von {ip} ({ua_label(ua)}), Code {code}")
+                        "secret": _sha(secret), "status": "pending", "token": None, "via": via}
+    log_action(f"Geraete-Anfrage von {ip} ({ua_label(ua)}), Code {code}{' via QR' if via else ''}")
     return {"code": code}, f"{pid}.{secret}"
+
+
+# one-time QR invites: valid 10 minutes, single use; scanning only creates a pending request,
+# which must still be approved directly at the PC (/devices is localhost-only)
+INVITE_TTL = 600
+INVITES: dict[str, float] = {}       # sha256(token) -> created
+_INVITE_CUR: dict = {"token": None, "created": 0.0}
+
+
+def invite_current() -> tuple[str, int]:
+    """Current invite token for the localhost /devices page (new one when expired/used)."""
+    now = time.time()
+    with _DEV_LOCK:
+        for k in [k for k, v in INVITES.items() if now - v > INVITE_TTL]:
+            INVITES.pop(k, None)
+        tok = _INVITE_CUR["token"]
+        if not tok or _sha(tok) not in INVITES:
+            tok = secrets.token_urlsafe(16)
+            INVITES[_sha(tok)] = now
+            _INVITE_CUR.update(token=tok, created=now)
+        left = int(INVITE_TTL - (now - INVITES[_sha(tok)]))
+    return tok, max(0, left)
+
+
+def invite_consume(tok: str) -> bool:
+    if not tok or len(tok) > 64:
+        return False
+    h = _sha(tok)
+    with _DEV_LOCK:
+        created = INVITES.pop(h, None)
+        if _INVITE_CUR["token"] and _sha(_INVITE_CUR["token"]) == h:
+            _INVITE_CUR.update(token=None, created=0.0)
+    return created is not None and time.time() - created <= INVITE_TTL
+
+
+def pair_host() -> str:
+    if PAIR_HOST:
+        return PAIR_HOST
+    for h in [str(x).lower() for x in CFG.get("allowed_hosts", [])]:
+        if h not in ("localhost", "127.0.0.1", "::1"):
+            return h
+    return ""
 
 
 def pair_lookup(cookie_val: str | None) -> tuple[str | None, dict | None]:
@@ -1949,6 +1993,231 @@ def tr(text: str, lang: str) -> str:
     return "\n".join(out)
 
 
+# ---------------------------------------------------------------- QR code (pure Python, no dependency)
+# Minimal QR encoder: byte mode, error correction L/M, versions 1-10, automatic mask choice.
+# Written for locAIdash (AGPL-3.0-only); follows the public QR code specification (ISO/IEC 18004).
+_QR_EC = {  # version: {level: (ec codewords per block, [(blocks, data codewords per block), ...])}
+    1: {"L": (7, [(1, 19)]), "M": (10, [(1, 16)])},
+    2: {"L": (10, [(1, 34)]), "M": (16, [(1, 28)])},
+    3: {"L": (15, [(1, 55)]), "M": (26, [(1, 44)])},
+    4: {"L": (20, [(1, 80)]), "M": (18, [(2, 32)])},
+    5: {"L": (26, [(1, 108)]), "M": (24, [(2, 43)])},
+    6: {"L": (18, [(2, 68)]), "M": (16, [(4, 27)])},
+    7: {"L": (20, [(2, 78)]), "M": (18, [(4, 31)])},
+    8: {"L": (24, [(2, 97)]), "M": (22, [(2, 38), (2, 39)])},
+    9: {"L": (30, [(2, 116)]), "M": (22, [(3, 36), (2, 37)])},
+    10: {"L": (18, [(2, 68), (2, 69)]), "M": (26, [(4, 43), (1, 44)])},
+}
+_QR_ALIGN = {1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34],
+             7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50]}
+_QR_REMAINDER = {1: 0, 2: 7, 3: 7, 4: 7, 5: 7, 6: 7, 7: 0, 8: 0, 9: 0, 10: 0}
+
+_GF_EXP = [0] * 512
+_GF_LOG = [0] * 256
+_gx = 1
+for _gi in range(255):
+    _GF_EXP[_gi] = _gx
+    _GF_LOG[_gx] = _gi
+    _gx <<= 1
+    if _gx & 0x100:
+        _gx ^= 0x11D
+for _gi in range(255, 512):
+    _GF_EXP[_gi] = _GF_EXP[_gi - 255]
+del _gx, _gi
+
+
+def _gf_mul(a: int, b: int) -> int:
+    return 0 if a == 0 or b == 0 else _GF_EXP[_GF_LOG[a] + _GF_LOG[b]]
+
+
+def _rs_ec(data: list[int], n: int) -> list[int]:
+    gen = [1]
+    for i in range(n):
+        nxt = [0] * (len(gen) + 1)
+        for j, c in enumerate(gen):
+            nxt[j] ^= c
+            nxt[j + 1] ^= _gf_mul(c, _GF_EXP[i])
+        gen = nxt
+    rem = [0] * n
+    for d in data:
+        f = d ^ rem[0]
+        rem = rem[1:] + [0]
+        for j in range(n):
+            rem[j] ^= _gf_mul(gen[j + 1], f)
+    return rem
+
+
+def _bch(value: int, poly: int, bits: int) -> int:
+    v = value << bits
+    plen = poly.bit_length()
+    while v.bit_length() >= plen:
+        v ^= poly << (v.bit_length() - plen)
+    return (value << bits) | v
+
+
+def qr_matrix(text: str, level: str = "M") -> list[list[bool]]:
+    data = text.encode("utf-8")
+    for ver in range(1, 11):
+        ec_n, groups = _QR_EC[ver][level]
+        cap = sum(b * d for b, d in groups)
+        cbits = 8 if ver < 10 else 16
+        if 4 + cbits + 8 * len(data) <= cap * 8:
+            break
+    else:
+        raise ValueError("text too long for QR versions 1-10")
+    # data bits
+    bits: list[int] = []
+
+    def put(v, n):
+        bits.extend((v >> (n - 1 - i)) & 1 for i in range(n))
+    put(0b0100, 4)
+    put(len(data), cbits)
+    for byte in data:
+        put(byte, 8)
+    put(0, min(4, cap * 8 - len(bits)))
+    while len(bits) % 8:
+        bits.append(0)
+    cw = [int("".join(map(str, bits[i:i + 8])), 2) for i in range(0, len(bits), 8)]
+    pad = [0xEC, 0x11]
+    while len(cw) < cap:
+        cw.append(pad[(len(cw) - len(bits) // 8) % 2])
+    # blocks + interleave
+    blocks, ecs, pos = [], [], 0
+    for nb, nd in groups:
+        for _ in range(nb):
+            blk = cw[pos:pos + nd]
+            pos += nd
+            blocks.append(blk)
+            ecs.append(_rs_ec(blk, ec_n))
+    final = []
+    for i in range(max(len(b) for b in blocks)):
+        final.extend(b[i] for b in blocks if i < len(b))
+    for i in range(ec_n):
+        final.extend(e[i] for e in ecs)
+    stream = [(c >> (7 - i)) & 1 for c in final for i in range(8)] + [0] * _QR_REMAINDER[ver]
+    # function patterns
+    size = ver * 4 + 17
+    m = [[False] * size for _ in range(size)]
+    fn = [[False] * size for _ in range(size)]
+
+    def setf(r, c, v):
+        m[r][c] = v
+        fn[r][c] = True
+    for (r0, c0) in ((0, 0), (0, size - 7), (size - 7, 0)):
+        for r in range(-1, 8):
+            for c in range(-1, 8):
+                rr, cc = r0 + r, c0 + c
+                if 0 <= rr < size and 0 <= cc < size:
+                    inside = 0 <= r <= 6 and 0 <= c <= 6
+                    v = inside and (r in (0, 6) or c in (0, 6) or (2 <= r <= 4 and 2 <= c <= 4))
+                    setf(rr, cc, v)
+    for i in range(8, size - 8):
+        setf(6, i, i % 2 == 0)
+        setf(i, 6, i % 2 == 0)
+    al = _QR_ALIGN[ver]
+    for r in al:
+        for c in al:
+            if (r == al[0] and c in (al[0], al[-1])) or (r == al[-1] and c == al[0]):
+                continue  # these would overlap the finder patterns
+            for dr in range(-2, 3):
+                for dc in range(-2, 3):
+                    setf(r + dr, c + dc, max(abs(dr), abs(dc)) != 1)
+    setf(size - 8, 8, True)  # dark module
+    # reserve format + version areas
+    for i in range(9):
+        if not fn[8][i]:
+            setf(8, i, False)
+        if not fn[i][8]:
+            setf(i, 8, False)
+    for i in range(8):
+        setf(8, size - 1 - i, False)
+        setf(size - 1 - i, 8, False)
+    if ver >= 7:
+        vinfo = _bch(ver, 0x1F25, 12)
+        for i in range(18):
+            b = bool((vinfo >> i) & 1)
+            setf(size - 11 + i % 3, i // 3, b)
+            setf(i // 3, size - 11 + i % 3, b)
+    # place data (zigzag)
+    idx = 0
+    c = size - 1
+    while c > 0:
+        if c == 6:
+            c -= 1
+        for k in range(size):
+            r = size - 1 - k if ((c + 1) // 2) % 2 == 0 else k
+            for cc in (c, c - 1):
+                if not fn[r][cc]:
+                    m[r][cc] = bool(stream[idx]) if idx < len(stream) else False
+                    idx += 1
+        c -= 2
+    masks = [lambda r, c: (r + c) % 2 == 0, lambda r, c: r % 2 == 0, lambda r, c: c % 3 == 0,
+             lambda r, c: (r + c) % 3 == 0, lambda r, c: (r // 2 + c // 3) % 2 == 0,
+             lambda r, c: (r * c) % 2 + (r * c) % 3 == 0, lambda r, c: ((r * c) % 2 + (r * c) % 3) % 2 == 0,
+             lambda r, c: ((r + c) % 2 + (r * c) % 3) % 2 == 0]
+    ecl = {"L": 1, "M": 0}[level]
+
+    def build(mask):
+        g = [row[:] for row in m]
+        f = masks[mask]
+        for r in range(size):
+            for cc in range(size):
+                if not fn[r][cc] and f(r, cc):
+                    g[r][cc] = not g[r][cc]
+        fmt = _bch((ecl << 3) | mask, 0x537, 10) ^ 0x5412
+        for i in range(15):
+            b = bool((fmt >> i) & 1)
+            # around the top-left finder
+            if i < 6:
+                g[i][8] = b
+            elif i < 8:
+                g[i + 1][8] = b
+            else:
+                g[8][14 - i if i > 8 else 7] = b
+            # second copy
+            if i < 8:
+                g[8][size - 1 - i] = b
+            else:
+                g[size - 15 + i][8] = b
+        g[size - 8][8] = True
+        return g
+
+    def penalty(g):
+        p = 0
+        for lines in (g, list(map(list, zip(*g)))):
+            for row in lines:
+                run, prev = 0, None
+                for v in row:
+                    if v == prev:
+                        run += 1
+                    else:
+                        if run >= 5:
+                            p += run - 2
+                        run, prev = 1, v
+                if run >= 5:
+                    p += run - 2
+                s = "".join("1" if v else "0" for v in row)
+                p += 40 * (s.count("10111010000") + s.count("00001011101"))
+        for r in range(size - 1):
+            for cc in range(size - 1):
+                if g[r][cc] == g[r + 1][cc] == g[r][cc + 1] == g[r + 1][cc + 1]:
+                    p += 3
+        dark = sum(v for row in g for v in row)
+        p += abs(dark * 20 - size * size * 10) // (size * size) * 10
+        return p
+    return min((build(k) for k in range(8)), key=penalty)
+
+
+def qr_svg(text: str, scale: int = 6, border: int = 4) -> str:
+    g = qr_matrix(text)
+    n = len(g)
+    path = "".join(f"M{c + border},{r + border}h1v1h-1z" for r in range(n) for c in range(n) if g[r][c])
+    s = n + 2 * border
+    return (f'<svg class="qr" viewBox="0 0 {s} {s}" width="{s * scale}" height="{s * scale}" '
+            f'shape-rendering="crispEdges" role="img" aria-label="QR"><rect width="{s}" height="{s}" fill="#fff"/>'
+            f'<path d="{path}" fill="#000"/></svg>')
+
+
 # ================================================================ HTML
 T = {
     "de": {
@@ -1964,7 +2233,10 @@ T = {
         "dev_title": "Geräte", "dev_pending": "Wartende Anfragen", "dev_none_p": "Keine wartenden Anfragen.",
         "dev_approved": "Freigegebene Geräte", "dev_none_a": "Noch keine Geräte freigegeben.",
         "dev_approve": "Freigeben", "dev_reject": "Ablehnen", "dev_revoke": "Sperren", "dev_label": "Name (optional)", "dev_role": "Rolle", "role_admin": "Admin",
-        "role_family": "Familie", "dev_setrole": "Rolle setzen",
+        "role_family": "Familie", "dev_setrole": "Rolle setzen", "dev_viaqr": "via QR",
+        "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
+        "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
+        "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
         "dev_code": "Code", "dev_ip": "IP", "dev_since": "seit", "dev_created": "Freigegeben", "dev_seen": "Zuletzt",
         "dev_hint": "Nur am PC selbst (127.0.0.1) sichtbar. Vergleiche den Code mit dem Code auf dem Gerät.",
         "back": "Zurück zu locAIdash", "refresh": "Aktualisieren", "only_local": "Nur direkt am PC möglich.",
@@ -1982,7 +2254,10 @@ T = {
         "dev_title": "Devices", "dev_pending": "Pending requests", "dev_none_p": "No pending requests.",
         "dev_approved": "Approved devices", "dev_none_a": "No devices approved yet.",
         "dev_approve": "Approve", "dev_reject": "Reject", "dev_revoke": "Revoke", "dev_label": "Name (optional)", "dev_role": "Role", "role_admin": "Admin",
-        "role_family": "Family", "dev_setrole": "Set role",
+        "role_family": "Family", "dev_setrole": "Set role", "dev_viaqr": "via QR",
+        "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
+        "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
+        "qr_nohost": "The QR code needs a host name: set pair_host or allowed_hosts in the config.",
         "dev_code": "Code", "dev_ip": "IP", "dev_since": "since", "dev_created": "Approved", "dev_seen": "Last seen",
         "dev_hint": "Only visible at the PC itself (127.0.0.1). Compare the code with the code shown on the device.",
         "back": "Back to locAIdash", "refresh": "Refresh", "only_local": "Only possible directly at the PC.",
@@ -2015,6 +2290,8 @@ border:1px solid rgba(143,184,180,.28);padding:4px 8px;border-radius:999px}
 .row input{margin:0;min-height:44px;width:180px;font-size:14px}.row form{display:inline-flex;gap:8px;flex-wrap:wrap}
 .row select{min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0b0f14;color:#e8eef7;padding:0 10px;font:inherit}
 .role{font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:#ffb020;margin-left:6px}
+.qrwrap{display:flex;gap:16px;align-items:center;flex-wrap:wrap}.qrwrap svg{border-radius:8px;flex:none;max-width:100%;height:auto}
+.qrwrap div{flex:1;min-width:220px}
 .mono{font-family:ui-monospace,Consolas,monospace;font-weight:800;color:#8fb8b4;letter-spacing:.12em;font-size:20px}
 a{color:#8fb8b4}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(143,184,180,.45);outline-offset:2px}"""
 
@@ -2079,6 +2356,7 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
 
     rows_p = "".join(
         f'<div class="row"><span class="mono">{e(p["code"])}</span><div class="grow">{e(p["label"])}'
+        f'{"<span class=role>" + t["dev_viaqr"] + "</span>" if p.get("via") else ""}'
         f'<small>{t["dev_ip"]} {e(p["ip"])} · {t["dev_since"]} {int((now - p["created"]) // 60)} min</small></div>'
         f'<form method="post" action="/devices/approve"><input type="hidden" name="csrf" value="{csrf}">'
         f'<input type="hidden" name="id" value="{e(k)}"><input name="label" maxlength="60" placeholder="{t["dev_label"]}">'
@@ -2095,7 +2373,16 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
         f'<form method="post" action="/devices/revoke"><input type="hidden" name="csrf" value="{csrf}">'
         f'<input type="hidden" name="id" value="{e(d.get("id", ""))}"><button class="red" type="submit">{t["dev_revoke"]}</button></form></div>'
         for d in devs) or f'<p>{t["dev_none_a"]}</p>'
-    body = (f'<h1 style="margin-bottom:6px">{t["dev_title"]}</h1><p>{t["dev_hint"]}</p>'
+    host = pair_host()
+    if host:
+        tok, left = invite_current()
+        url = f"{SCHEME}://{host}:{PORT}/pair?invite={tok}"
+        qr_card = (f'<div class="card qrcard"><h2>{t["qr_title"]}</h2><div class="qrwrap">{qr_svg(url, 5)}<div>'
+                   f'<p>{t["qr_hint"]}</p><p class="mono" style="font-size:12px;letter-spacing:0;word-break:break-all">{e(url)}</p>'
+                   f'<p>{t["qr_ttl"].format(m=max(1, left // 60))}</p></div></div></div>')
+    else:
+        qr_card = f'<div class="card"><h2>{t["qr_title"]}</h2><p>{t["qr_nohost"]}</p></div>'
+    body = (f'<h1 style="margin-bottom:6px">{t["dev_title"]}</h1><p>{t["dev_hint"]}</p>{qr_card}'
             f'<div class="card"><h2>{t["dev_pending"]}</h2>{rows_p}</div>'
             f'<div class="card"><h2>{t["dev_approved"]}</h2>{rows_a}</div>'
             f'<a class="btn" href="/">{t["back"]}</a> <a class="btn" href="/devices">{t["refresh"]}</a>')
@@ -2313,6 +2600,17 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/pair":
             if paired:
                 self.redirect("/login")
+                return
+            inv = (parse_qs(urlsplit(self.path).query or "").get("invite") or [""])[0]
+            if inv:
+                if invite_consume(inv):
+                    res, cval = pair_request(ctx["ip"], self.headers.get("User-Agent") or "", via="QR")
+                    if res:
+                        self.redirect("/pair", [self.mk_cookie(COOKIE_PAIR, cval, PAIR_TTL)])
+                        return
+                else:
+                    log_action(f"QR-Einladung ungueltig/abgelaufen von {ctx['ip']}")
+                self.redirect("/pair")
                 return
             nonce = secrets.token_urlsafe(16)
             lc, ck = self.lcsrf()
