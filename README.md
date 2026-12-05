@@ -63,6 +63,7 @@ If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://
 - [Device pairing](#device-pairing)
 - [Roles](#roles)
 - [Sources (settings page)](#sources-settings-page)
+- [Added AI engines (experimental)](#added-ai-engines-experimental)
 - [Install as an app](#install-as-an-app)
 - [Test mode (dry run)](#test-mode-dry-run)
 - [Password and lockout](#password-and-lockout)
@@ -100,6 +101,10 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
   inline SVG (no chart library, nothing loaded from the internet).
 - AI engines: Basalt (start / switch model / stop) and Strata (start / stop) with
   a hard lock — only one engine may hold a model in VRAM.
+- **Added AI engines (experimental, new in 0.3.0)**: add Ollama (also WSL Ollama),
+  llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible server on the
+  *Sources* page. The hard lock covers all engines. See
+  [Added AI engines](#added-ai-engines-experimental).
 - **Model picker (Basalt)**: lists the models in `C:\basalt\models`, shows an
   estimated VRAM need next to the free VRAM, and starts the chosen model with one
   tap. If Strata holds a model, locAIdash asks first and then stops Strata before
@@ -301,6 +306,12 @@ Devices paired before v0.2.0 are admins. The PC itself (localhost) is always adm
 
 ## Sources (settings page)
 
+> [!WARNING]
+> **Experimental:** adding further sources and AI engines (Ollama,
+> llama.cpp / llama-swap, LM Studio, generic OpenAI-compatible servers and other
+> custom sources) on the *Sources* page is **not yet sufficiently tested**. Use it
+> with care and check the result on the dashboard.
+
 The *Sources* page (`/settings`, admins only) detects which sources are installed
 — Basalt, Strata, Open WebUI, SearXNG and OpenCode — by checking their known
 files and ports (read-only).
@@ -318,8 +329,51 @@ Changes are written to `config.json` (keys `sources`, `paths`, `ports`). Before
 every write, a timestamped backup `config.json.bak-YYYYMMDD-HHMMSS` is created.
 `config.json` stays readable and can still be edited by hand. Changed paths and
 ports take effect after restarting locAIdash; on/off and order apply right away.
-Limit: each source type exists once; a second instance of the same type is not
-supported.
+Limit: each built-in source type (Basalt, Strata, Open WebUI, SearXNG, OpenCode)
+exists once. Added AI engines can have several instances (up to 10), see below.
+
+## Added AI engines (experimental)
+
+> [!WARNING]
+> **Experimental, not yet sufficiently tested.** The engine types below were
+> built strictly from each project's public documentation and tested against
+> local mock servers. They have not yet been tested enough against real
+> installations. Please report problems.
+
+On the *Sources* page, **directly on the PC (`127.0.0.1`)**, you can add AI
+engines from a fixed list of types. Each engine needs a name and an address of the
+form `http://127.0.0.1:<port>` or `http://localhost:<port>` — other hosts,
+HTTPS, paths and command fields are not accepted. An optional API key file
+(absolute path) is sent as a Bearer token and never shown. Up to 10 engines,
+several of the same type are fine. locAIdash suggests Ollama (port 11434) and
+LM Studio (port 1234) when they answer a read-only request on their default port.
+Each change is written to `config.json` (key `engines`) with a timestamped backup
+and applies right away. Admins on any device can turn engines on or off and
+reorder them like other sources.
+
+| Type | Status and model list | Load / unload from locAIdash | Documented API used |
+| --- | --- | --- | --- |
+| Ollama | yes | yes | `GET /api/ps`, `GET /api/tags`; load `POST /api/generate` with an empty prompt and `keep_alive: -1`; unload `keep_alive: 0` |
+| llama-swap | yes | yes | `GET /running`, `GET /v1/models`; load by a 1-token chat request naming the model (on-demand loading); unload `POST /api/models/unload` |
+| LM Studio (0.4.0+) | yes | yes | `GET /api/v1/models`; `POST /api/v1/models/load`, `POST /api/v1/models/unload` |
+| llama.cpp server | yes | no | `GET /v1/models` (the served model) |
+| OpenAI-compatible | yes | no | `GET /v1/models` (the served model) |
+
+- **Only one engine holds a model.** Before a model is loaded anywhere,
+  locAIdash checks every other engine — Basalt, Strata and all added engines. If
+  one holds a model, it asks first and then unloads or stops it through its
+  official mechanism (Basalt and Strata through their existing scripts). A
+  llama.cpp server or OpenAI-compatible server that serves a model cannot be
+  unloaded from here, so it blocks loading elsewhere until you stop it yourself.
+  A model whose VRAM estimate exceeds the whole GPU memory is refused.
+- **Speed test** works with every engine that serves the OpenAI-compatible
+  `/v1/chat/completions` endpoint, when no Basalt or Strata model is loaded.
+- **Strata is unchanged**: current model shown, start button, stop through the
+  existing script, no model selection.
+- Roles apply as usual: loading needs admin, or family with
+  `roles.family_can_start_models`; unloading needs admin.
+- In test mode (`dry_run`), load and unload only show the exact requests that
+  would be sent.
 
 ## Install as an app
 
@@ -387,6 +441,7 @@ See `config.example.json` for a complete template. Important keys:
 | `dry_run` | `true` = test mode, nothing is started or stopped |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
+| `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |
 
 ## License
 
@@ -423,8 +478,8 @@ help of AI assistants (Grok / Cursor). The logo was created with an AI image
 generator (Created with Grok). The code was reviewed and tested by the maintainer.
 
 ### Trademarks
-Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ko-fi, NVIDIA, AVM/Fritz!Box, GitHub
-and other names are trademarks of their respective owners. They are used only to
+Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ollama, llama.cpp, llama-swap,
+LM Studio, OpenAI, Ko-fi, NVIDIA, AVM/Fritz!Box, GitHub and other names are trademarks of their respective owners. They are used only to
 describe compatibility. locAIdash is not affiliated with or endorsed by them.
 See also [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

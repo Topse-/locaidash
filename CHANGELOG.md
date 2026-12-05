@@ -4,6 +4,30 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+### Added (experimental, not yet sufficiently tested)
+- **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL
+  Ollama), llama-swap, LM Studio (REST API v1, 0.4.0+), llama.cpp server and
+  generic OpenAI-compatible servers. Only documented APIs are used. **Adding further
+  sources and engines is experimental and not yet sufficiently tested** against
+  real installations (tested against local mock servers).
+- Add, edit and remove engines only directly on the PC (127.0.0.1): address must be
+  `http://127.0.0.1:<port>` or `http://localhost:<port>`, no command fields, strict
+  validation, `config.json` backup before every write, up to 10 engines (several of
+  one type allowed). Read-only auto-detection of Ollama and LM Studio on their
+  default ports.
+- Model picker across Basalt and all added engines that can load models, with VRAM
+  estimate; status blocks with an unload button for added engines.
+- Speed test for added engines that serve `/v1/chat/completions`.
+- Experimental hint on the *Sources* page (EN/DE).
+### Changed
+- Only one engine holds a model across **all** engines (Basalt, Strata and added
+  engines): locAIdash asks first, then unloads or stops the others through their
+  official mechanisms. Engines that cannot be unloaded from here block the load.
+- Loads whose VRAM estimate exceeds the whole GPU memory are refused.
+- Strata is unchanged (current model, start, stop via the existing script, no
+  model selection).
+
 ## [0.2.0] - 2026-12-05
 ### Added
 - Install as an app (PWA): manifest, icons, cache-safe service worker (static files

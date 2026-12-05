@@ -64,6 +64,7 @@ Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](
 - [Geräte koppeln](#geräte-koppeln)
 - [Rollen](#rollen)
 - [Quellen (Einstellungsseite)](#quellen-einstellungsseite)
+- [Hinzugefügte KI-Engines (experimentell)](#hinzugefügte-ki-engines-experimentell)
 - [Als App installieren](#als-app-installieren)
 - [Testmodus (Trockenlauf)](#testmodus-trockenlauf)
 - [Passwort und Sperre](#passwort-und-sperre)
@@ -101,6 +102,10 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
   als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts aus dem Internet).
 - AI-Engines: Basalt (Start / Modell wechseln / Stopp) und Strata (Start / Stopp)
   mit einer harten Sperre — nur eine Engine darf ein Modell im VRAM halten.
+- **Hinzugefügte KI-Engines (experimentell, neu in 0.3.0)**: Ollama (auch WSL
+  Ollama), llama.cpp-Server, llama-swap, LM Studio oder einen beliebigen
+  OpenAI-kompatiblen Server auf der Seite *Quellen* hinzufügen. Die harte Sperre
+  gilt für alle Engines. Siehe [Hinzugefügte KI-Engines](#hinzugefügte-ki-engines-experimentell).
 - **Modellauswahl (Basalt)**: listet die Modelle in `C:\basalt\models`, zeigt den
   geschätzten VRAM-Bedarf neben dem freien VRAM und startet das gewählte Modell
   mit einem Tippen. Hält Strata gerade ein Modell, fragt locAIdash nach und stoppt
@@ -318,6 +323,12 @@ Komfort. Geräte, die vor v0.2.0 gekoppelt wurden, sind Admins. Der PC selbst
 
 ## Quellen (Einstellungsseite)
 
+> [!WARNING]
+> **Experimentell:** Das Hinzufügen weiterer Quellen und KI-Engines (Ollama,
+> llama.cpp / llama-swap, LM Studio, allgemeine OpenAI-kompatible Server und
+> andere eigene Quellen) auf der Seite *Quellen* ist **noch nicht ausreichend
+> getestet**. Bitte mit Vorsicht nutzen und das Ergebnis im Dashboard prüfen.
+
 Die Seite *Quellen* (`/settings`, nur Admins) erkennt, welche Quellen installiert
 sind — Basalt, Strata, Open WebUI, SearXNG und OpenCode — anhand ihrer bekannten
 Dateien und Ports (nur lesend).
@@ -335,8 +346,54 @@ Dateien und Ports (nur lesend).
 jedem Schreiben wird eine Sicherung `config.json.bak-JJJJMMTT-HHMMSS` angelegt.
 `config.json` bleibt lesbar und lässt sich weiter von Hand bearbeiten. Geänderte
 Pfade und Ports wirken nach einem Neustart von locAIdash; An/Aus und Reihenfolge
-sofort. Grenze: Jeder Quellentyp gibt es einmal; eine zweite Instanz desselben Typs
-wird nicht unterstützt.
+sofort. Grenze: Jeden fest eingebauten Quellentyp (Basalt, Strata, Open WebUI,
+SearXNG, OpenCode) gibt es einmal. Hinzugefügte KI-Engines können mehrfach
+vorkommen (bis zu 10), siehe unten.
+
+## Hinzugefügte KI-Engines (experimentell)
+
+> [!WARNING]
+> **Experimentell, noch nicht ausreichend getestet.** Die Engine-Typen unten
+> wurden streng nach der öffentlichen Dokumentation des jeweiligen Projekts
+> gebaut und gegen lokale Test-Server (Mocks) geprüft. Gegen echte
+> Installationen sind sie noch nicht ausreichend getestet. Bitte Probleme melden.
+
+Auf der Seite *Quellen* kannst du **direkt am PC (`127.0.0.1`)** KI-Engines aus
+einer festen Liste von Typen hinzufügen. Jede Engine braucht einen Namen und eine
+Adresse der Form `http://127.0.0.1:<Port>` oder `http://localhost:<Port>` — andere
+Hosts, HTTPS, Pfade und Befehlsfelder werden nicht angenommen. Eine optionale
+API-Key-Datei (absoluter Pfad) wird als Bearer-Token gesendet und nie angezeigt.
+Bis zu 10 Engines, mehrere vom selben Typ sind möglich. locAIdash schlägt Ollama
+(Port 11434) und LM Studio (Port 1234) vor, wenn sie auf ihrem Standard-Port eine
+reine Leseanfrage beantworten. Jede Änderung wird mit einer Sicherung in
+`config.json` (Schlüssel `engines`) geschrieben und wirkt sofort. Admins können
+Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
+
+| Typ | Status und Modellliste | Laden / Entladen aus locAIdash | Genutzte dokumentierte API |
+| --- | --- | --- | --- |
+| Ollama | ja | ja | `GET /api/ps`, `GET /api/tags`; Laden `POST /api/generate` mit leerem Prompt und `keep_alive: -1`; Entladen `keep_alive: 0` |
+| llama-swap | ja | ja | `GET /running`, `GET /v1/models`; Laden über eine Chat-Anfrage mit 1 Token, die das Modell nennt (Laden bei Bedarf); Entladen `POST /api/models/unload` |
+| LM Studio (0.4.0+) | ja | ja | `GET /api/v1/models`; `POST /api/v1/models/load`, `POST /api/v1/models/unload` |
+| llama.cpp-Server | ja | nein | `GET /v1/models` (das bereitgestellte Modell) |
+| OpenAI-kompatibel | ja | nein | `GET /v1/models` (das bereitgestellte Modell) |
+
+- **Nur eine Engine hält ein Modell.** Bevor irgendwo ein Modell geladen wird,
+  prüft locAIdash alle anderen Engines — Basalt, Strata und alle hinzugefügten.
+  Hält eine davon ein Modell, fragt locAIdash zuerst nach und entlädt oder stoppt
+  sie dann über ihren offiziellen Weg (Basalt und Strata über die bestehenden
+  Skripte). Ein llama.cpp-Server oder OpenAI-kompatibler Server, der ein Modell
+  bereitstellt, lässt sich von hier nicht entladen und sperrt daher das Laden
+  woanders, bis du ihn selbst beendest. Ein Modell, dessen VRAM-Schätzung den
+  gesamten GPU-Speicher übersteigt, wird abgelehnt.
+- **Speed-Test** funktioniert mit jeder Engine, die den OpenAI-kompatiblen
+  Endpunkt `/v1/chat/completions` bereitstellt, wenn kein Basalt- oder
+  Strata-Modell geladen ist.
+- **Strata bleibt unverändert**: aktuelles Modell, Start-Knopf, Stopp über das
+  bestehende Skript, keine Modellauswahl.
+- Rollen gelten wie gewohnt: Laden braucht Admin oder Familie mit
+  `roles.family_can_start_models`; Entladen braucht Admin.
+- Im Testmodus (`dry_run`) zeigen Laden und Entladen nur die genauen Anfragen, die
+  gesendet würden.
 
 ## Als App installieren
 
@@ -405,6 +462,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
 
 ## Lizenz
 
@@ -443,8 +501,8 @@ KI-Bildgenerator erstellt (Created with Grok). Der Code wurde vom Maintainer
 geprüft und getestet.
 
 ### Marken
-Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ko-fi, NVIDIA, AVM/Fritz!Box, GitHub
-u. a. sind Marken ihrer jeweiligen Inhaber und werden nur zur Beschreibung der
+Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ollama, llama.cpp, llama-swap,
+LM Studio, OpenAI, Ko-fi, NVIDIA, AVM/Fritz!Box, GitHub u. a. sind Marken ihrer jeweiligen Inhaber und werden nur zur Beschreibung der
 Kompatibilität genannt. Keine Verbindung zu oder Billigung durch diese Inhaber.
 Siehe auch [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
