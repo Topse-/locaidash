@@ -115,6 +115,13 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .busy{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
+.rng{display:flex;gap:6px;margin-bottom:8px}.rng .btn{flex:1;min-height:34px}.rng .btn.on{color:var(--cyan);border-color:rgba(143,184,180,.5)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.chart{background:rgba(0,0,0,.22);border:1px solid var(--line2);border-radius:10px;padding:6px 8px;min-width:0}
+.chart svg{width:100%;height:46px;display:block;margin-top:2px}
+.ch-h{display:flex;justify-content:space-between;gap:6px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
+.ch-h b{color:var(--text);font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none}
+.ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
 @media (min-width:1100px){
  body{overflow:hidden}
  .app{max-width:none;height:100vh;padding:14px 22px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;gap:10px 14px}
@@ -134,10 +141,11 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
  details.sec>summary .hint,details.sec>summary .chev{display:none}
  details.sec .body{padding:0 14px 12px;flex:1;min-height:0;overflow:auto}
  #sec-engines{grid-column:1;grid-row:4}#sec-services{grid-column:2;grid-row:4}
- #sec-status{grid-column:1;grid-row:5}#sec-power{grid-column:2;grid-row:5}#sec-logs{grid-column:3;grid-row:4/6}
+ #sec-status{grid-column:1;grid-row:5}#sec-power{grid-column:2;grid-row:5}#sec-graphs{grid-column:3;grid-row:4}#sec-logs{grid-column:3;grid-row:5}
  #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
  #sec-engines .lock{grid-column:1/-1;margin:0}#sec-engines .engine{margin:0}
- #sec-logs .body{display:flex;flex-direction:column;overflow:hidden}#sec-logs .logs{flex:none;height:calc(100vh - 470px);max-height:none;min-height:120px}
+ #sec-logs .body{display:flex;flex-direction:column;overflow:hidden}#sec-logs .logs{flex:none;height:120px;max-height:none}
+ .chart svg{height:54px}
  #sec-engines .body>*{min-width:0}#sec-engines .btn-row{gap:6px}#sec-engines .btn{flex:1 1 0;min-width:0;padding:0 6px;font-size:13px;min-height:40px}
  #sec-engines select.model-sel,#sec-engines .emodel{min-height:40px}#sec-engines .engine-h{margin-bottom:6px}
  .foot{display:none}
@@ -301,6 +309,21 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       </div>
     </details>
 
+    <details class="sec" id="sec-graphs">
+      <summary><span data-i18n="history">Verlauf</span> <span class="hint" id="hGraphs"></span>
+        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <div class="body">
+        <div class="rng" id="rng"><button type="button" class="btn sm" data-h="1">1 h</button><button type="button" class="btn sm" data-h="3">3 h</button><button type="button" class="btn sm" data-h="6">6 h</button></div>
+        <div class="charts">
+          <div class="chart"><div class="ch-h"><span data-i18n="temp">Temperatur</span><b id="gTempV">–</b></div><svg id="gTemp" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+          <div class="chart"><div class="ch-h"><span data-i18n="power">Aufnahme</span><b id="gPowV">–</b></div><svg id="gPow" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+          <div class="chart"><div class="ch-h"><span data-i18n="gpu_load">GPU-Last</span><b id="gUtilV">–</b></div><svg id="gUtil" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+          <div class="chart"><div class="ch-h"><span>RAM · VRAM</span><b id="gMemV">–</b></div><svg id="gMem" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        </div>
+        <div class="ch-x"><span id="gFrom"></span><span id="gTo"></span></div>
+      </div>
+    </details>
+
     <details class="sec" id="sec-logs" data-admin="1">
       <summary><span data-i18n="logs">Protokoll &amp; Links</span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
@@ -339,7 +362,7 @@ const I18N = {
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
-  role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
+  history:"Verlauf",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -360,7 +383,7 @@ const I18N = {
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
-  role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
+  history:"History",h_none:"No samples yet – the history fills every {s} s.",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
 };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -375,7 +398,7 @@ function applyI18n(){
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   $("langBtn").textContent = lang === "de" ? "EN" : "DE";
-  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs();
+  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist();
 }
 function setLang(l){
   lang = l; try { localStorage.setItem("aib_lang", l); } catch(e) {}
@@ -493,6 +516,64 @@ async function loadLogs(){ try { logsData = await api("/api/logs"); renderLogs()
 $("logBtn").addEventListener("click", loadLogs);
 $("logSel").addEventListener("change", renderLogs);
 
+// ---- history graphs (inline SVG, no libraries)
+let histData = null, histH = 6;
+try { histH = +(localStorage.getItem("aib_hist_h") || 6); } catch(e) {}
+const SVGNS = "http://www.w3.org/2000/svg";
+function drawChart(id, rows, series, lo, hi){
+  const svg = $(id); while (svg.firstChild) svg.removeChild(svg.firstChild);
+  if (!rows.length) return;
+  const t0 = rows[0][0], t1 = Math.max(rows[rows.length-1][0], t0 + 1);
+  for (const g of [0.25, 0.5, 0.75]) { const l = document.createElementNS(SVGNS, "line");
+    l.setAttribute("x1", 0); l.setAttribute("x2", 300); l.setAttribute("y1", 60*g); l.setAttribute("y2", 60*g);
+    l.setAttribute("stroke", "rgba(255,255,255,.06)"); l.setAttribute("stroke-width", "1"); svg.appendChild(l); }
+  series.forEach(([col, color, fill]) => {
+    let seg = [], segs = [], prev = null;
+    rows.forEach(r => {
+      const v = r[col];
+      if (v == null || (prev != null && r[0] - prev > (histData.interval_s || 30) * 3)) { if (seg.length) segs.push(seg); seg = []; }
+      if (v != null) seg.push([((r[0]-t0)/(t1-t0))*300, 58 - Math.max(0, Math.min(1, (v-lo)/((hi-lo)||1)))*56]);
+      prev = r[0];
+    });
+    if (seg.length) segs.push(seg);
+    segs.forEach(sg => {
+      const pts = sg.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+      if (fill) { const pg = document.createElementNS(SVGNS, "polygon");
+        pg.setAttribute("points", sg[0][0].toFixed(1) + ",60 " + pts + " " + sg[sg.length-1][0].toFixed(1) + ",60");
+        pg.setAttribute("fill", fill); svg.appendChild(pg); }
+      const pl = document.createElementNS(SVGNS, "polyline");
+      pl.setAttribute("points", pts); pl.setAttribute("fill", "none"); pl.setAttribute("stroke", color);
+      pl.setAttribute("stroke-width", "1.6"); pl.setAttribute("vector-effect", "non-scaling-stroke"); svg.appendChild(pl);
+    });
+  });
+}
+function mm(rows, col){ let a = null, b = null; rows.forEach(r => { const v = r[col]; if (v == null) return; a = a == null ? v : Math.min(a, v); b = b == null ? v : Math.max(b, v); }); return [a, b]; }
+function renderHist(){
+  document.querySelectorAll("#rng .btn").forEach(b => b.classList.toggle("on", +b.dataset.h === histH));
+  if (!histData) return;
+  const cut = histData.now - histH * 3600, rows = (histData.samples || []).filter(r => r[0] >= cut);
+  const vt = histData.vram_total_mib || 0;
+  const mrows = rows.map(r => [r[0], r[5], vt && r[4] != null ? 100 * r[4] / vt : null]);
+  const [tlo, thi] = mm(rows, 1), [, phi] = mm(rows, 2);
+  drawChart("gTemp", rows, [[1, "#ffb020", "rgba(255,176,32,.12)"]], Math.min(30, tlo ?? 30), Math.max(90, thi ?? 90));
+  drawChart("gPow", rows, [[2, "#8fb8b4", "rgba(143,184,180,.12)"]], 0, Math.max(100, Math.ceil((phi || 0) / 50) * 50));
+  drawChart("gUtil", rows, [[3, "#c9a0ff", "rgba(201,160,255,.14)"]], 0, 100);
+  drawChart("gMem", mrows, [[1, "#5aa8ff", null], [2, "#ffb020", null]], 0, 100);
+  const last = rows[rows.length - 1];
+  const mx = (c, u, d) => { const [, b] = mm(rows, c); return b == null ? "" : " · max " + nf(b, d||0) + u; };
+  $("gTempV").textContent = last && last[1] != null ? last[1] + " °C" + mx(1, " °C") : "–";
+  $("gPowV").textContent = last && last[2] != null ? nf(last[2], 0) + " W" + mx(2, " W") : "–";
+  $("gUtilV").textContent = last && last[3] != null ? last[3] + " %" + mx(3, " %") : "–";
+  $("gMemV").textContent = last ? (last[5] != null ? last[5] + " %" : "–") + (vt && last[4] != null ? " · " + Math.round(100 * last[4] / vt) + " %" : "") : "–";
+  const tf = s => new Date(s * 1000).toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", {hour: "2-digit", minute: "2-digit"});
+  $("gFrom").textContent = rows.length ? tf(rows[0][0]) : t("h_none", {s: histData.interval_s});
+  $("gTo").textContent = rows.length ? tf(last[0]) : "";
+  $("hGraphs").textContent = histH + " h";
+}
+async function loadHist(){ try { histData = await api("/api/history"); renderHist(); } catch(e) {} }
+document.querySelectorAll("#rng .btn").forEach(b => b.addEventListener("click", () => { histH = +b.dataset.h; try { localStorage.setItem("aib_hist_h", histH); } catch(e) {} renderHist(); }));
+setInterval(() => { if (!document.hidden) loadHist(); }, 30000);
+
 let mBusy = false, sBusy = false, fails = 0;
 async function pollM(){
   if (document.hidden || mBusy) return; mBusy = true;
@@ -546,7 +627,7 @@ if (!ALLOWED.has("speedtest")) $("speedBtn").hidden = true;
 if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x => x.hidden = true);
 if (BOOT.role !== "admin") $("roleTag").hidden = false;
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
-layout(); applyI18n(); pollM(); pollS();
+layout(); applyI18n(); pollM(); pollS(); loadHist();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {});
 })();

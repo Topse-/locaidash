@@ -107,6 +107,10 @@ DRY_RUN = bool(CFG.get("dry_run", False))
 ROLES_CFG = CFG.get("roles") or {}
 FAMILY_CAN_START_MODELS = bool(ROLES_CFG.get("family_can_start_models", False))
 FAMILY_CAN_SPEEDTEST = bool(ROLES_CFG.get("family_can_speedtest", False))
+# history graphs: nvidia-smi + RAM sampled into a ring buffer (persisted in data/)
+HIST_CFG = CFG.get("history") or {}
+HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
+HIST_HOURS = max(1, min(48, int(HIST_CFG.get("hours", 6))))
 
 SESSION_TTL = int(CFG.get("session_hours", 12)) * 3600
 DEVICE_TTL = 365 * 86400
@@ -684,6 +688,82 @@ def gpu_metrics() -> dict:
                 "power_w": num(parts[5]), "power_limit_w": num(parts[6])}
     except Exception:
         return {"ok": False}
+
+
+# ---------------------------------------------------------------- history ring buffer
+HIST_FILE = DATA_DIR / "metrics-ring.json"
+_HIST_LOCK = threading.Lock()
+HIST: list[list] = []   # [epoch, temp_c, power_w, util_pct, vram_used_mib, ram_pct]
+HIST_META = {"vram_total_mib": None, "ram_total_gib": None}
+
+
+def hist_max() -> int:
+    return HIST_HOURS * 3600 // HIST_INTERVAL
+
+
+def hist_load() -> None:
+    try:
+        d = json.loads(HIST_FILE.read_text(encoding="utf-8"))
+        cutoff = time.time() - HIST_HOURS * 3600
+        rows = [r for r in d.get("samples", []) if isinstance(r, list) and len(r) == 6 and r[0] >= cutoff]
+        with _HIST_LOCK:
+            HIST[:] = rows[-hist_max():]
+            HIST_META.update({k: d.get(k) for k in HIST_META})
+    except Exception:
+        pass
+
+
+def hist_save() -> None:
+    with _HIST_LOCK:
+        d = {"interval_s": HIST_INTERVAL, "samples": list(HIST), **HIST_META}
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = HIST_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, HIST_FILE)
+    except Exception:
+        pass
+
+
+def hist_sample(m: dict | None = None) -> list | None:
+    """Add one sample from the metrics dict (read-only nvidia-smi / RAM query)."""
+    m = m or metrics()
+    g, r = m.get("gpu") or {}, m.get("ram") or {}
+    if not g.get("ok") and not r:
+        return None
+    row = [int(time.time()),
+           g.get("temp_c") if g.get("ok") else None,
+           round(g["power_w"], 1) if g.get("ok") and g.get("power_w") is not None else None,
+           g.get("util_pct") if g.get("ok") else None,
+           g.get("used_mib") if g.get("ok") else None,
+           r.get("pct")]
+    with _HIST_LOCK:
+        HIST.append(row)
+        del HIST[:-hist_max()]
+        if g.get("ok"):
+            HIST_META["vram_total_mib"] = g.get("total_mib")
+        if r.get("total_gib"):
+            HIST_META["ram_total_gib"] = r.get("total_gib")
+    return row
+
+
+def hist_loop() -> None:
+    n = 0
+    while True:
+        try:
+            hist_sample()
+            n += 1
+            if n % 10 == 0:
+                hist_save()
+        except Exception:
+            pass
+        time.sleep(HIST_INTERVAL)
+
+
+def history_payload() -> dict:
+    with _HIST_LOCK:
+        return {"interval_s": HIST_INTERVAL, "hours": HIST_HOURS, "now": int(time.time()),
+                "samples": list(HIST), **HIST_META}
 
 
 def metrics(lang: str = "de") -> dict:
@@ -1960,6 +2040,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"], ctx_role(ctx)), nonce)
         elif path == "/api/metrics":
             self.send_json(200, metrics(lang))
+        elif path == "/api/history":
+            self.send_json(200, history_payload())
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
@@ -2106,6 +2188,8 @@ def main() -> None:
         print("ERROR: password file missing or shorter than 16 characters.")
         sys.exit(1)
     cpu_pct()  # prime CPU counters
+    hist_load()
+    threading.Thread(target=hist_loop, name="history", daemon=True).start()
     class _Srv(ThreadingHTTPServer):
         def handle_error(self, request, client_address):
             pass
