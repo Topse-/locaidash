@@ -65,6 +65,7 @@
     "enabled": true,
     "cert": "data/tls/locaidash.crt",
     "key": "data/tls/locaidash.key",
+    "ca": "data/tls/locaidash-ca.crt",
     "extra_san": [
       "my-pc",
       "my-pc.fritz.box"

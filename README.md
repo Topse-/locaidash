@@ -215,9 +215,15 @@ Then restart locAIdash.
 
 ### Install the certificate on your phone (removes the browser warning)
 
-`make-cert.ps1` copies the **public** CA certificate to your Desktop as
-`locaidash-cert.crt` (never the private key). Transfer that file to the phone
-(USB, a cloud drive, or e-mail to yourself — the public certificate is not secret).
+The pairing page and `/devices` have a *Download certificate* button. It serves
+only the public CA certificate from `/ca.crt` (`data/tls/locaidash-ca.crt`, or
+`tls.ca` if you set that path). The private key stays on the PC and is never
+offered. After a first visit you may have to accept the browser warning once,
+then you can download the file and install it.
+
+`make-cert.ps1` also copies the same public CA certificate to your Desktop as
+`locaidash-cert.crt`. You can transfer that file instead (USB, a cloud drive,
+or e-mail to yourself — the public certificate is not secret).
 
 Compare the SHA-256 fingerprint printed by `make-cert.ps1` with the fingerprint
 shown on the phone if you want to be sure you installed the right file.
@@ -325,7 +331,8 @@ addresses instead of `127.0.0.1`, a hint points you to
 camera; the phone opens a one-time link (valid 10 minutes, usable once) and the
 request appears on the PC, marked *via QR*. It still has to be approved there.
 The link uses `pair_host` from `config.json`, or the first non-local entry in
-`allowed_hosts`.
+`allowed_hosts`. Both pages also offer *Download certificate* so you can install
+the public CA on the phone (see [HTTPS](#https)).
 
 ## Roles
 
@@ -502,6 +509,7 @@ See `config.example.json` for a complete template. Important keys:
 | `paths` | Locations of Basalt, Strata, Open WebUI, and related tools |
 | `tls.enabled` | Must stay `true` for HTTPS |
 | `tls.cert` / `tls.key` | Server certificate and key (default under `data/tls/`) |
+| `tls.ca` | Public CA certificate offered at `/ca.crt` (default `data/tls/locaidash-ca.crt`) |
 | `tls.extra_san` | Extra DNS names for the certificate, for example `my-pc` |
 | `pair_host` | Host name used in the pairing QR code (default: first non-local `allowed_hosts` entry) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (both `false` by default) |

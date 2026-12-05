@@ -227,8 +227,15 @@ Anschließend locAIdash neu starten.
 
 ### Zertifikat auf dem Handy installieren (entfernt die Browser-Warnung)
 
-`make-cert.ps1` legt das **öffentliche** CA-Zertifikat als `locaidash-cert.crt`
-auf den Desktop (niemals den privaten Schlüssel). Diese Datei aufs Handy übertragen
+Auf der Kopplungsseite und auf `/devices` gibt es den Knopf *Zertifikat
+herunterladen*. Er liefert nur das öffentliche CA-Zertifikat unter `/ca.crt`
+(`data/tls/locaidash-ca.crt`, oder `tls.ca`, falls gesetzt). Der private Schlüssel
+bleibt auf dem PC und wird nie ausgeliefert. Beim ersten Aufruf musst du die
+Browser-Warnung einmal bestätigen, danach kannst du die Datei herunterladen und
+installieren.
+
+`make-cert.ps1` legt dasselbe öffentliche CA-Zertifikat zusätzlich als
+`locaidash-cert.crt` auf den Desktop. Du kannst diese Datei stattdessen übertragen
 (USB, Cloud-Speicher oder eine E-Mail an dich selbst — das öffentliche Zertifikat
 ist kein Geheimnis).
 
@@ -347,7 +354,9 @@ brauchst.
 scannen; das Handy öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nutzbar)
 und die Anfrage erscheint am PC mit dem Hinweis *via QR*. Freigeben musst du sie
 weiterhin dort. Der Link nutzt `pair_host` aus `config.json` oder den ersten
-nicht-lokalen Eintrag in `allowed_hosts`.
+nicht-lokalen Eintrag in `allowed_hosts`. Beide Seiten bieten außerdem
+*Zertifikat herunterladen* an, damit du die öffentliche CA auf dem Handy
+installieren kannst (siehe [HTTPS](#https)).
 
 ## Rollen
 
@@ -531,6 +540,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `paths` | Pfade zu Basalt, Strata, Open WebUI und zugehörigen Tools |
 | `tls.enabled` | Muss für HTTPS `true` bleiben |
 | `tls.cert` / `tls.key` | Serverzertifikat und Schlüssel (Standard unter `data/tls/`) |
+| `tls.ca` | Öffentliches CA-Zertifikat unter `/ca.crt` (Standard `data/tls/locaidash-ca.crt`) |
 | `tls.extra_san` | Zusätzliche DNS-Namen für das Zertifikat, zum Beispiel `my-pc` |
 | `pair_host` | Hostname im Kopplungs-QR-Code (Standard: erster nicht-lokaler Eintrag in `allowed_hosts`) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (beide standardmäßig `false`) |
