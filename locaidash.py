@@ -8,7 +8,7 @@ Python standard library only. Only built-in actions, never arbitrary commands.
 All personal paths, ports and addresses live in config.json (see config.example.json).
 Secrets (password file, device store) are kept outside the code.
 
-License: MIT (see LICENSE).
+License: AGPL-3.0-only (see LICENSE).
 """
 from __future__ import annotations
 
@@ -101,6 +101,8 @@ TLS_CERT = _x(_TLS.get("cert", "data/tls/locaidash.crt"))
 TLS_KEY = _x(_TLS.get("key", "data/tls/locaidash.key"))
 SCHEME = "https" if TLS_ENABLED else "http"
 SPEED = CFG.get("speedtest") or {}
+# dry_run: never start/stop anything, only report what would happen (for tests and demos)
+DRY_RUN = bool(CFG.get("dry_run", False))
 
 SESSION_TTL = int(CFG.get("session_hours", 12)) * 3600
 DEVICE_TTL = 365 * 86400
@@ -1371,12 +1373,20 @@ ACTIONS = {
 }
 
 
+# actions that handle DRY_RUN themselves (they report a detailed plan)
+DRY_AWARE: set[str] = set()
+
+
 def run_action(name: str, body: dict, client: str) -> dict:
     if not ACTION_LOCK.acquire(blocking=False):
         return {"ok": False, "message": "Es laeuft bereits eine Aktion. Bitte warten."}
     try:
-        log_action(f"Aktion {name} von {client} model={body.get('model') or '-'}")
-        res = ACTIONS[name](body)
+        log_action(f"Aktion {name} von {client} model={body.get('model') or '-'}{' (DRY-RUN)' if DRY_RUN else ''}")
+        if DRY_RUN and name not in DRY_AWARE:
+            res = {"ok": True, "dry_run": True,
+                   "message": f"DRY-RUN: Aktion {name} wuerde jetzt ausgefuehrt. Nichts wurde geaendert."}
+        else:
+            res = ACTIONS[name](body)
     except Exception as e:
         res = {"ok": False, "message": f"Fehler: {e}"}
     finally:

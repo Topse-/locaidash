@@ -31,3 +31,5 @@ password*.txt
 *.bundle
 .venv/
 venv/
+# local test instance (config, data, certificate)
+.devdata/
