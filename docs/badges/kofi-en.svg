@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="124" height="22" role="img" aria-label="support: on Ko-fi">
+  <title>support: on Ko-fi</title>
+  <clipPath id="r"><rect width="124" height="22" rx="4"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="59" height="22" fill="#3b4048"/>
+    <rect x="59" width="65" height="22" fill="#c0392b"/>
+  </g>
+  <g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+    <text x="30" y="15" textLength="47" lengthAdjust="spacingAndGlyphs">support</text>
+    <text x="91" y="15" textLength="53" lengthAdjust="spacingAndGlyphs">on Ko-fi</text>
+  </g>
+</svg>

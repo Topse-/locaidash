@@ -1,0 +1,50 @@
+{
+  "port": 8098,
+  "bind": "0.0.0.0",
+  "python_exe": "C:\\Path\\To\\Python\\pythonw.exe",
+  "password_file": "C:\\Users\\YOUR_USER\\locaidash-secrets\\password.txt",
+  "data_dir": "data",
+  "log_dir": "logs",
+  "allowed_networks": [
+    "127.0.0.0/8",
+    "::1/128",
+    "192.168.1.0/24"
+  ],
+  "allowed_hosts": [
+    "127.0.0.1",
+    "localhost",
+    "::1",
+    "192.168.1.10"
+  ],
+  "links": {
+    "openwebui": "http://{host}:3000",
+    "fritzbox": "http://192.168.1.1"
+  },
+  "paths": {
+    "tools_dir": "C:\\Users\\YOUR_USER\\Tools",
+    "basalt_root": "C:\\basalt",
+    "owui_dir": "C:\\open-webui",
+    "strata_desktop": "%LOCALAPPDATA%\\Programs\\Strata\\strata-desktop.exe",
+    "strata_instances": "%USERPROFILE%\\.strata\\data\\native-instances",
+    "strata_log_dir": "%LOCALAPPDATA%\\Strata\\install"
+  },
+  "wsl": {
+    "distro_preferred": "Ubuntu-24.04",
+    "odysseus_project": "odysseus"
+  },
+  "vram_warn_mib": 2048,
+  "session_hours": 12,
+  "speedtest": {
+    "prompt": "Write about 150 words about the history of the bicycle. No lists.",
+    "max_tokens": 256
+  },
+  "tls": {
+    "enabled": true,
+    "cert": "data/tls/locaidash.crt",
+    "key": "data/tls/locaidash.key",
+    "extra_san": [
+      "my-pc",
+      "my-pc.fritz.box"
+    ]
+  }
+}

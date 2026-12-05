@@ -1,0 +1,1902 @@
+# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Topse-
+# This program is free software under the GNU Affero General Public License v3 (see LICENSE); WITHOUT ANY WARRANTY.
+"""locAIdash - a small, self-hosted control panel for a local AI PC (home network only).
+
+Python standard library only. Only built-in actions, never arbitrary commands.
+All personal paths, ports and addresses live in config.json (see config.example.json).
+Secrets (password file, device store) are kept outside the code.
+
+License: MIT (see LICENSE).
+"""
+from __future__ import annotations
+
+import ctypes
+import hashlib
+import hmac
+import html as htmlmod
+import ipaddress
+import json
+import os
+import re
+import secrets
+import ssl
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+APP_DIR = Path(__file__).resolve().parent
+CONFIG_FILE = Path(os.environ.get("LOCAIDASH_CONFIG") or (APP_DIR / "config.json"))
+
+
+def _x(p: str) -> Path:
+    """Expand %VARS% / ~ and make relative paths relative to the app folder."""
+    q = Path(os.path.expanduser(os.path.expandvars(str(p))))
+    return q if q.is_absolute() else (APP_DIR / q)
+
+
+def load_config() -> dict:
+    if not CONFIG_FILE.exists():
+        print(f"ERROR: {CONFIG_FILE} not found. Copy config.example.json to config.json and adjust it.")
+        sys.exit(1)
+    return json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+
+
+CFG = load_config()
+_P = CFG.get("paths", {})
+
+PORT = int(CFG.get("port", 8098))
+BIND = str(CFG.get("bind", "0.0.0.0"))
+DATA_DIR = _x(CFG.get("data_dir", "data"))
+LOG_DIR = _x(CFG.get("log_dir", "logs"))
+ACTION_LOG = LOG_DIR / "locaidash-actions.log"
+DEVICE_STORE = DATA_DIR / "devices.json"
+PW_FILE = _x(CFG["password_file"])
+TOOLS = _x(_P.get("tools_dir", ""))
+
+BASALT_ROOT = _x(_P.get("basalt_root", r"C:\basalt"))
+BASALT_HELPER = BASALT_ROOT / "basalt-model.py"
+BASALT_BIN = BASALT_ROOT / "bin" / "basalt.exe"
+BASALT_CONFIG = BASALT_ROOT / "basalt_config.json"
+BASALT_CUDA = BASALT_ROOT / "cuda-libs"
+BASALT_MODELS = BASALT_ROOT / "models"
+BASALT_KEY = BASALT_ROOT / "basalt-api.key"
+
+STRATA_DESKTOP = _x(_P.get("strata_desktop", r"%LOCALAPPDATA%\Programs\Strata\strata-desktop.exe"))
+STRATA_STOP = TOOLS / "Strata-stop.ps1"
+STRATA_INSTANCES = _x(_P.get("strata_instances", r"%USERPROFILE%\.strata\data\native-instances"))
+STRATA_LOG_DIR = _x(_P.get("strata_log_dir", r"%LOCALAPPDATA%\Strata\install"))
+
+OWUI_DIR = _x(_P.get("owui_dir", r"C:\open-webui"))
+OWUI_START = OWUI_DIR / "start-owui.ps1"
+OWUI_STOP = OWUI_DIR / "stop-owui.ps1"
+OC_START = TOOLS / "OpenCode-Server-start.ps1"
+OC_STOP = TOOLS / "OpenCode-Server-stop.ps1"
+SEARX_START = TOOLS / "SearXNG-start.ps1"
+SEARX_STOP = TOOLS / "SearXNG-stop.ps1"
+PY = Path(sys.executable).with_name("python.exe")
+
+PORTS = {"basalt": 8080, "strata": 18500, "owui": 3000, "opencode": 4096, "searxng": 8888}
+PORTS.update({k: int(v) for k, v in (CFG.get("ports") or {}).items() if k in PORTS})
+
+ALLOWED_NETS = [ipaddress.ip_network(n) for n in CFG.get("allowed_networks", ["127.0.0.0/8", "::1/128"])]
+ALLOWED_HOSTS = {h.lower() for h in CFG.get("allowed_hosts", [])}
+LINKS = CFG.get("links", {})
+CFG_WSL_DISTRO = str((CFG.get("wsl") or {}).get("distro_preferred", "Ubuntu-24.04"))
+CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odysseus"))
+VRAM_WARN_MIB = int(CFG.get("vram_warn_mib", 2048))
+_TLS = CFG.get("tls") or {}
+TLS_ENABLED = bool(_TLS.get("enabled", False))
+TLS_CERT = _x(_TLS.get("cert", "data/tls/locaidash.crt"))
+TLS_KEY = _x(_TLS.get("key", "data/tls/locaidash.key"))
+SCHEME = "https" if TLS_ENABLED else "http"
+SPEED = CFG.get("speedtest") or {}
+
+SESSION_TTL = int(CFG.get("session_hours", 12)) * 3600
+DEVICE_TTL = 365 * 86400
+SESSIONS: dict[str, dict] = {}
+FAILS: dict[str, list[float]] = {}
+GLOBAL_FAILS: list[float] = []
+LOCK = threading.Lock()
+ACTION_LOCK = threading.Lock()
+LAST_ACTION: dict = {"text": "", "at": ""}
+
+NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
+DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+
+
+def now_str() -> str:
+    return datetime.now().strftime("%d.%m.%Y %H:%M:%S")
+
+
+def log_action(msg: str) -> None:
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        with ACTION_LOG.open("a", encoding="utf-8") as f:
+            f.write(f"{now_str()}  {msg}\n")
+    except Exception:
+        pass
+
+
+def read_password() -> str:
+    return PW_FILE.read_text(encoding="utf-8-sig").strip()
+
+
+def norm_ip(addr: str):
+    ip = ipaddress.ip_address(addr)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip
+
+
+def ip_allowed(addr: str) -> bool:
+    try:
+        ip = norm_ip(addr)
+    except ValueError:
+        return False
+    return any(ip in net for net in ALLOWED_NETS)
+
+
+def ip_is_local(addr: str) -> bool:
+    try:
+        return norm_ip(addr).is_loopback
+    except ValueError:
+        return False
+
+
+# ================================================================ reused from the original dashboard
+# ---------------------------------------------------------------- helpers
+def run(cmd: list[str], timeout: int = 120, env: dict | None = None, cwd: str | None = None) -> tuple[int, str]:
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout, env=env, cwd=cwd,
+                           creationflags=NO_WINDOW)
+        out = (p.stdout or b"").decode("utf-8", "replace") + (p.stderr or b"").decode("utf-8", "replace")
+        return p.returncode, out
+    except subprocess.TimeoutExpired:
+        return -1, "Zeitueberschreitung"
+    except Exception as e:
+        return -2, str(e)
+
+
+def spawn_hidden(cmd: list[str], cwd: str, log_path: Path, env: dict | None = None) -> int:
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(log_path, "ab")
+    try:
+        p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+                             creationflags=NO_WINDOW | DETACHED, close_fds=True)
+        return p.pid
+    finally:
+        f.close()
+
+
+def ps_file(path: Path, *args: str, timeout: int = 180) -> tuple[int, str]:
+    return run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path), *args], timeout=timeout)
+
+
+def listeners() -> dict[int, list[tuple[str, int]]]:
+    # Status-Wort ist sprachabhaengig/OEM-kodiert ("ABHOEREN"); lauschende Sockets erkennt man an Remote 0.0.0.0:0 / [::]:0
+    code, out = run(["netstat", "-ano", "-p", "tcp"], timeout=15)
+    res: dict[int, list[tuple[str, int]]] = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[0].upper() == "TCP" and parts[2] in ("0.0.0.0:0", "[::]:0"):
+            local = parts[1]
+            try:
+                addr, port = local.rsplit(":", 1)
+                pid = int(parts[4])
+            except ValueError:
+                continue
+            res.setdefault(int(port), []).append((addr.strip("[]"), pid))
+    return res
+
+
+def processes() -> list[dict]:
+    code, out = run(["powershell.exe", "-NoProfile", "-Command",
+                     "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress"],
+                    timeout=30)
+    try:
+        data = json.loads(out)
+    except Exception:
+        return []
+    if isinstance(data, dict):
+        data = [data]
+    return data or []
+
+
+def http_get(url: str, timeout: float = 4, headers: dict | None = None) -> tuple[int, str]:
+    req = urllib.request.Request(url, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+    except Exception:
+        return 0, ""
+
+
+def basalt_helper(*args: str, timeout: int = 240) -> tuple[int, dict, str]:
+    env = dict(os.environ)
+    env["PYTHONIOENCODING"] = "utf-8"
+    code, out = run([str(PY), str(BASALT_HELPER), *args], timeout=timeout, env=env, cwd=str(BASALT_ROOT))
+    obj = {}
+    for line in out.splitlines():
+        t = line.strip()
+        if t.startswith("{"):
+            try:
+                obj = json.loads(t)
+            except Exception:
+                pass
+    return code, obj, out
+
+
+# ---------------------------------------------------------------- GPU lock
+def gpu_holders() -> dict:
+    procs = processes()
+    strata = sorted({p.get("Name") for p in procs if str(p.get("Name", "")).lower() in
+                     ("strata.exe", "strata-desktop.exe", "strata-vision.exe")})
+    lis = listeners()
+    strata_serving = PORTS["strata"] in lis
+    basalt = any(str(p.get("Name", "")).lower() == "basalt.exe" for p in procs) or PORTS["basalt"] in lis
+    return {"strata_procs": strata, "strata_serving": strata_serving,
+            "strata_holds": bool(strata) or strata_serving, "basalt_holds": basalt}
+
+
+
+def ram_status() -> dict:
+    import ctypes
+
+    class MS(ctypes.Structure):
+        _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+    m = MS()
+    m.dwLength = ctypes.sizeof(MS)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return {"total_gib": round(m.ullTotalPhys / 2**30, 1),
+            "used_gib": round((m.ullTotalPhys - m.ullAvailPhys) / 2**30, 1),
+            "pct": int(m.dwMemoryLoad)}
+
+
+def disk_status() -> list[dict]:
+    out = []
+    for d in ("C:\\", "D:\\"):
+        try:
+            u = shutil.disk_usage(d)
+            out.append({"drive": d[0], "free_gib": round(u.free / 2**30, 1), "total_gib": round(u.total / 2**30, 1)})
+        except Exception:
+            pass
+    return out
+
+
+def uptime_str() -> str:
+    import ctypes
+    ms = ctypes.windll.kernel32.GetTickCount64()
+    s = int(ms // 1000)
+    d, s = divmod(s, 86400)
+    h, s = divmod(s, 3600)
+    m = s // 60
+    return f"{d} Tage {h} Std {m} Min" if d else f"{h} Std {m} Min"
+
+
+def strata_model() -> dict:
+    lis = listeners()
+    if PORTS["strata"] not in lis:
+        procs = processes()
+        app = any(str(p.get("Name", "")).lower().startswith("strata") for p in procs)
+        return {"serving": False, "app_running": app, "model": None}
+    # Instanz-Datei: Port + Schluessel, nur intern benutzt, nie ausgegeben
+    try:
+        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        j = json.loads(files[-1].read_text(encoding="utf-8")) if files else {}
+    except Exception:
+        j = {}
+    port = j.get("port") or PORTS["strata"]
+    key = j.get("api_key")
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    code, body = http_get(f"http://127.0.0.1:{port}/v1/models", headers=headers)
+    model = None
+    if code == 200:
+        try:
+            data = json.loads(body).get("data") or []
+            if data:
+                model = data[0].get("id")
+        except Exception:
+            pass
+    return {"serving": True, "app_running": True, "model": model, "http": code}
+
+
+def basalt_models_list() -> list[dict]:
+    code, st, _ = basalt_helper("status", timeout=30)
+    files = st.get("files") or []
+    aliases = {}
+    try:
+        cfg = json.loads(BASALT_CONFIG.read_text(encoding="utf-8"))
+        for e in cfg.get("models") or []:
+            rel = str(e.get("model", "")).replace("\\", "/")
+            aliases[rel.split("/")[-1]] = e.get("alias")
+    except Exception:
+        pass
+    return [{"file": f, "alias": aliases.get(f) or f} for f in files]
+
+
+
+# ---------------------------------------------------------------- WSL / Odysseus / Ollama (read-only status)
+# wsl --list startet keine Distro. docker/ollama in WSL nur abfragen, wenn bereits Running.
+_WSL_LOCK = threading.Lock()
+_WSL_CACHE: dict = {"t": 0.0, "list": None, "docker": None}
+WSL_CACHE_TTL = 20
+WSL_DISTRO_PREFERRED = CFG_WSL_DISTRO
+ODYSSEUS_PROJECT = CFG_ODYSSEUS_PROJECT
+
+
+def _decode_wsl(raw: bytes) -> str:
+    if not raw:
+        return ""
+    if raw.startswith(b"\xff\xfe"):
+        return raw.decode("utf-16-le", "replace")
+    if raw.startswith(b"\xfe\xff"):
+        return raw.decode("utf-16-be", "replace")
+    if len(raw) >= 4 and raw[1] == 0 and raw[3] == 0:
+        return raw.decode("utf-16-le", "replace")
+    return raw.decode("utf-8", "replace")
+
+
+def _wsl_run(args: list[str], timeout: int = 15) -> tuple[int, str]:
+    try:
+        p = subprocess.run(["wsl.exe", *args], capture_output=True, timeout=timeout,
+                           creationflags=NO_WINDOW)
+        return p.returncode, _decode_wsl((p.stdout or b"") + (p.stderr or b""))
+    except FileNotFoundError:
+        return -2, ""
+    except subprocess.TimeoutExpired:
+        return -1, "Zeitueberschreitung"
+    except Exception as e:
+        return -3, type(e).__name__
+
+
+def _parse_wsl_list(text: str) -> list[dict]:
+    rows = []
+    known = ("running", "stopped", "starting", "converting", "busy", "paused")
+    for line in text.replace("\x00", "").splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        default = s.startswith("*")
+        s = s.lstrip("*").strip()
+        low = s.lower()
+        if low.startswith("name") or "windows subsystem" in low or "verteilung" in low:
+            continue
+        parts = s.split()
+        if len(parts) >= 3 and parts[-1].isdigit() and parts[-2].lower() in known:
+            rows.append({"name": " ".join(parts[:-2]), "state": parts[-2], "default": default})
+        elif len(parts) >= 2 and parts[-1].lower() in known:
+            rows.append({"name": " ".join(parts[:-1]), "state": parts[-1], "default": default})
+    return rows
+
+
+def _wsl_list_fresh() -> dict:
+    code, out = _wsl_run(["--list", "--verbose"], timeout=15)
+    if code == -2:
+        return {"ok": False, "missing": True, "distros": []}
+    distros = _parse_wsl_list(out)
+    return {"ok": code == 0, "missing": False, "distros": distros}
+
+
+def wsl_cache_clear() -> None:
+    with _WSL_LOCK:
+        _WSL_CACHE["t"] = 0.0
+        _WSL_CACHE["list"] = None
+        _WSL_CACHE["docker"] = None
+
+
+def wsl_running_distros() -> list[str]:
+    info = _wsl_list_fresh()
+    return [d["name"] for d in info["distros"] if str(d.get("state", "")).lower() == "running"]
+
+
+def _cached_wsl_list() -> dict:
+    now = time.time()
+    with _WSL_LOCK:
+        if _WSL_CACHE["list"] is not None and now - _WSL_CACHE["t"] < WSL_CACHE_TTL:
+            return _WSL_CACHE["list"]
+    info = _wsl_list_fresh()
+    with _WSL_LOCK:
+        _WSL_CACHE["t"] = now
+        _WSL_CACHE["list"] = info
+        if not any(str(d.get("state", "")).lower() == "running" for d in info["distros"]):
+            _WSL_CACHE["docker"] = None
+    return info
+
+
+def _docker_ps_odysseus(distro: str) -> dict[str, str]:
+    """service -> status, only when distro is already Running."""
+    fmt = '{{.Names}}\t{{.Status}}\t{{.Label "com.docker.compose.service"}}'
+    code, out = _wsl_run(
+        ["-d", distro, "--", "docker", "ps",
+         "--filter", f"label=com.docker.compose.project={ODYSSEUS_PROJECT}",
+         "--format", fmt],
+        timeout=8,
+    )
+    found: dict[str, str] = {}
+    if code != 0:
+        return found
+    for line in out.replace("\x00", "").splitlines():
+        parts = [p.strip() for p in line.split("\t")]
+        if not parts or not parts[0] or parts[0].lower().startswith("error"):
+            continue
+        name = parts[0]
+        status = parts[1] if len(parts) > 1 else ""
+        svc = parts[2] if len(parts) > 2 else ""
+        if not svc or svc.startswith("com.docker"):
+            n = name
+            if n.startswith(ODYSSEUS_PROJECT + "-"):
+                n = n[len(ODYSSEUS_PROJECT) + 1:]
+            bits = n.rsplit("-", 1)
+            svc = bits[0] if len(bits) == 2 and bits[1].isdigit() else n
+        found[svc.lower()] = status
+    return found
+
+
+def _cached_docker_ps(running: list[str]) -> dict[str, str]:
+    now = time.time()
+    with _WSL_LOCK:
+        dck = _WSL_CACHE.get("docker")
+        if dck is not None and now - dck.get("t", 0) < WSL_CACHE_TTL:
+            return dck.get("services") or {}
+    distro = WSL_DISTRO_PREFERRED if WSL_DISTRO_PREFERRED in running else running[0]
+    services = _docker_ps_odysseus(distro)
+    with _WSL_LOCK:
+        _WSL_CACHE["docker"] = {"t": now, "services": services}
+    return services
+
+
+def _container_up(status: str) -> bool:
+    s = (status or "").lower()
+    if not s:
+        return False
+    if s.startswith("up") or "(running)" in s or s == "running":
+        return True
+    return False
+
+
+def _ollama_status() -> dict:
+    if 11434 not in listeners():
+        return {"up": False, "detail": ""}
+    code, body = http_get("http://127.0.0.1:11434/api/ps", timeout=2)
+    if code != 200:
+        return {"up": True, "detail": ""}
+    try:
+        data = json.loads(body)
+    except Exception:
+        return {"up": True, "detail": ""}
+    names = []
+    for m in data.get("models") or []:
+        if not isinstance(m, dict):
+            continue
+        n = m.get("name") or m.get("model")
+        if n:
+            names.append(str(n))
+    if names:
+        detail = "geladen: " + ", ".join(names)
+        if len(detail) > 180:
+            detail = detail[:177] + "..."
+        return {"up": True, "detail": detail}
+    return {"up": True, "detail": "kein Modell geladen"}
+
+
+def _svc_note(up: bool, label: str) -> str:
+    return f"{label} an" if up else f"{label} aus"
+
+
+def wsl_related_status() -> dict:
+    info = _cached_wsl_list()
+    running = [d["name"] for d in info["distros"] if str(d.get("state", "")).lower() == "running"]
+    if info.get("missing"):
+        wsl_row = {"up": False, "detail": "wsl.exe nicht gefunden"}
+    elif running:
+        wsl_row = {"up": True, "detail": ", ".join(running)}
+    else:
+        wsl_row = {"up": False, "detail": ""}
+
+    off = "aus (WSL gestoppt)"
+    if not running:
+        return {
+            "wsl": wsl_row,
+            "odysseus": {"up": False, "detail": off},
+            "wsl_searxng": {"up": False, "detail": off},
+            "wsl_ollama": {"up": False, "detail": off},
+        }
+
+    services = _cached_docker_ps(running)
+    chroma_up = _container_up(services.get("chromadb", ""))
+    ntfy_up = _container_up(services.get("ntfy", ""))
+    searx_up = _container_up(services.get("searxng", ""))
+    # Odysseus-App laeuft ausserhalb von Compose (uvicorn/tmux, Port 7000).
+    app_up = 7000 in listeners()
+    if not chroma_up and 8100 in listeners():
+        chroma_up = True
+    if not ntfy_up and 8091 in listeners():
+        ntfy_up = True
+    ody_up = app_up or chroma_up or ntfy_up
+    ody_detail = ", ".join([
+        _svc_note(app_up, "App"),
+        _svc_note(chroma_up, "chromadb"),
+        _svc_note(ntfy_up, "ntfy"),
+    ])
+    searx_detail = ""
+    if not services and not (app_up or chroma_up or ntfy_up or searx_up):
+        ody_detail = "Docker-Projekt nicht aktiv"
+        searx_detail = ""
+    return {
+        "wsl": wsl_row,
+        "odysseus": {"up": ody_up, "detail": ody_detail},
+        "wsl_searxng": {"up": searx_up, "detail": searx_detail},
+        "wsl_ollama": _ollama_status(),
+    }
+
+
+def service_status() -> dict:
+    lis = listeners()
+    procs = processes()
+    names = [str(p.get("Name", "")).lower() for p in procs]
+
+    def up(port):
+        return port in lis
+
+    b_code, b_health = http_get("http://127.0.0.1:8080/health")
+    b = {}
+    try:
+        b = json.loads(b_health) if b_code == 200 else {}
+    except Exception:
+        b = {}
+    st = strata_model()
+    owui_code, _ = http_get("http://127.0.0.1:3000/health", timeout=4)
+    sx_code, _ = http_get("http://127.0.0.1:8888/", timeout=4)
+    return {
+        "basalt": {"up": up(8080) or "basalt.exe" in names, "port": up(8080),
+                   "model": b.get("model") if b.get("loaded") else None,
+                   "loading": bool(b.get("loading"))},
+        "strata": {"up": st["serving"] or st["app_running"], "port": st["serving"], "model": st.get("model")},
+        "owui": {"up": up(3000), "http": owui_code},
+        "opencode": {"up": up(4096)},
+        "searxng": {"up": up(8888), "http": sx_code},
+        **wsl_related_status(),
+    }
+
+
+
+# ---------------------------------------------------------------- log tails
+SECRET_RE = re.compile(r"(?i)(bearer\s+|(?:api[_-]?key|password|passwort|secret|token)[\"'\s:=]+)([^\s\"',;]+)")
+
+
+def tail_file(path: Path, n: int = 25) -> list[str]:
+    try:
+        with path.open("rb") as f:
+            f.seek(0, 2)
+            size = f.tell()
+            f.seek(max(0, size - 20000))
+            data = f.read().decode("utf-8", "replace")
+    except Exception as e:
+        return [f"(nicht lesbar: {e})"]
+    lines = data.splitlines()[-n:]
+    return [SECRET_RE.sub(lambda m: m.group(1) + "***", ln)[:400] for ln in lines]
+
+
+def newest(folder: Path, pattern: str) -> Path | None:
+    try:
+        files = sorted(folder.glob(pattern), key=lambda p: p.stat().st_mtime)
+        return files[-1] if files else None
+    except Exception:
+        return None
+
+
+
+
+def logs_payload() -> dict:
+    items = []
+    engine = newest(Path(os.path.expandvars(r"%USERPROFILE%\.cache\basalt")), "*/engine.log")
+    candidates = [
+        ("locAIdash", ACTION_LOG),
+        ("Basalt (Server)", BASALT_ROOT / "basalt-server.log"),
+        ("Basalt (Engine)", engine),
+        ("Open WebUI", newest(OWUI_DIR / "logs", "*.log")),
+        ("OpenCode Handy", TOOLS / "opencode-server.log"),
+        ("SearXNG", newest(TOOLS / "searxng" / "logs", "searxng-*.err.log")),
+        ("SearXNG nach Ruhemodus", TOOLS / "searxng" / "logs" / "resume-restart.log"),
+        ("Strata", newest(STRATA_LOG_DIR, "*.log")),
+    ]
+    for label, p in candidates:
+        try:
+            if p and p.exists() and p.stat().st_size > 0:
+                items.append({"label": label,
+                              "mtime": datetime.fromtimestamp(p.stat().st_mtime).strftime("%d.%m.%Y %H:%M"),
+                              "lines": tail_file(p, 30)})
+        except Exception:
+            pass
+    return {"logs": items}
+
+
+# ================================================================ locAIdash additions
+# ---------------------------------------------------------------- live metrics (cheap, cached)
+_MET_LOCK = threading.Lock()
+_MET: dict = {"t": 0.0, "data": None}
+_CPU_PREV: dict = {"idle": 0, "total": 0}
+STATE: dict = {"stop_all_at": 0.0, "power": None, "speed": None}
+
+
+class _FT(ctypes.Structure):
+    _fields_ = [("lo", ctypes.c_ulong), ("hi", ctypes.c_ulong)]
+
+
+def _ft(v: _FT) -> int:
+    return (v.hi << 32) | v.lo
+
+
+def cpu_pct() -> int | None:
+    """CPU load since the previous call (GetSystemTimes). First call returns None."""
+    try:
+        idle, kern, user = _FT(), _FT(), _FT()
+        if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+            return None
+        i, total = _ft(idle), _ft(kern) + _ft(user)  # kernel time includes idle time
+        prev_i, prev_t = _CPU_PREV["idle"], _CPU_PREV["total"]
+        _CPU_PREV.update(idle=i, total=total)
+        if prev_t == 0 or total - prev_t <= 0:
+            return None
+        return max(0, min(100, round(100 * (1 - (i - prev_i) / (total - prev_t)))))
+    except Exception:
+        return None
+
+
+def gpu_metrics() -> dict:
+    code, out = run(["nvidia-smi", "--query-gpu=name,memory.used,memory.total,utilization.gpu,temperature.gpu,"
+                     "power.draw,power.limit", "--format=csv,noheader,nounits"], timeout=10)
+    if code != 0 or not out.strip():
+        return {"ok": False}
+    parts = [x.strip() for x in out.strip().splitlines()[0].split(",")]
+
+    def num(s):
+        try:
+            return float(s)
+        except Exception:
+            return None
+    try:
+        return {"ok": True, "name": parts[0], "used_mib": int(num(parts[1])), "total_mib": int(num(parts[2])),
+                "util_pct": int(num(parts[3]) or 0), "temp_c": int(num(parts[4]) or 0),
+                "power_w": num(parts[5]), "power_limit_w": num(parts[6])}
+    except Exception:
+        return {"ok": False}
+
+
+def metrics() -> dict:
+    now = time.time()
+    with _MET_LOCK:
+        if _MET["data"] is not None and now - _MET["t"] < 2.0:
+            return _MET["data"]
+        gpu = gpu_metrics()
+        data = {"time": now_str(), "gpu": gpu, "ram": ram_status(), "cpu_pct": cpu_pct()}
+        _MET.update(t=now, data=data)
+    out = dict(data)
+    warn = False
+    if STATE["stop_all_at"] and now - STATE["stop_all_at"] < 1800 and gpu.get("ok"):
+        warn = gpu["used_mib"] > VRAM_WARN_MIB
+    out["vram_warn"] = warn
+    p = STATE["power"]
+    if p and p["until"] > now:
+        out["power"] = {"kind": p["kind"], "left": int(p["until"] - now)}
+    else:
+        STATE["power"] = None
+        out["power"] = None
+    out["speed"] = STATE["speed"]
+    out["busy"] = ACTION_LOCK.locked() or SPEED_LOCK.locked()
+    out["last_action"] = LAST_ACTION
+    return out
+
+
+# ---------------------------------------------------------------- status (heavier, cached)
+_ST_LOCK = threading.Lock()
+_ST: dict = {"t": 0.0, "data": None}
+_BM: dict = {"t": 0.0, "list": []}
+
+
+def basalt_models_cached() -> list[dict]:
+    if time.time() - _BM["t"] > 60 or not _BM["list"]:
+        try:
+            _BM["list"] = basalt_models_list()
+        except Exception:
+            _BM["list"] = []
+        _BM["t"] = time.time()
+    return _BM["list"]
+
+
+def basalt_context(alias: str | None) -> int | None:
+    try:
+        cfg = json.loads(BASALT_CONFIG.read_text(encoding="utf-8"))
+        models = cfg.get("models") or []
+        if isinstance(models, dict):
+            models = [models]
+        for e in models:
+            if not alias or e.get("alias") == alias:
+                v = e.get("max-context") or e.get("max_context") or e.get("context")
+                return int(v) if v else None
+    except Exception:
+        pass
+    return None
+
+
+def status_payload(max_age: float = 8.0) -> dict:
+    with _ST_LOCK:
+        if _ST["data"] is not None and time.time() - _ST["t"] < max_age:
+            return _ST["data"]
+        sv = service_status()
+        holders = gpu_holders()
+        model = None
+        if sv["basalt"].get("model"):
+            model = {"engine": "Basalt", "name": sv["basalt"]["model"], "ctx": basalt_context(sv["basalt"]["model"])}
+        elif sv["strata"].get("model"):
+            model = {"engine": "Strata", "name": sv["strata"]["model"], "ctx": None}
+        elif sv["basalt"].get("loading"):
+            model = {"engine": "Basalt", "name": None, "ctx": None, "loading": True}
+        data = {"time": now_str(), "services": sv, "lock": holders, "model": model,
+                "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str()}
+        _ST.update(t=time.time(), data=data)
+        return data
+
+
+def status_invalidate() -> None:
+    with _ST_LOCK:
+        _ST["t"] = 0.0
+
+
+# ---------------------------------------------------------------- speed test
+SPEED_LOCK = threading.Lock()
+
+
+def _strata_endpoint() -> tuple[int, str | None]:
+    """Same source as strata_model(): newest native-instance file. The key is never returned to clients."""
+    try:
+        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        j = json.loads(files[-1].read_text(encoding="utf-8")) if files else {}
+    except Exception:
+        j = {}
+    return int(j.get("port") or PORTS["strata"]), j.get("api_key")
+
+
+def speed_test() -> dict:
+    if not SPEED_LOCK.acquire(blocking=False):
+        return {"ok": False, "message": "busy"}
+    try:
+        code, body = http_get(f"http://127.0.0.1:{PORTS['basalt']}/health", timeout=3)
+        b = {}
+        try:
+            b = json.loads(body) if code == 200 else {}
+        except Exception:
+            b = {}
+        headers = {"Content-Type": "application/json"}
+        if b.get("loaded") and b.get("model"):
+            engine, base, model = "Basalt", f"http://127.0.0.1:{PORTS['basalt']}", b["model"]
+            if BASALT_KEY.exists():
+                headers["Authorization"] = "Bearer " + BASALT_KEY.read_text(encoding="utf-8-sig").strip()
+        else:
+            st = strata_model()
+            if not st.get("model"):
+                return {"ok": False, "message": "no_engine"}
+            port, key = _strata_endpoint()
+            engine, base, model = "Strata", f"http://127.0.0.1:{port}", st["model"]
+            if key:
+                headers["Authorization"] = f"Bearer {key}"
+        payload = {
+            "model": model, "stream": True, "temperature": 0,
+            "max_tokens": int(SPEED.get("max_tokens", 256)),
+            "stream_options": {"include_usage": True},
+            "messages": [{"role": "user", "content": SPEED.get(
+                "prompt", "Write about 150 words about the history of the bicycle. No lists.")}],
+        }
+        req = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                     headers=headers, method="POST")
+        t0 = time.time()
+        first = last = None
+        chunks = 0
+        usage_tokens = None
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                for raw in r:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        obj = json.loads(data)
+                    except Exception:
+                        continue
+                    if obj.get("usage") and obj["usage"].get("completion_tokens"):
+                        usage_tokens = int(obj["usage"]["completion_tokens"])
+                    for ch in obj.get("choices") or []:
+                        d = ch.get("delta") or {}
+                        if d.get("content") or d.get("reasoning_content") or d.get("reasoning"):
+                            chunks += 1
+                            last = time.time()
+                            if first is None:
+                                first = last
+        except urllib.error.HTTPError as e:
+            return {"ok": False, "message": f"HTTP {e.code}"}
+        except Exception as e:
+            return {"ok": False, "message": type(e).__name__}
+        if first is None or last is None:
+            return {"ok": False, "message": "no_tokens"}
+        tokens = usage_tokens or chunks
+        gen = max(last - first, 1e-3)
+        tok_s = round((tokens - 1) / gen, 1) if tokens > 1 else None
+        res = {"ok": True, "engine": engine, "model": model, "tok_s": tok_s, "tokens": tokens,
+               "ttft_ms": int((first - t0) * 1000), "approx": usage_tokens is None, "at": now_str()}
+        STATE["speed"] = res
+        log_action(f"Speed-Test {engine} {model}: {tok_s} tok/s ({tokens} Tokens)")
+        return res
+    finally:
+        SPEED_LOCK.release()
+
+
+def run_action_ex(name: str, body: dict, client: str) -> dict:
+    """Wraps the original run_action() and keeps the extra UI state (VRAM warning, power countdown)."""
+    res = run_action(name, body, client)
+    if name == "stop_all":
+        STATE["stop_all_at"] = time.time()
+        with _MET_LOCK:
+            _MET["t"] = 0.0
+    elif name in ("basalt_start", "basalt_switch", "strata_start"):
+        STATE["stop_all_at"] = 0.0
+    elif name in ("power_restart", "power_shutdown") and res.get("ok"):
+        STATE["power"] = {"kind": name.split("_")[1], "until": time.time() + 30}
+    elif name == "power_cancel" and res.get("ok"):
+        STATE["power"] = None
+    status_invalidate()
+    return res
+
+
+# ---------------------------------------------------------------- device pairing + sessions
+_DEV_LOCK = threading.Lock()
+PENDING: dict[str, dict] = {}
+PAIR_TTL = 600
+PAIR_REQ: dict[str, list[float]] = {}
+
+
+def _sha(s: str) -> str:
+    return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+
+def devices_load() -> dict:
+    try:
+        d = json.loads(DEVICE_STORE.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and isinstance(d.get("devices"), list):
+            return d
+    except Exception:
+        pass
+    return {"devices": []}
+
+
+def devices_save(d: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = DEVICE_STORE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, DEVICE_STORE)
+
+
+def device_by_token(token: str | None, ip: str) -> dict | None:
+    if not token or len(token) < 20:
+        return None
+    h = _sha(token)
+    with _DEV_LOCK:
+        d = devices_load()
+        for dev in d["devices"]:
+            if hmac.compare_digest(dev.get("hash", ""), h):
+                now = time.time()
+                if now - float(dev.get("last_seen_ts") or 0) > 600 or dev.get("last_ip") != ip:
+                    dev["last_seen_ts"] = now
+                    dev["last_seen"] = now_str()
+                    dev["last_ip"] = ip
+                    devices_save(d)
+                return dev
+    return None
+
+
+def ua_label(ua: str) -> str:
+    u = ua or ""
+    os_ = ("iPhone" if "iPhone" in u else "iPad" if "iPad" in u else "Android" if "Android" in u else
+           "Windows" if "Windows" in u else "Mac" if "Mac OS" in u else "Linux" if "Linux" in u else "Gerät")
+    br = ("Edge" if "Edg/" in u else "Firefox" if "Firefox" in u else "Chrome" if "Chrome" in u else
+          "Safari" if "Safari" in u else "Browser")
+    return f"{os_} · {br}"
+
+
+def pair_cleanup() -> None:
+    now = time.time()
+    for k in [k for k, v in PENDING.items() if now - v["created"] > PAIR_TTL]:
+        PENDING.pop(k, None)
+
+
+def pair_request(ip: str, ua: str) -> tuple[dict | None, str | None]:
+    now = time.time()
+    with _DEV_LOCK:
+        pair_cleanup()
+        hist = [t for t in PAIR_REQ.get(ip, []) if now - t < 3600]
+        if len(hist) >= 10 or len(PENDING) >= 20 or sum(1 for v in PENDING.values() if v["ip"] == ip) >= 3:
+            return None, None
+        hist.append(now)
+        PAIR_REQ[ip] = hist
+        pid = secrets.token_hex(8)
+        secret = secrets.token_urlsafe(32)
+        code = f"{secrets.randbelow(1000000):06d}"
+        PENDING[pid] = {"code": code, "ip": ip, "ua": (ua or "")[:200], "label": ua_label(ua), "created": now,
+                        "secret": _sha(secret), "status": "pending", "token": None}
+    log_action(f"Geraete-Anfrage von {ip} ({ua_label(ua)}), Code {code}")
+    return {"code": code}, f"{pid}.{secret}"
+
+
+def pair_lookup(cookie_val: str | None) -> tuple[str | None, dict | None]:
+    if not cookie_val or "." not in cookie_val:
+        return None, None
+    pid, secret = cookie_val.split(".", 1)
+    with _DEV_LOCK:
+        pair_cleanup()
+        p = PENDING.get(pid)
+        if p and hmac.compare_digest(p["secret"], _sha(secret)):
+            return pid, p
+    return None, None
+
+
+def pair_approve(pid: str, label: str) -> bool:
+    with _DEV_LOCK:
+        pair_cleanup()
+        p = PENDING.get(pid)
+        if not p or p["status"] != "pending":
+            return False
+        token = secrets.token_urlsafe(32)
+        d = devices_load()
+        dev = {"id": secrets.token_hex(6), "label": (label.strip() or p["label"])[:60], "hash": _sha(token),
+               "created": now_str(), "created_ip": p["ip"], "last_seen": "", "last_seen_ts": 0, "last_ip": p["ip"]}
+        d["devices"].append(dev)
+        devices_save(d)
+        p["status"] = "approved"
+        p["token"] = token
+    log_action(f"Geraet freigegeben: {dev['label']} ({p['ip']})")
+    return True
+
+
+def pair_reject(pid: str) -> None:
+    with _DEV_LOCK:
+        p = PENDING.get(pid)
+        if p:
+            p["status"] = "rejected"
+            p["token"] = None
+    log_action("Geraete-Anfrage abgelehnt")
+
+
+def device_revoke(dev_id: str) -> bool:
+    with _DEV_LOCK:
+        d = devices_load()
+        before = len(d["devices"])
+        gone = [x for x in d["devices"] if x.get("id") == dev_id]
+        d["devices"] = [x for x in d["devices"] if x.get("id") != dev_id]
+        if len(d["devices"]) == before:
+            return False
+        devices_save(d)
+    with LOCK:
+        for k in [k for k, s in SESSIONS.items() if s.get("device") == dev_id]:
+            SESSIONS.pop(k, None)
+    log_action(f"Geraet gesperrt: {gone[0].get('label') if gone else dev_id}")
+    return True
+
+
+def login_locked(ip: str, local: bool) -> int:
+    """Seconds until login is allowed again (0 = allowed)."""
+    now = time.time()
+    with LOCK:
+        fails = [t for t in FAILS.get(ip, []) if now - t < 900]
+        FAILS[ip] = fails
+        GLOBAL_FAILS[:] = [t for t in GLOBAL_FAILS if now - t < 900]
+        if len(fails) >= 5:
+            return int(900 - (now - fails[-5])) + 1
+        if not local and len(GLOBAL_FAILS) >= 30:
+            return int(900 - (now - GLOBAL_FAILS[-30])) + 1
+    return 0
+
+
+def login_fail(ip: str, local: bool) -> None:
+    with LOCK:
+        FAILS.setdefault(ip, []).append(time.time())
+        if not local:
+            GLOBAL_FAILS.append(time.time())
+
+
+def session_new(local: bool, device: str | None) -> tuple[str, dict]:
+    token = secrets.token_urlsafe(32)
+    s = {"exp": time.time() + SESSION_TTL, "csrf": secrets.token_urlsafe(24), "local": local, "device": device}
+    with LOCK:
+        now = time.time()
+        for k in [k for k, v in SESSIONS.items() if v["exp"] < now]:
+            SESSIONS.pop(k, None)
+        SESSIONS[token] = s
+    return token, s
+
+
+# ---------------------------------------------------------------- actions
+def set_last(text: str) -> None:
+    LAST_ACTION["text"] = text
+    LAST_ACTION["at"] = now_str()
+    log_action(text)
+
+
+def wait_port(port: int, want_up: bool, timeout: int) -> bool:
+    end = time.time() + timeout
+    while time.time() < end:
+        if (port in listeners()) == want_up:
+            return True
+        time.sleep(1)
+    return (port in listeners()) == want_up
+
+
+def stop_basalt_tree() -> str:
+    procs = processes()
+    by_pid = {int(p["ProcessId"]): p for p in procs if p.get("ProcessId") is not None}
+    basalt_pids = {pid for pid, p in by_pid.items() if str(p.get("Name", "")).lower() == "basalt.exe"}
+    if not basalt_pids:
+        return "Basalt laeuft nicht."
+    # obersten Basalt-Prozess finden (dessen Eltern kein Basalt-Baumteil ist)
+    def in_tree(pid):
+        seen = 0
+        while pid in by_pid and seen < 20:
+            if pid in basalt_pids:
+                return True
+            pid = int(by_pid[pid].get("ParentProcessId") or 0)
+            seen += 1
+        return False
+    roots = []
+    for pid in basalt_pids:
+        parent = int(by_pid[pid].get("ParentProcessId") or 0)
+        if not in_tree(parent) or parent == pid:
+            roots.append(pid)
+    msgs = []
+    for r in roots or list(basalt_pids):
+        code, out = run(["taskkill.exe", "/PID", str(r), "/T", "/F"], timeout=30)
+        msgs.append(f"PID {r}: {'beendet' if code == 0 else 'Fehler ' + str(code)}")
+    wait_port(8080, False, 20)
+    return "Basalt gestoppt (" + ", ".join(msgs) + ")."
+
+
+def start_basalt_server(model_path: str) -> int:
+    env = dict(os.environ)
+    env["PATH"] = str(BASALT_CUDA) + ";" + env.get("PATH", "")
+    args = [str(BASALT_BIN), "serve", "--config", str(BASALT_CONFIG), "--host", "127.0.0.1", "--port", "8080",
+            "--model", model_path]
+    if BASALT_KEY.exists():
+        args += ["--api-key-file", str(BASALT_KEY)]
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    return spawn_hidden(args, str(BASALT_ROOT), LOG_DIR / f"basalt-start-{stamp}.log", env=env)
+
+
+def act_basalt(kind: str, model_file: str | None) -> dict:
+    holders = gpu_holders()
+    if kind == "stop":
+        msg = stop_basalt_tree()
+        return {"ok": True, "message": msg}
+    if not model_file:
+        return {"ok": False, "message": "Kein Modell ausgewaehlt."}
+    names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
+    if model_file not in names:
+        return {"ok": False, "message": "Unbekanntes Modell."}
+    if holders["strata_holds"]:
+        who = ", ".join(holders["strata_procs"]) or "Port 18500"
+        return {"ok": False, "message": f"Gesperrt: Strata laeuft ({who}). Basalt und Strata duerfen nicht gleichzeitig "
+                                        "ein Modell halten (16 GB VRAM). Zuerst Strata stoppen."}
+    code, sel, raw = basalt_helper("select", "--file", model_file, timeout=60)
+    if code != 0 or not sel.get("ok"):
+        return {"ok": False, "message": f"Modellauswahl fehlgeschlagen (Code {code})."}
+    alias = sel.get("alias")
+    model_path = sel.get("path")
+    if sel.get("already_loaded") and not sel.get("need_start"):
+        return {"ok": True, "message": f"Basalt laeuft bereits mit {alias}."}
+    if sel.get("need_switch") and kind in ("start", "switch"):
+        code, ld, raw = basalt_helper("load", "--alias", alias, timeout=400)
+        if code == 0 and ld.get("ok"):
+            return {"ok": True, "message": f"Basalt: Modell gewechselt auf {alias}."}
+        if code == 2:
+            return {"ok": False, "message": ld.get("message") or "Gesperrt durch Strata."}
+        stop_basalt_tree()
+    if gpu_holders()["strata_holds"]:
+        return {"ok": False, "message": "Gesperrt: Strata laeuft inzwischen. Basalt nicht gestartet."}
+    pid = start_basalt_server(model_path)
+    ok = wait_port(8080, True, 180)
+    if ok:
+        code, w, raw = basalt_helper("wait", "--alias", alias, "--timeout", "240", timeout=300)
+        if w.get("ok"):
+            return {"ok": True, "message": f"Basalt gestartet, Modell {alias} geladen (PID {pid})."}
+        return {"ok": True, "message": f"Basalt laeuft (PID {pid}), Modell {alias} wird noch geladen."}
+    return {"ok": False, "message": f"Basalt lauscht nach 180 s nicht auf Port 8080 (PID {pid}). Log in {LOG_DIR} pruefen."}
+
+
+def strata_key_fp() -> str:
+    """SHA-256 des aktuellen Instanz-Schluessels. Der Schluessel selbst wird nie zurueckgegeben."""
+    try:
+        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        if not files:
+            return ""
+        j = json.loads(files[-1].read_text(encoding="utf-8"))
+        key = str(j.get("api_key") or "")
+        if not key:
+            return ""
+        return hashlib.sha256(key.encode("utf-8")).hexdigest()
+    except Exception:
+        return ""
+
+
+def wait_strata_api(timeout: int = 720, require_new_fp: str | None = None) -> dict:
+    """Wartet, bis /v1/models mit dem aktuellen Schluessel ein Modell liefert. Loggt den Schluessel nie."""
+    end = time.time() + timeout
+    while time.time() < end:
+        st = strata_model()
+        if st.get("model") and st.get("http") == 200:
+            fp = strata_key_fp()
+            if require_new_fp and fp and fp == require_new_fp:
+                time.sleep(2)
+                continue
+            return {"ok": True, "model": st["model"]}
+        time.sleep(2)
+    return {"ok": False, "model": None}
+
+
+def refresh_after_strata(restart_oc: bool, restart_owui: bool) -> str:
+    oc_ok = owui_ok = None
+    if restart_oc:
+        act_opencode("stop")
+        oc_ok = bool(act_opencode("start").get("ok"))
+    if restart_owui:
+        owui_ok = bool(act_owui("restart").get("ok"))
+    if restart_oc and restart_owui and oc_ok and owui_ok:
+        return "OpenCode Handy und Open WebUI mit neuem Key neu gestartet"
+    bits = []
+    if restart_oc:
+        bits.append("OpenCode Handy mit neuem Key neu gestartet" if oc_ok else
+                    "OpenCode Handy konnte nicht neu gestartet werden")
+    if restart_owui:
+        bits.append("Open WebUI mit neuem Key neu gestartet" if owui_ok else
+                    "Open WebUI konnte nicht neu gestartet werden")
+    if not bits:
+        return "OpenCode Handy und Open WebUI liefen nicht, nichts neu gestartet"
+    return "; ".join(bits)
+
+
+def act_strata(kind: str) -> dict:
+    if kind == "start":
+        if gpu_holders()["basalt_holds"]:
+            return {"ok": False, "message": "Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein "
+                                            "Modell halten (16 GB VRAM). Zuerst Basalt stoppen."}
+        if not STRATA_DESKTOP.exists():
+            return {"ok": False, "message": f"Nicht gefunden: {STRATA_DESKTOP}"}
+        oc_was_up = PORTS["opencode"] in listeners()
+        owui_was_up = PORTS["owui"] in listeners()
+        already = strata_model()
+        if already.get("model") and already.get("http") == 200:
+            subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
+            return {"ok": True, "message": f"Strata laeuft bereits mit {already['model']}. "
+                                           "OpenCode Handy und Open WebUI bleiben unveraendert."}
+        subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
+        waited = wait_strata_api(timeout=720)
+        if not waited["ok"]:
+            return {"ok": True, "message": "Strata-App gestartet, aber die API hat innerhalb von 12 Minuten nicht "
+                                           "mit einem geladenen Modell geantwortet. Modell in der Strata-App laden, "
+                                           "dann OpenCode Handy und Open WebUI bei Bedarf selbst neu starten."}
+        prefix = f"Strata gestartet, Modell {waited['model']} geladen"
+        note = refresh_after_strata(oc_was_up, owui_was_up)
+        return {"ok": True, "message": prefix + "; " + note + "."}
+    code, out = ps_file(STRATA_STOP, timeout=200)
+    tail = " ".join(out.strip().splitlines()[-3:])[:400]
+    return {"ok": code == 0, "message": f"Strata-stop ausgefuehrt (Code {code}). {tail}"}
+
+
+def act_owui(kind: str) -> dict:
+    if kind == "stop":
+        if 3000 not in listeners():
+            return {"ok": True, "message": "Open WebUI laeuft nicht."}
+        ps_file(OWUI_STOP, timeout=60)
+        ok = wait_port(3000, False, 30)
+        return {"ok": ok, "message": "Open WebUI gestoppt." if ok else "Open WebUI lauscht noch auf Port 3000."}
+    if kind == "restart" and 3000 in listeners():
+        ps_file(OWUI_STOP, timeout=60)
+        wait_port(3000, False, 30)
+    elif kind == "start" and 3000 in listeners():
+        return {"ok": True, "message": "Open WebUI laeuft bereits."}
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    spawn_hidden(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OWUI_START)],
+                 str(OWUI_DIR), LOG_DIR / f"owui-start-{stamp}.log")
+    ok = wait_port(3000, True, 180)
+    word = "neu gestartet" if kind == "restart" else "gestartet"
+    return {"ok": ok, "message": f"Open WebUI {word}." if ok else "Open WebUI lauscht nach 180 s nicht auf Port 3000."}
+
+
+def act_opencode(kind: str) -> dict:
+    if kind == "start":
+        if 4096 in listeners():
+            return {"ok": True, "message": "OpenCode-Handy-Server laeuft bereits."}
+        code, out = ps_file(OC_START, timeout=120)
+        ok = 4096 in listeners()
+        return {"ok": ok, "message": "OpenCode-Handy-Server gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
+    code, out = ps_file(OC_STOP, timeout=60)
+    ok = 4096 not in listeners()
+    return {"ok": ok, "message": "OpenCode-Handy-Server gestoppt." if ok else f"Port 4096 lauscht noch (Code {code})."}
+
+
+def act_searxng(kind: str = "restart") -> dict:
+    if kind == "stop":
+        if 8888 not in listeners():
+            return {"ok": True, "message": "SearXNG laeuft nicht."}
+        ps_file(SEARX_STOP, timeout=60)
+        ok = wait_port(8888, False, 20)
+        return {"ok": ok, "message": "SearXNG gestoppt." if ok else "SearXNG lauscht noch auf Port 8888."}
+    ps_file(SEARX_STOP, timeout=60)
+    wait_port(8888, False, 20)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    spawn_hidden(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SEARX_START)],
+                 str(TOOLS), LOG_DIR / f"searxng-start-{stamp}.log")
+    ok = wait_port(8888, True, 90)
+    return {"ok": ok, "message": "SearXNG neu gestartet." if ok else "SearXNG antwortet nach 90 s nicht auf Port 8888."}
+
+
+def act_power(kind: str) -> dict:
+    if kind == "standby":
+        # S3-Standby (Ruhezustand ist auf diesem PC deaktiviert)
+        subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], creationflags=NO_WINDOW)
+        return {"ok": True, "message": "Standby wird ausgefuehrt."}
+    if kind == "restart":
+        code, out = run(["shutdown.exe", "/r", "/t", "30", "/c", "Dashboard: Neustart in 30 Sekunden"], timeout=15)
+        return {"ok": code == 0, "message": "Neustart in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
+    if kind == "shutdown":
+        code, out = run(["shutdown.exe", "/s", "/t", "30", "/c", "Dashboard: Herunterfahren in 30 Sekunden"], timeout=15)
+        return {"ok": code == 0, "message": "Herunterfahren in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
+    if kind == "cancel":
+        code, out = run(["shutdown.exe", "/a"], timeout=15)
+        return {"ok": code == 0, "message": "Geplanter Neustart/Herunterfahren abgebrochen." if code == 0
+                else "Nichts abzubrechen."}
+    return {"ok": False, "message": "Unbekannte Aktion."}
+
+
+
+def act_stop_all() -> dict:
+    """Gaming-Modus: alle AI-Dienste stoppen, falls sie laufen. Das Dashboard bleibt an."""
+    lines: list[str] = []
+    ok = True
+
+    if service_status()["basalt"]["up"]:
+        r = act_basalt("stop", None)
+        if r.get("ok"):
+            lines.append("Basalt: gestoppt")
+        else:
+            ok = False
+            lines.append("Basalt: Stopp fehlgeschlagen. " + (r.get("message") or ""))
+    else:
+        lines.append("Basalt: war bereits aus")
+
+    st = strata_model()
+    if st.get("serving") or st.get("app_running"):
+        r = act_strata("stop")
+        if r.get("ok"):
+            lines.append("Strata: gestoppt")
+        else:
+            ok = False
+            lines.append("Strata: Stopp fehlgeschlagen. " + (r.get("message") or ""))
+    else:
+        lines.append("Strata: war bereits aus")
+
+    if 4096 in listeners():
+        r = act_opencode("stop")
+        if r.get("ok"):
+            lines.append("OpenCode Handy: gestoppt")
+        else:
+            ok = False
+            lines.append("OpenCode Handy: Stopp fehlgeschlagen. " + (r.get("message") or ""))
+    else:
+        lines.append("OpenCode Handy: war bereits aus")
+
+    if 3000 in listeners():
+        r = act_owui("stop")
+        if r.get("ok"):
+            lines.append("Open WebUI: gestoppt")
+        else:
+            ok = False
+            lines.append("Open WebUI: Stopp fehlgeschlagen. " + (r.get("message") or ""))
+    else:
+        lines.append("Open WebUI: war bereits aus")
+
+    if 8888 in listeners():
+        r = act_searxng("stop")
+        if r.get("ok"):
+            lines.append("SearXNG: gestoppt")
+        else:
+            ok = False
+            lines.append("SearXNG: Stopp fehlgeschlagen. " + (r.get("message") or ""))
+    else:
+        lines.append("SearXNG: war bereits aus")
+
+    distros = wsl_running_distros()
+    if distros:
+        code, _out = _wsl_run(["--shutdown"], timeout=60)
+        left = wsl_running_distros()
+        wsl_cache_clear()
+        if code == 0 and not left:
+            lines.append("WSL: gestoppt (" + ", ".join(distros) + ")")
+        else:
+            ok = False
+            still = ", ".join(left) if left else "unbekannt"
+            lines.append("WSL: Stopp unvollstaendig (noch aktiv: " + still + ")")
+    else:
+        wsl_cache_clear()
+        lines.append("WSL: war bereits aus")
+
+    lines.append("Das Dashboard bleibt an.")
+    lines.append('Hinweis: Die geplante Aufgabe "SearXNG nach Ruhemodus" startet SearXNG nach einem Standby wieder.')
+    return {"ok": ok, "message": "\n".join(lines)}
+
+
+ACTIONS = {
+    "basalt_start": lambda b: act_basalt("start", b.get("model")),
+    "basalt_switch": lambda b: act_basalt("switch", b.get("model")),
+    "basalt_stop": lambda b: act_basalt("stop", None),
+    "strata_start": lambda b: act_strata("start"),
+    "strata_stop": lambda b: act_strata("stop"),
+    "owui_start": lambda b: act_owui("start"),
+    "owui_restart": lambda b: act_owui("restart"),
+    "owui_stop": lambda b: act_owui("stop"),
+    "opencode_start": lambda b: act_opencode("start"),
+    "opencode_stop": lambda b: act_opencode("stop"),
+    "searxng_restart": lambda b: act_searxng("restart"),
+    "searxng_stop": lambda b: act_searxng("stop"),
+    "stop_all": lambda b: act_stop_all(),
+    "power_standby": lambda b: act_power("standby"),
+    "power_restart": lambda b: act_power("restart"),
+    "power_shutdown": lambda b: act_power("shutdown"),
+    "power_cancel": lambda b: act_power("cancel"),
+}
+
+
+def run_action(name: str, body: dict, client: str) -> dict:
+    if not ACTION_LOCK.acquire(blocking=False):
+        return {"ok": False, "message": "Es laeuft bereits eine Aktion. Bitte warten."}
+    try:
+        log_action(f"Aktion {name} von {client} model={body.get('model') or '-'}")
+        res = ACTIONS[name](body)
+    except Exception as e:
+        res = {"ok": False, "message": f"Fehler: {e}"}
+    finally:
+        ACTION_LOCK.release()
+    set_last(f"{name}: {res.get('message')}")
+    return res
+
+
+
+
+# ================================================================ HTML
+T = {
+    "de": {
+        "login_title": "Anmelden", "password": "Passwort", "login_btn": "Anmelden",
+        "err_pw": "Falsches Passwort.", "err_lock": "Zu viele Fehlversuche. Bitte in {s} Minuten erneut versuchen.",
+        "err_csrf": "Sitzung abgelaufen, bitte Seite neu laden.",
+        "pair_title": "Neues Gerät", "pair_intro": "Dieses Gerät ist noch nicht freigegeben. Neue Geräte werden "
+        "einmalig direkt am PC freigegeben.",
+        "pair_btn": "Zugang anfragen", "pair_code": "Dein Code", "pair_wait": "Öffne am PC {scheme}://127.0.0.1:{port}/devices, "
+        "melde dich an und gib das Gerät mit diesem Code frei. Diese Seite wartet automatisch.",
+        "pair_ok": "Freigegeben! Weiter zur Anmeldung …", "pair_rej": "Anfrage abgelehnt.",
+        "pair_exp": "Anfrage abgelaufen. Bitte neu anfragen.", "pair_limit": "Zu viele Anfragen. Bitte später erneut versuchen.",
+        "dev_title": "Geräte", "dev_pending": "Wartende Anfragen", "dev_none_p": "Keine wartenden Anfragen.",
+        "dev_approved": "Freigegebene Geräte", "dev_none_a": "Noch keine Geräte freigegeben.",
+        "dev_approve": "Freigeben", "dev_reject": "Ablehnen", "dev_revoke": "Sperren", "dev_label": "Name (optional)",
+        "dev_code": "Code", "dev_ip": "IP", "dev_since": "seit", "dev_created": "Freigegeben", "dev_seen": "Zuletzt",
+        "dev_hint": "Nur am PC selbst (127.0.0.1) sichtbar. Vergleiche den Code mit dem Code auf dem Gerät.",
+        "back": "Zurück zu locAIdash", "refresh": "Aktualisieren", "only_local": "Nur direkt am PC möglich.",
+    },
+    "en": {
+        "login_title": "Sign in", "password": "Password", "login_btn": "Sign in",
+        "err_pw": "Wrong password.", "err_lock": "Too many failed attempts. Please try again in {s} minutes.",
+        "err_csrf": "Session expired, please reload the page.",
+        "pair_title": "New device", "pair_intro": "This device is not approved yet. New devices must be approved "
+        "once, directly at the PC.",
+        "pair_btn": "Request access", "pair_code": "Your code", "pair_wait": "On the PC open {scheme}://127.0.0.1:{port}/devices, "
+        "sign in and approve the device with this code. This page waits automatically.",
+        "pair_ok": "Approved! Continuing to sign-in …", "pair_rej": "Request rejected.",
+        "pair_exp": "Request expired. Please request again.", "pair_limit": "Too many requests. Please try again later.",
+        "dev_title": "Devices", "dev_pending": "Pending requests", "dev_none_p": "No pending requests.",
+        "dev_approved": "Approved devices", "dev_none_a": "No devices approved yet.",
+        "dev_approve": "Approve", "dev_reject": "Reject", "dev_revoke": "Revoke", "dev_label": "Name (optional)",
+        "dev_code": "Code", "dev_ip": "IP", "dev_since": "since", "dev_created": "Approved", "dev_seen": "Last seen",
+        "dev_hint": "Only visible at the PC itself (127.0.0.1). Compare the code with the code shown on the device.",
+        "back": "Back to locAIdash", "refresh": "Refresh", "only_local": "Only possible directly at the PC.",
+    },
+}
+
+BASE_CSS = """*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#07090d;color:#e8eef7;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4}
+body{min-height:100vh;background-image:radial-gradient(ellipse 80% 50% at 8% -8%,rgba(143,184,180,.07),transparent 50%),
+linear-gradient(rgba(143,184,180,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(143,184,180,.025) 1px,transparent 1px);
+background-size:auto,48px 48px,48px 48px}
+.wrap{max-width:420px;margin:0 auto;padding:12vh 16px 24px}.wide{max-width:900px;padding-top:24px}
+.card{background:linear-gradient(180deg,#121821,#171e28);border:1px solid rgba(143,184,180,.12);border-radius:16px;padding:20px;margin-bottom:14px}
+h1{font-size:24px;font-weight:800;letter-spacing:-.03em}h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8b97a8;margin-bottom:10px}
+p{color:#8b97a8;font-size:14px;margin:8px 0}
+input{width:100%;min-height:48px;font-size:17px;padding:0 14px;margin-top:14px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0b0f14;color:#e8eef7}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.1);
+background:rgba(255,255,255,.05);color:#e8eef7;font:inherit;font-weight:700;text-decoration:none;cursor:pointer}
+.primary{width:100%;margin-top:14px;background:rgba(143,184,180,.08);color:#8fb8b4;border-color:rgba(143,184,180,.35);font-weight:650;box-shadow:none}.primary:hover:not(:disabled){background:rgba(143,184,180,.14);border-color:rgba(143,184,180,.5)}
+.red{background:rgba(255,77,106,.12);color:#ff8fa0;border-color:rgba(255,77,106,.35)}
+.green{background:rgba(110,171,134,.12);color:#6eab86;border-color:rgba(110,171,134,.3)}
+.err{color:#ff8fa0;margin-top:12px;min-height:1em}.ok{color:#6eab86}
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+.lang{min-height:36px;padding:0 10px;font-size:12px;letter-spacing:.1em}
+.badge{font-size:10px;letter-spacing:.12em;font-weight:700;color:#8fb8b4;background:rgba(143,184,180,.14);
+border:1px solid rgba(143,184,180,.28);padding:4px 8px;border-radius:999px}
+.code{font-family:ui-monospace,Consolas,monospace;font-size:44px;font-weight:800;letter-spacing:.2em;color:#8fb8b4;text-align:center;margin:12px 0}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
+.row:first-of-type{border-top:0}.row .grow{flex:1;min-width:180px}.row small{display:block;color:#8b97a8;font-size:12px}
+.row input{margin:0;min-height:44px;width:180px;font-size:14px}.row form{display:inline-flex;gap:8px;flex-wrap:wrap}
+.mono{font-family:ui-monospace,Consolas,monospace;font-weight:800;color:#8fb8b4;letter-spacing:.12em;font-size:20px}
+a{color:#8fb8b4}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(143,184,180,.45);outline-offset:2px}"""
+
+LANG_JS = """document.querySelectorAll('[data-lang]').forEach(function(b){b.addEventListener('click',function(){
+var l=b.getAttribute('data-lang');try{localStorage.setItem('aib_lang',l)}catch(e){}
+document.cookie='aib_lang='+l+'; Path=/; Max-Age=31536000; SameSite=Strict';location.reload();});});"""
+
+
+def page_shell(lang: str, title: str, body: str, nonce: str, script: str = "", wide: bool = False) -> str:
+    other = "en" if lang == "de" else "de"
+    return (f'<!doctype html><html lang="{lang}"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer">'
+            f'<title>locAIdash · {htmlmod.escape(title)}</title><style>{BASE_CSS}</style></head><body>'
+            f'<div class="wrap{" wide" if wide else ""}"><div class="top"><div><span class="badge">locAIdash</span></div>'
+            f'<button class="lang" type="button" data-lang="{other}">{other.upper()}</button></div>{body}</div>'
+            f'<script nonce="{nonce}">{LANG_JS}{script}</script></body></html>')
+
+
+def login_page(lang: str, nonce: str, lcsrf: str, err: str = "") -> str:
+    t = T[lang]
+    body = (f'<form class="card" method="post" action="/login"><h1>{t["login_title"]}</h1>'
+            f'<input type="hidden" name="lcsrf" value="{lcsrf}">'
+            f'<input type="password" name="password" placeholder="{t["password"]}" autocomplete="current-password" autofocus required>'
+            f'<button class="primary" type="submit">{t["login_btn"]}</button><div class="err">{htmlmod.escape(err)}</div></form>')
+    return page_shell(lang, t["login_title"], body, nonce)
+
+
+def pair_page(lang: str, nonce: str, lcsrf: str) -> str:
+    t = T[lang]
+    body = (f'<div class="card"><h1>{t["pair_title"]}</h1><p>{t["pair_intro"]}</p>'
+            f'<div id="step1"><button class="primary" id="req" type="button">{t["pair_btn"]}</button></div>'
+            f'<div id="step2" hidden><h2 style="margin-top:16px">{t["pair_code"]}</h2><div class="code" id="code">------</div>'
+            f'<p>{t["pair_wait"].format(port=PORT, scheme=SCHEME)}</p></div><div class="err" id="msg"></div></div>')
+    msgs = json.dumps({k: t[k] for k in ("pair_ok", "pair_rej", "pair_exp", "pair_limit")}, ensure_ascii=False)
+    script = ("var M=" + msgs.replace("</", "<\\/") + ",LC=" + json.dumps(lcsrf) + ",timer=null;"
+              "function show(c){document.getElementById('step1').hidden=true;document.getElementById('step2').hidden=false;"
+              "document.getElementById('code').textContent=c;if(!timer)timer=setInterval(poll,3000);}"
+              "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t;m.className=ok?'ok':'err';}"
+              "async function poll(){try{var r=await fetch('/pair/status',{cache:'no-store'});var j=await r.json();"
+              "if(j.status==='pending'){show(j.code);}else if(j.status==='approved'){clearInterval(timer);msg(M.pair_ok,true);"
+              "setTimeout(function(){location.href='/login'},800);}else if(j.status==='rejected'){clearInterval(timer);timer=null;"
+              "msg(M.pair_rej);document.getElementById('step1').hidden=false;}else if(j.status==='expired'&&timer){clearInterval(timer);"
+              "timer=null;msg(M.pair_exp);document.getElementById('step1').hidden=false;}}catch(e){}}"
+              "document.getElementById('req').addEventListener('click',async function(){msg('');"
+              "var r=await fetch('/pair/request',{method:'POST',headers:{'X-Login-CSRF':LC}});"
+              "if(r.status===429){msg(M.pair_limit);return;}var j=await r.json();if(j.code)show(j.code);});poll();")
+    return page_shell(lang, t["pair_title"], body, nonce, script)
+
+
+def devices_page(lang: str, nonce: str, csrf: str) -> str:
+    t = T[lang]
+    e = htmlmod.escape
+    with _DEV_LOCK:
+        pair_cleanup()
+        pend = [(k, dict(v)) for k, v in PENDING.items() if v["status"] == "pending"]
+        devs = devices_load()["devices"]
+    now = time.time()
+    rows_p = "".join(
+        f'<div class="row"><span class="mono">{e(p["code"])}</span><div class="grow">{e(p["label"])}'
+        f'<small>{t["dev_ip"]} {e(p["ip"])} · {t["dev_since"]} {int((now - p["created"]) // 60)} min</small></div>'
+        f'<form method="post" action="/devices/approve"><input type="hidden" name="csrf" value="{csrf}">'
+        f'<input type="hidden" name="id" value="{e(k)}"><input name="label" maxlength="60" placeholder="{t["dev_label"]}">'
+        f'<button class="green" type="submit">{t["dev_approve"]}</button></form>'
+        f'<form method="post" action="/devices/reject"><input type="hidden" name="csrf" value="{csrf}">'
+        f'<input type="hidden" name="id" value="{e(k)}"><button class="red" type="submit">{t["dev_reject"]}</button></form></div>'
+        for k, p in pend) or f'<p>{t["dev_none_p"]}</p>'
+    rows_a = "".join(
+        f'<div class="row"><div class="grow">{e(d.get("label", ""))}<small>{t["dev_created"]}: {e(d.get("created", ""))} · '
+        f'{t["dev_seen"]}: {e(d.get("last_seen") or "-")} · {t["dev_ip"]} {e(d.get("last_ip") or "-")}</small></div>'
+        f'<form method="post" action="/devices/revoke"><input type="hidden" name="csrf" value="{csrf}">'
+        f'<input type="hidden" name="id" value="{e(d.get("id", ""))}"><button class="red" type="submit">{t["dev_revoke"]}</button></form></div>'
+        for d in devs) or f'<p>{t["dev_none_a"]}</p>'
+    body = (f'<h1 style="margin-bottom:6px">{t["dev_title"]}</h1><p>{t["dev_hint"]}</p>'
+            f'<div class="card"><h2>{t["dev_pending"]}</h2>{rows_p}</div>'
+            f'<div class="card"><h2>{t["dev_approved"]}</h2>{rows_a}</div>'
+            f'<a class="btn" href="/">{t["back"]}</a> <a class="btn" href="/devices">{t["refresh"]}</a>')
+    script = ("var n=" + str(len(pend)) + ";setInterval(async function(){if(document.activeElement&&"
+              "document.activeElement.tagName==='INPUT')return;try{var r=await fetch('/api/pending-count',{cache:'no-store'});"
+              "var j=await r.json();if(j.count!==n)location.reload();}catch(e){}},4000);")
+    return page_shell(lang, t["dev_title"], body, nonce, script, wide=True)
+
+
+UI_FILE = APP_DIR / "ui" / "index.html"
+
+
+def main_page(nonce: str, csrf: str, local: bool, host: str) -> str:
+    boot = {"csrf": csrf, "local": local, "host": host,
+            "links": {"openwebui": LINKS.get("openwebui", ""), "fritzbox": LINKS.get("fritzbox", "")}}
+    js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
+    return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
+
+
+# ---------------------------------------------------------------- HTTP
+COOKIE_SESSION, COOKIE_DEVICE, COOKIE_PAIR, COOKIE_LCSRF = "aib_session", "aib_device", "aib_pair", "aib_lcsrf"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "locAIdash"
+    sys_version = ""
+    timeout = 60
+
+    def handle(self):
+        try:
+            super().handle()
+        except (ssl.SSLError, ConnectionError, TimeoutError, OSError):
+            pass  # failed TLS handshake (e.g. plain http on the https port) or dropped connection
+
+    def log_message(self, fmt, *args):
+        pass
+
+    # ------------------------------------------------ helpers
+    def client_ip(self) -> str:
+        return self.client_address[0]
+
+    def cookie(self, name: str) -> str | None:
+        raw = self.headers.get("Cookie")
+        if not raw:
+            return None
+        c = cookies.SimpleCookie()
+        try:
+            c.load(raw)
+        except Exception:
+            return None
+        m = c.get(name)
+        return m.value if m else None
+
+    def lang(self) -> str:
+        v = self.cookie("aib_lang")
+        return v if v in ("de", "en") else "de"
+
+    def _sec_headers(self, nonce: str | None = None) -> None:
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'none'; " + (f"script-src 'nonce-{nonce}'; " if nonce else "") +
+                         "style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                         "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+
+    def send_html(self, code: int, html: str, nonce: str | None = None, set_cookies: list[str] | None = None) -> None:
+        data = html.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self._sec_headers(nonce)
+        for c in set_cookies or []:
+            self.send_header("Set-Cookie", c)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_json(self, code: int, obj: dict, set_cookies: list[str] | None = None) -> None:
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self._sec_headers()
+        for c in set_cookies or []:
+            self.send_header("Set-Cookie", c)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def redirect(self, where: str, set_cookies: list[str] | None = None) -> None:
+        self.send_response(303)
+        self.send_header("Location", where)
+        self._sec_headers()
+        for c in set_cookies or []:
+            self.send_header("Set-Cookie", c)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def read_body(self) -> bytes:
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = 0
+        return self.rfile.read(min(n, 65536)) if n > 0 else b""
+
+    @staticmethod
+    def mk_cookie(name: str, value: str, max_age: int) -> str:
+        sec = "; Secure" if TLS_ENABLED else ""
+        return f"{name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{sec}"
+
+    def lcsrf(self) -> tuple[str, list[str]]:
+        v = self.cookie(COOKIE_LCSRF)
+        if v and len(v) >= 20:
+            return v, []
+        v = secrets.token_urlsafe(24)
+        return v, [self.mk_cookie(COOKIE_LCSRF, v, 3600)]
+
+    def lcsrf_ok(self, supplied: str) -> bool:
+        v = self.cookie(COOKIE_LCSRF) or ""
+        return bool(v) and bool(supplied) and hmac.compare_digest(v.encode(), supplied.encode())
+
+    # ------------------------------------------------ access gate
+    def gate(self) -> dict | None:
+        ip = self.client_ip()
+        if not ip_allowed(ip):
+            log_action(f"Abgelehnt: fremde IP {ip}")
+            self.send_html(403, "Forbidden: home network / VPN only.")
+            return None
+        host = (self.headers.get("Host") or "").strip().lower()
+        hostname = urlsplit("//" + host).hostname or ""
+        if ALLOWED_HOSTS and hostname not in ALLOWED_HOSTS:
+            self.send_html(421, "Misdirected request (unknown Host).")
+            return None
+        if self.command == "POST":
+            origin = self.headers.get("Origin")
+            if origin and origin != "null" and urlsplit(origin).netloc.lower() != host:
+                self.send_json(403, {"ok": False, "message": "Bad origin."})
+                return None
+        local = ip_is_local(ip)
+        device = None if local else device_by_token(self.cookie(COOKIE_DEVICE), ip)
+        return {"ip": ip, "local": local, "device": device, "host": host}
+
+    def session(self, ctx: dict) -> dict | None:
+        tok = self.cookie(COOKIE_SESSION)
+        if not tok:
+            return None
+        with LOCK:
+            s = SESSIONS.get(tok)
+            if not s or s["exp"] < time.time():
+                SESSIONS.pop(tok, None)
+                return None
+        if s["local"] != ctx["local"]:
+            return None
+        if not ctx["local"] and (not ctx["device"] or s["device"] != ctx["device"]["id"]):
+            return None
+        return s
+
+    # ------------------------------------------------ GET
+    def do_GET(self):
+        ctx = self.gate()
+        if not ctx:
+            return
+        path = urlsplit(self.path).path
+        lang = self.lang()
+        if path == "/favicon.ico":
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        paired = ctx["local"] or ctx["device"] is not None
+        if path == "/pair":
+            if paired:
+                self.redirect("/login")
+                return
+            nonce = secrets.token_urlsafe(16)
+            lc, ck = self.lcsrf()
+            self.send_html(200, pair_page(lang, nonce, lc), nonce, ck)
+            return
+        if path == "/pair/status":
+            if paired:
+                self.send_json(200, {"status": "approved"})
+                return
+            pid, p = pair_lookup(self.cookie(COOKIE_PAIR))
+            if not p:
+                self.send_json(200, {"status": "expired" if self.cookie(COOKIE_PAIR) else "none"})
+                return
+            if p["status"] == "approved" and p.get("token"):
+                token = p["token"]
+                with _DEV_LOCK:
+                    PENDING.pop(pid, None)
+                self.send_json(200, {"status": "approved"},
+                               [self.mk_cookie(COOKIE_DEVICE, token, DEVICE_TTL), self.mk_cookie(COOKIE_PAIR, "", 0)])
+                return
+            if p["status"] == "rejected":
+                with _DEV_LOCK:
+                    PENDING.pop(pid, None)
+                self.send_json(200, {"status": "rejected"}, [self.mk_cookie(COOKIE_PAIR, "", 0)])
+                return
+            self.send_json(200, {"status": "pending", "code": p["code"]})
+            return
+        if not paired:
+            if path.startswith("/api/"):
+                self.send_json(401, {"ok": False, "pair": True})
+            else:
+                self.redirect("/pair")
+            return
+        if path == "/login":
+            nonce = secrets.token_urlsafe(16)
+            lc, ck = self.lcsrf()
+            self.send_html(200, login_page(lang, nonce, lc), nonce, ck)
+            return
+        s = self.session(ctx)
+        if not s:
+            if path.startswith("/api/"):
+                self.send_json(401, {"ok": False, "login": True})
+            else:
+                self.redirect("/login")
+            return
+        if path == "/":
+            nonce = secrets.token_urlsafe(16)
+            self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"]), nonce)
+        elif path == "/api/metrics":
+            self.send_json(200, metrics())
+        elif path == "/api/status":
+            fresh = "fresh=1" in (urlsplit(self.path).query or "")
+            self.send_json(200, status_payload(2.0 if fresh else 8.0))
+        elif path == "/api/logs":
+            self.send_json(200, logs_payload())
+        elif path in ("/devices", "/api/pending-count"):
+            if not ctx["local"]:
+                self.send_html(403, T[lang]["only_local"])
+                return
+            if path == "/devices":
+                nonce = secrets.token_urlsafe(16)
+                self.send_html(200, devices_page(lang, nonce, s["csrf"]), nonce)
+            else:
+                with _DEV_LOCK:
+                    pair_cleanup()
+                    n = sum(1 for v in PENDING.values() if v["status"] == "pending")
+                self.send_json(200, {"count": n})
+        else:
+            self.send_json(404, {"ok": False})
+
+    # ------------------------------------------------ POST
+    def do_POST(self):
+        ctx = self.gate()
+        if not ctx:
+            return
+        path = urlsplit(self.path).path
+        lang = self.lang()
+        paired = ctx["local"] or ctx["device"] is not None
+        if path == "/pair/request":
+            if paired:
+                self.send_json(400, {"ok": False})
+                return
+            if not self.lcsrf_ok(self.headers.get("X-Login-CSRF") or ""):
+                self.send_json(403, {"ok": False, "message": "csrf"})
+                return
+            res, cval = pair_request(ctx["ip"], self.headers.get("User-Agent") or "")
+            if not res:
+                self.send_json(429, {"ok": False})
+                return
+            self.send_json(200, res, [self.mk_cookie(COOKIE_PAIR, cval, PAIR_TTL)])
+            return
+        if not paired:
+            self.send_json(403, {"ok": False, "pair": True})
+            return
+        if path == "/login":
+            self.handle_login(ctx, lang)
+            return
+        s = self.session(ctx)
+        if not s:
+            self.send_json(401, {"ok": False, "login": True})
+            return
+        body_raw = self.read_body()
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        form = parse_qs(body_raw.decode("utf-8", "replace")) if "application/x-www-form-urlencoded" in ctype else {}
+        supplied = self.headers.get("X-CSRF-Token") or (form.get("csrf") or [""])[0]
+        if not hmac.compare_digest(supplied.encode(), s["csrf"].encode()):
+            self.send_json(403, {"ok": False, "message": "Ungueltiges CSRF-Token / invalid CSRF token."})
+            return
+        if path == "/logout":
+            tok = self.cookie(COOKIE_SESSION)
+            with LOCK:
+                SESSIONS.pop(tok or "", None)
+            self.send_json(200, {"ok": True}, [self.mk_cookie(COOKIE_SESSION, "", 0)])
+            return
+        if path == "/api/action":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            name = str(body.get("action") or "")
+            if name not in ACTIONS:
+                self.send_json(400, {"ok": False, "message": "Unbekannte Aktion."})
+                return
+            self.send_json(200, run_action_ex(name, body, ctx["ip"]))
+            return
+        if path == "/api/speedtest":
+            self.send_json(200, speed_test())
+            return
+        if path.startswith("/devices/"):
+            if not ctx["local"] or not s["local"]:
+                self.send_html(403, T[lang]["only_local"])
+                return
+            item = (form.get("id") or [""])[0]
+            if path == "/devices/approve":
+                pair_approve(item, (form.get("label") or [""])[0])
+            elif path == "/devices/reject":
+                pair_reject(item)
+            elif path == "/devices/revoke":
+                device_revoke(item)
+            self.redirect("/devices")
+            return
+        self.send_json(404, {"ok": False})
+
+    def handle_login(self, ctx: dict, lang: str):
+        ip, local = ctx["ip"], ctx["local"]
+        nonce = secrets.token_urlsafe(16)
+        body = self.read_body().decode("utf-8", "replace")
+        form = parse_qs(body)
+        lc, ck = self.lcsrf()
+        if not self.lcsrf_ok((form.get("lcsrf") or [""])[0]):
+            self.send_html(403, login_page(lang, nonce, lc, T[lang]["err_csrf"]), nonce, ck)
+            return
+        wait = login_locked(ip, local)
+        if wait:
+            self.send_html(429, login_page(lang, nonce, lc, T[lang]["err_lock"].format(s=max(1, wait // 60))), nonce, ck)
+            return
+        pw = (form.get("password") or [""])[0]
+        try:
+            real = read_password()
+        except Exception:
+            real = ""
+        if real and hmac.compare_digest(pw.encode("utf-8"), real.encode("utf-8")):
+            with LOCK:
+                FAILS.pop(ip, None)
+            token, _s = session_new(local, None if local else ctx["device"]["id"])
+            who = "localhost" if local else ctx["device"].get("label", "")
+            log_action(f"Anmeldung OK von {ip} ({who})")
+            self.redirect("/", [self.mk_cookie(COOKIE_SESSION, token, SESSION_TTL)])
+        else:
+            login_fail(ip, local)
+            log_action(f"Anmeldung fehlgeschlagen von {ip}")
+            time.sleep(1)
+            self.send_html(401, login_page(lang, nonce, lc, T[lang]["err_pw"]), nonce, ck)
+
+
+def main() -> None:
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    if not PW_FILE.exists() or len(read_password()) < 16:
+        print("ERROR: password file missing or shorter than 16 characters.")
+        sys.exit(1)
+    cpu_pct()  # prime CPU counters
+    class _Srv(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            pass
+
+    srv = _Srv((BIND, PORT), Handler)
+    srv.daemon_threads = True
+    if TLS_ENABLED:
+        if not (TLS_CERT.exists() and TLS_KEY.exists()):
+            print(f"ERROR: tls.enabled but certificate/key missing ({TLS_CERT}). Run make-cert.ps1.")
+            log_action("FEHLER: TLS aktiv, Zertifikat/Schluessel fehlt - Start abgebrochen")
+            sys.exit(1)
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.load_cert_chain(str(TLS_CERT), str(TLS_KEY))
+        # handshake is done lazily in the per-connection thread, so a stalled client cannot block accept()
+        srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
+    log_action(f"locAIdash gestartet auf {BIND}:{PORT} ({SCHEME})")
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

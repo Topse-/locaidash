@@ -1,0 +1,346 @@
+<p align="center">
+  <img src="docs/logo.jpg" alt="locAIdash logo" width="220">
+</p>
+
+# locAIdash
+
+<p align="center">
+  <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-en.svg" alt="Buy me a coffee on Ko-fi"></a>
+</p>
+
+**English** · [Deutsch](README.de.md)
+
+A small, self-hosted control panel for a Windows PC that runs local AI engines
+(Basalt, Strata) and services (Open WebUI, SearXNG, OpenCode). Built for phone
+and desktop, with a dark UI, in German and English.
+
+> **Home network only.** locAIdash can start and stop services and shut down the PC.
+> Never expose it to the internet, and never forward its port on your router.
+> Reach it from outside only through your own VPN.
+
+If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://ko-fi.com/topse).
+
+## Privacy
+
+<p align="center">
+  <img src="docs/badges/privacy-en.svg" alt="100% local">
+  <img src="docs/badges/account-en.svg" alt="no account">
+  <img src="docs/badges/telemetry-en.svg" alt="no telemetry">
+  <img src="docs/badges/network-en.svg" alt="LAN/VPN only">
+  <img src="docs/badges/license.svg" alt="AGPL-3.0">
+</p>
+
+- **100% local.** Everything runs on your own PC. No account, no sign-up, no cloud service.
+- **No telemetry, no tracking.** No analytics, usage statistics or crash reports. The app sends
+  nothing to the developer or any third party. Its only outgoing HTTP requests go to local
+  services on `127.0.0.1` (your AI engines and tools); the page loads no fonts, scripts or
+  images from the internet. Links in the UI (for example to Open WebUI or your router) are
+  only followed when you tap them.
+- **LAN/VPN only.** Reachable only from the networks you allow in `config.json`.
+- **Your data stays on your PC.** Device pairings, logs and settings live in `data/`, `logs/`
+  and `config.json` (plus the password file you choose). Logs can contain the IP addresses
+  and labels of your own devices; they never leave the PC.
+- No personal data is sent to the developer or to any third party; you stay in control of
+  your data (privacy by design).
+
+> Note, not legal advice: for purely private use at home, the "household exemption" of the
+> GDPR (Art. 2(2)(c)) usually applies. If you use locAIdash in a business or give other people
+> access, check your own obligations. This README makes no compliance claim.
+> The images in this README are hosted in this repository; the Ko-fi link only opens when you click it.
+
+## Contents
+
+- [Privacy](#privacy)
+- [Screenshots](#screenshots)
+- [Features](#features)
+- [Security model](#security-model)
+- [HTTPS](#https)
+- [Requirements](#requirements)
+- [Setup](#setup)
+- [Start and stop](#start-and-stop)
+- [Firewall](#firewall)
+- [Device pairing](#device-pairing)
+- [Password and lockout](#password-and-lockout)
+- [CSRF and browser protections](#csrf-and-browser-protections)
+- [Resource use](#resource-use)
+- [Configuration](#configuration)
+- [License](#license)
+- [Contributing and security](#contributing-and-security)
+
+## Screenshots
+
+Desktop (English) and phone (German). The screenshots are a demo of the UI with
+placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live system.
+
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard" width="900">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/phone.png" alt="locAIdash phone dashboard" width="360">
+  &nbsp;
+  <img src="docs/screenshots/pair.png" alt="Phone pairing code" width="360">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/devices.png" alt="Device approval on the PC" width="700">
+</p>
+
+## Features
+
+- Live performance: dual rings for VRAM + RAM and GPU + CPU load, GPU temperature
+  and power draw (`nvidia-smi`), and a GPU load history. Metrics are polled only
+  while a page is open.
+- AI engines: Basalt (start / switch model / stop) and Strata (start / stop) with
+  a hard lock — only one engine may hold a model in VRAM.
+- Currently loaded model with context size, plus a built-in speed test (tok/s)
+  against the active engine's OpenAI-compatible `/v1` endpoint.
+- Services: Open WebUI, SearXNG, OpenCode server.
+- **AI Full Stop**: stops all AI services (and WSL if it is running) — for example
+  before gaming — and warns if VRAM is still in use afterwards.
+- Power: sleep, restart and shutdown (30 second delay, cancellable), each with
+  confirmation.
+- Read-only status of WSL, Odysseus, WSL SearXNG, and WSL Ollama (locAIdash never
+  starts WSL).
+- Log viewer (secrets are masked) and quick links.
+- Phone: compact overview with collapsible sections. Desktop: everything on one screen.
+
+Known limitation: action result messages from the backend are currently German only.
+The rest of the UI can be switched between German and English at any time.
+
+## Security model
+
+locAIdash is meant for a trusted home LAN or your own VPN, not for the public internet.
+
+1. **Network filter** — only clients from `allowed_networks` (loopback plus your
+   LAN or VPN subnet) are accepted. `allowed_hosts` rejects unknown `Host` headers
+   (DNS-rebinding protection).
+2. **Device pairing** — a new device (phone, laptop) must be approved **once,
+   directly at the PC**: the device shows a 6-digit code, you open
+   `https://127.0.0.1:<port>/devices` on the PC itself, sign in, and approve the
+   matching code. The device then receives a long random device token (HttpOnly,
+   SameSite=Strict cookie); only its SHA-256 hash is stored in `data/devices.json`.
+   Devices can be revoked there at any time (their sessions end immediately).
+   Approval is only possible from a loopback connection.
+3. **Password** — after pairing, you sign in with a password (constant-time compare).
+   Five failed attempts from one IP lock that IP for 15 minutes; 30 failed attempts
+   overall lock all non-local sign-ins for 15 minutes. Sessions use HttpOnly,
+   SameSite=Strict, Secure cookies and last 12 hours by default.
+4. **CSRF** — every POST needs a per-session CSRF token; sign-in and pairing use a
+   double-submit token; cross-origin POSTs are rejected. A strict
+   Content-Security-Policy with script nonces is set.
+5. **Fixed actions only** — the server runs a fixed list of actions, never
+   arbitrary commands.
+6. **HTTPS only** — there is no silent fallback to plain HTTP. If the certificate
+   or key is missing, locAIdash refuses to start.
+
+## HTTPS
+
+locAIdash serves **HTTPS** (`tls.enabled` in `config.json`). `make-cert.ps1` creates
+a small private CA (10 years) and a server certificate (825 days) with the SANs
+from `allowed_hosts`, `tls.extra_san`, the PC name, and `localhost`. Keys live in
+`data\tls\` (git-ignored, readable only by your Windows user). Cookies are marked
+`Secure`. Plain `http://` requests to the port are not answered.
+
+Renew the server certificate about every two years (phones keep working):
+
+```powershell
+.\make-cert.ps1 -Renew
+```
+
+Then restart locAIdash.
+
+### Install the certificate on your phone (removes the browser warning)
+
+`make-cert.ps1` copies the **public** CA certificate to your Desktop as
+`locaidash-cert.crt` (never the private key). Transfer that file to the phone
+(USB, a cloud drive, or e-mail to yourself — the public certificate is not secret).
+
+Compare the SHA-256 fingerprint printed by `make-cert.ps1` with the fingerprint
+shown on the phone if you want to be sure you installed the right file.
+
+- **Android (Chrome, Edge, Samsung Internet):** Settings → Security (and privacy) →
+  More security settings → Encryption & credentials → *Install a certificate* →
+  *CA certificate* → *Install anyway* → pick `locaidash-cert.crt`.
+  Then open `https://<pc-ip>:<port>`. Firefox for Android ignores user certificates
+  by default.
+- **iPhone / iPad (Safari):** open the file → *Profile Downloaded* → Settings →
+  *Profile Downloaded* → Install. Then Settings → General → About →
+  *Certificate Trust Settings* → enable full trust for *locAIdash Local CA*.
+- **Windows PC (optional):** `certutil -user -addstore Root locaidash-cert.crt`
+  (confirm the dialog).
+
+Without installing the certificate everything still works; the browser just shows
+a warning once per session.
+
+## Requirements
+
+- Windows 10 or 11
+- Python 3.10+ (standard library only — no pip packages)
+- NVIDIA driver (`nvidia-smi`) for GPU metrics
+- The helper scripts referenced in `config.json` (`paths`) for your own setup
+- `openssl` to create certificates (ships with [Git for Windows](https://git-scm.com/download/win))
+
+## Setup
+
+1. Copy `config.example.json` to `config.json` and adjust paths, subnet, host
+   addresses, and links. Use your real LAN or VPN subnet in `allowed_networks`
+   and the addresses you will type in the browser in `allowed_hosts` (for example
+   `192.168.1.10` or `my-pc`).
+2. Create a password file (at least 16 characters) **outside** this folder and
+   point `password_file` to it. Do not put the password in `config.json` or in
+   this repository.
+3. Create the certificate (PowerShell):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\make-cert.ps1
+   ```
+
+4. Allow the port in the Windows firewall for your LAN only. Run this **once as
+   Administrator**:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\firewall-locaidash.ps1
+   ```
+
+5. Start locAIdash and open the local page:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\start-locaidash.ps1 -Browser
+   ```
+
+6. Pair your phone (see [Device pairing](#device-pairing)), then sign in with the
+   same password.
+7. Optional: start locAIdash automatically at logon:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1
+   ```
+
+`config.json`, `data/` (device store and TLS keys), and `logs/` are git-ignored.
+
+## Start and stop
+
+```powershell
+.\start-locaidash.ps1          # start in the background (pythonw, no window)
+.\start-locaidash.ps1 -Browser # start and open https://127.0.0.1:<port>/
+.\stop-locaidash.ps1           # stop only this locAIdash process
+```
+
+`start-locaidash.ps1` reads the port, TLS setting, and Python path from
+`config.json`. If the port is already in use, it leaves the running process alone
+and only opens the browser when `-Browser` is set.
+
+## Firewall
+
+`firewall-locaidash.ps1` must be run as Administrator. It is not run automatically.
+It creates an inbound TCP rule for the port in `config.json`, on the **Private**
+profile only, limited to the non-loopback entries in `allowed_networks`.
+
+Do not forward this port on your router, and do not change the rule to "Any" or
+to the Public profile.
+
+## Device pairing
+
+1. On the phone (same Wi-Fi, or your own VPN such as a Fritzbox VPN), open
+   `https://<pc-ip>:<port>/`. The default port is `8098`.
+2. Tap *Request access*. The phone shows a 6-digit code.
+3. On the PC, open `https://127.0.0.1:<port>/devices`, sign in, and approve the
+   same code. You can give the device a label; you can revoke it later.
+4. The phone continues automatically to the sign-in page. Use the same password
+   as on the desktop.
+
+Approval works only from a loopback connection on the PC, so a device on the LAN
+cannot approve itself.
+
+## Password and lockout
+
+After a device is paired, every visit still needs the password (until a session
+cookie is set). Use a long password (at least 16 characters) stored in the file
+pointed to by `password_file`.
+
+- 5 failed attempts from one IP lock that IP for 15 minutes.
+- 30 failed attempts overall lock all sign-ins that are not from the PC itself
+  for 15 minutes.
+- Sessions last 12 hours (`session_hours` in `config.json`).
+- Cookies are HttpOnly, SameSite=Strict, and Secure.
+
+## CSRF and browser protections
+
+- Every state-changing POST needs a per-session CSRF token.
+- Sign-in and pairing use a double-submit token (`lcsrf`).
+- Cross-origin POSTs are rejected.
+- A strict Content-Security-Policy with per-page script nonces is set.
+- `allowed_hosts` protects against DNS rebinding.
+
+## Resource use
+
+The server is a single Python process (started with `pythonw`, no console window).
+It typically uses around **35 MB of RAM**. Live metrics are polled only while a
+browser page is open.
+
+## Configuration
+
+See `config.example.json` for a complete template. Important keys:
+
+| Key | Meaning |
+| --- | --- |
+| `port` | Listen port (default `8098`) |
+| `bind` | Bind address (default `0.0.0.0`, still filtered by `allowed_networks`) |
+| `python_exe` | Path to `pythonw.exe` |
+| `password_file` | Path to the password file, **outside** this folder |
+| `allowed_networks` | CIDR ranges that may connect (loopback + your LAN or VPN) |
+| `allowed_hosts` | Hostnames and IPs allowed in the `Host` header and on the certificate |
+| `paths` | Locations of Basalt, Strata, Open WebUI, and related tools |
+| `tls.enabled` | Must stay `true` for HTTPS |
+| `tls.cert` / `tls.key` | Server certificate and key (default under `data/tls/`) |
+| `tls.extra_san` | Extra DNS names for the certificate, for example `my-pc` |
+
+## License
+
+locAIdash is free software under the
+[GNU Affero General Public License v3.0 only](LICENSE) (SPDX: `AGPL-3.0-only`).
+It is open source in the sense of the [Open Source Definition](https://opensource.org/osd).
+Copyright (C) 2026 Topse-.
+
+You may use, study, change and share it, including for commercial purposes,
+as long as you follow the AGPL. In particular, if you run a modified version
+and others interact with it over a network, you must offer them the corresponding
+source code (AGPL section 13).
+
+Other licensing (for example if you cannot use the AGPL in your organization)
+is available on request. Contact: **topse.projects [at] pm [dot] me**
+(replace `[at]` with `@` and `[dot]` with `.`). Please do not send confidential
+data in the first mail.
+
+"locAIdash" and the logo are not licensed for use as your own product name or branding.
+Modified versions must not be presented as the original.
+
+### Disclaimer
+The software is provided "as is". Liability is excluded as far as the
+law allows; liability for intent, gross negligence, injury to life, body or health
+and under mandatory law (e.g. German Product Liability Act) is not affected.
+locAIdash can start/stop services and shut down your PC and changes Windows settings
+only through the scripts you run yourself (`firewall-locaidash.ps1`,
+`install-autostart.ps1`). Read them before running them. Use at your own risk,
+only in a trusted home network or behind your own VPN.
+
+### About AI assistance
+Created with the help of Grok. Large parts of this project were written with the
+help of AI assistants (Grok / Cursor). The logo was created with an AI image
+generator (Created with Grok). The code was reviewed and tested by the maintainer.
+
+### Trademarks
+Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ko-fi, NVIDIA, AVM/Fritz!Box, GitHub
+and other names are trademarks of their respective owners. They are used only to
+describe compatibility. locAIdash is not affiliated with or endorsed by them.
+See also [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Contributing and security
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and
+[CHANGELOG.md](CHANGELOG.md).
+
+## Support
+
+[Buy Topse a coffee on Ko-fi](https://ko-fi.com/topse) if you would like to support
+development (voluntary; no entitlement to features, support or a different license).

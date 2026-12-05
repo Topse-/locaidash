@@ -1,0 +1,33 @@
+# local configuration and secrets
+config.json
+data/
+devices.json
+*.pw
+*.key
+# runtime
+logs/
+*.log
+__pycache__/
+*.pyc
+*.bak*
+*.tmp
+
+# TLS material and backups
+secrets/
+*.pem
+*.crt
+*.srl
+*.csr
+backup-*/
+
+# more local/secret material
+.env
+*.pfx
+*.p12
+*.p7b
+*.jks
+password*.txt
+*secrets*/
+*.bundle
+.venv/
+venv/

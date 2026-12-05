@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<!--
+SPDX-License-Identifier: AGPL-3.0-only
+Copyright (C) 2026 Topse-
+This program is free software under the GNU Affero General Public License v3 (see LICENSE); WITHOUT ANY WARRANTY.
+-->
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>locAIdash</title>
+<style>
+:root{--bg:#07090d;--card:#121821;--card2:#171e28;--line:rgba(143,184,180,.12);--line2:rgba(255,255,255,.08);--text:#e8eef7;--muted:#8b97a8;
+--cyan:#8fb8b4;--amber:#ffb020;--green:#6eab86;--red:#ff4d6a;--vram:#ffb020;--ram:#5aa8ff;--gpu:#c9a0ff;--cpu:#6eab86}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
+body{min-height:100vh;background-image:radial-gradient(ellipse 80% 50% at 8% -8%,rgba(143,184,180,.07),transparent 50%),radial-gradient(ellipse 50% 40% at 100% 0%,rgba(201,160,255,.05),transparent 45%),linear-gradient(rgba(143,184,180,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(143,184,180,.025) 1px,transparent 1px);background-size:auto,auto,48px 48px,48px 48px}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(143,184,180,.45);outline-offset:2px}button,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}a{color:var(--cyan);text-decoration:none}
+[hidden]{display:none!important}
+.app{width:100%;max-width:440px;margin:0 auto;padding:8px 14px 16px}
+header.top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+header.top h1{font-size:22px;font-weight:800;letter-spacing:-.03em;line-height:1.1}
+header.top .sub{color:var(--muted);font-size:11px;margin-top:1px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header.top .grow{flex:1;min-width:0}
+.hbtn{min-height:36px;min-width:36px;padding:0 10px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:12px;font-weight:700;letter-spacing:.06em;display:inline-flex;align-items:center;justify-content:center;color:var(--text)}
+.live{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:none;flex:none}
+.live.stale{background:var(--amber);box-shadow:none}
+.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:16px;padding:12px}
+.banner{border-radius:14px;padding:10px 12px;margin-bottom:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}
+.banner strong{display:block}.banner .txt{flex:1;min-width:200px}
+.b-warn{background:#2a1c12;border:1px solid #7a4a1a;border-left:3px solid var(--amber);color:#e9d3a8}.b-warn strong{color:var(--amber)}
+.b-red{background:#2a1218;border:1px solid #7a2a3a;border-left:3px solid var(--red);color:#f3c2cc}.b-red strong{color:#ff8fa0}
+.b-info{background:rgba(143,184,180,.08);border:1px solid rgba(143,184,180,.25);color:var(--text)}
+.perf{margin-bottom:8px}
+.rings{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dual{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.dual .svg-wrap{position:relative;width:128px;height:128px}.dual svg{width:100%;height:100%;display:block}
+.dual .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.dual .center b{font-size:18px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.dual .center span{font-size:9px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-top:3px}
+.arc{transition:stroke-dasharray .6s ease}
+.legend{width:100%;display:flex;flex-direction:column;gap:3px}
+.leg{display:flex;align-items:baseline;gap:6px;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.leg i{width:8px;height:8px;border-radius:50%;flex:none}.leg b{margin-left:auto;color:var(--text);font-weight:700}
+.mini{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.mini-item{background:rgba(0,0,0,.25);border:1px solid var(--line2);border-radius:12px;padding:8px 10px;min-width:0}
+.mini-item .n{font-size:16px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.mini-item .n small{font-size:10px;font-weight:650;color:var(--muted);margin-left:2px}
+.mini-item .lab{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+.hot{color:var(--red)}.warm{color:var(--amber)}
+.spark{display:none}.spark svg{width:100%;height:28px;display:block}
+.spark .lab{display:flex;justify-content:space-between}
+.model{display:flex;align-items:center;gap:10px;background:rgba(143,184,180,.1);border:1px solid rgba(143,184,180,.28);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.model.idle{background:rgba(255,255,255,.04);border-color:var(--line2)}
+.model .dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:none;flex:none}
+.model.idle .dot{background:#3a4450;box-shadow:none}
+.model .meta{flex:1;min-width:0}.model .meta strong{display:block;font-size:14px;font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model .meta span{font-size:11px;color:var(--muted)}
+.tok{text-align:right;flex:none}.tok b{display:block;font-size:20px;font-weight:800;color:var(--cyan);letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.tok em{font-style:normal;font-size:9px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.fullstop{width:100%;min-height:52px;border-radius:14px;background:linear-gradient(180deg,#ff5a7a,#c81e4a);color:#fff;font-weight:800;font-size:17px;letter-spacing:.03em;box-shadow:0 8px 24px rgba(200,30,74,.32),inset 0 1px 0 rgba(255,255,255,.2)}
+.stop-hint{text-align:center;font-size:11px;color:var(--muted);margin:4px 0 8px}
+#msg{white-space:pre-line}
+.acc{display:flex;flex-direction:column;gap:5px}
+details.sec{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;overflow:hidden}
+details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:48px;padding:0 12px;font-weight:700;font-size:14px}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary .chev{width:16px;height:16px;flex:none;margin-left:auto;color:var(--muted);transition:transform .2s}
+details.sec[open]>summary .chev{transform:rotate(180deg)}
+details.sec>summary .hint{font-weight:550;font-size:11px;color:var(--muted);margin-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.sec .body{padding:0 12px 12px}
+.lock{font-size:12px;color:#d7c4a0;background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.25);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.lock strong{color:var(--amber)}
+.engine{margin-bottom:10px}.engine:last-child{margin-bottom:0}
+.engine-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}.engine-h h3{font-size:15px;font-weight:750}
+.pill{margin-left:auto;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.06);color:var(--muted)}
+.pill.on{background:rgba(110,171,134,.14);color:var(--green)}.pill.lockp{background:rgba(255,176,32,.14);color:var(--amber)}
+select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);padding:0 12px;margin-bottom:8px}
+.emodel{font-size:13px;color:var(--muted);background:#0b0f14;border:1px solid var(--line2);border-radius:10px;min-height:44px;display:flex;align-items:center;padding:0 12px;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:10px;font-weight:650;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--text)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-cyan{background:rgba(143,184,180,.08);color:var(--cyan);border-color:rgba(143,184,180,.35);font-weight:650;box-shadow:none}.btn-cyan:hover:not(:disabled){background:rgba(143,184,180,.14);border-color:rgba(143,184,180,.5)}
+.btn-red{background:rgba(255,77,106,.12);color:#ff8fa0;border-color:rgba(255,77,106,.35)}
+.btn-green{background:rgba(110,171,134,.12);color:var(--green);border-color:rgba(110,171,134,.3)}
+.btn-warn{background:rgba(255,176,32,.12);color:var(--amber);border-color:rgba(255,176,32,.35)}
+.btn-row{display:flex;gap:8px}.btn-row .btn{flex:1}
+.btn.sm{min-height:40px;font-size:13px;padding:0 10px}
+.svc-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line2);min-height:48px;flex-wrap:wrap}
+.svc-row:first-child{border-top:0;padding-top:0}
+.svc-row .name{flex:1;min-width:110px;font-weight:650}.svc-row .name small{display:block;font-weight:500;font-size:11px;color:var(--muted)}
+.svc-row .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.led{width:8px;height:8px;border-radius:50%;flex:none;background:#3a4450}.led.on{background:var(--green);box-shadow:none}
+.status-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.st{display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.22);border:1px solid var(--line2);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:650;min-height:42px;min-width:0}
+.st .v{margin-left:auto;color:var(--muted);font-weight:500;font-size:11px}
+.st-detail{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.5}
+.power-zone{border:1px solid rgba(255,77,106,.3);background:linear-gradient(180deg,rgba(255,77,106,.08),rgba(18,24,33,.9));border-radius:12px;padding:12px}
+.power-zone p{font-size:11px;color:var(--muted);margin-bottom:8px}
+.power-btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.power-btns .btn{flex-direction:column;min-height:54px;gap:2px;font-size:12px;white-space:normal;text-align:center}
+.power-btns .btn small{font-weight:500;font-size:10px;color:var(--muted)}
+.logs{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:11px;line-height:1.5;color:#9ad7d0;background:#07090d;border-radius:10px;padding:8px 10px;border:1px solid var(--line2);max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.logbar{display:flex;gap:6px;margin-bottom:6px}.logbar select{flex:1;min-height:40px;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);padding:0 10px;min-width:0}
+.last{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line}
+.links{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.links a{flex:1;min-width:120px;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid rgba(143,184,180,.25);background:rgba(143,184,180,.1);font-weight:700;font-size:13px}
+.busy{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
+@media (min-width:1100px){
+ body{overflow:hidden}
+ .app{max-width:none;height:100vh;padding:14px 22px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;gap:10px 14px}
+ header.top,.banners,#msgWrap{grid-column:1/-1;margin:0}
+ .banners .banner:last-child{margin-bottom:0}
+ header.top h1{font-size:24px}
+ .hero{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,.85fr);gap:14px}
+ .perf{margin:0;padding:12px 16px 10px}.rings{gap:16px}
+ .dual{flex-direction:row;gap:14px}.legend{flex:1;gap:8px}.leg{font-size:13px}.leg i{width:10px;height:10px}
+ .dual .center b{font-size:22px}
+ .mini{grid-template-columns:1fr 1fr 1.4fr}.spark{display:block}
+ .model-col{display:flex;flex-direction:column;gap:10px;min-width:0}.model{flex:1;margin:0}
+ .fullstop{min-height:56px;font-size:18px}.stop-hint{margin:0}
+ .acc{display:contents}
+ details.sec{display:flex;flex-direction:column;border-radius:16px;min-height:0}
+ details.sec>summary{min-height:34px;cursor:default;pointer-events:none;padding:10px 14px 4px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+ details.sec>summary .hint,details.sec>summary .chev{display:none}
+ details.sec .body{padding:0 14px 12px;flex:1;min-height:0;overflow:auto}
+ #sec-engines{grid-column:1;grid-row:4}#sec-services{grid-column:2;grid-row:4}
+ #sec-status{grid-column:1;grid-row:5}#sec-power{grid-column:2;grid-row:5}#sec-logs{grid-column:3;grid-row:4/6}
+ #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
+ #sec-engines .lock{grid-column:1/-1;margin:0}#sec-engines .engine{margin:0}
+ #sec-logs .body{display:flex;flex-direction:column;overflow:hidden}#sec-logs .logs{flex:none;height:calc(100vh - 470px);max-height:none;min-height:120px}
+ #sec-engines .body>*{min-width:0}#sec-engines .btn-row{gap:6px}#sec-engines .btn{flex:1 1 0;min-width:0;padding:0 6px;font-size:13px;min-height:40px}
+ #sec-engines select.model-sel,#sec-engines .emodel{min-height:40px}#sec-engines .engine-h{margin-bottom:6px}
+ .foot{display:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <span class="live" id="live" title=""></span>
+    <div class="grow"><h1>locAIdash</h1><div class="sub" id="sub">–</div></div>
+    <a class="hbtn" id="devLink" href="/devices" hidden data-i18n="devices">Geräte</a>
+    <button class="hbtn" id="langBtn" type="button">EN</button>
+    <button class="hbtn" id="logoutBtn" type="button" data-i18n="logout">Abmelden</button>
+  </header>
+
+  <div class="banners">
+    <div class="banner b-warn" id="vramWarn" hidden>
+      <div class="txt"><strong data-i18n="vram_warn_t">VRAM nach „AI Full Stop“ noch belegt</strong><span id="vramWarnTxt"></span></div>
+      <button class="btn btn-warn sm" type="button" data-act="stop_all" data-confirm="c_stop_all" data-i18n="again">Erneut stoppen</button>
+    </div>
+    <div class="banner b-red" id="powerBanner" hidden>
+      <div class="txt"><strong id="powerTxt"></strong></div>
+      <button class="btn btn-cyan sm" type="button" data-act="power_cancel" data-i18n="cancel">Abbrechen</button>
+    </div>
+  </div>
+
+  <div class="hero">
+    <section class="card perf">
+      <div class="rings">
+        <div class="dual">
+          <div class="svg-wrap"><svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
+            <circle cx="60" cy="60" r="38" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
+            <circle class="arc" id="arcVram" cx="60" cy="60" r="52" fill="none" stroke="var(--vram)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
+            <circle class="arc" id="arcRam" cx="60" cy="60" r="38" fill="none" stroke="var(--ram)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
+          </svg><div class="center"><b id="cVram">–</b><span>VRAM</span></div></div>
+          <div class="legend">
+            <div class="leg"><i style="background:var(--vram)"></i>VRAM <b id="lVram">–</b></div>
+            <div class="leg"><i style="background:var(--ram)"></i>RAM <b id="lRam">–</b></div>
+          </div>
+        </div>
+        <div class="dual">
+          <div class="svg-wrap"><svg viewBox="0 0 120 120" aria-hidden="true">
+            <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
+            <circle cx="60" cy="60" r="38" fill="none" stroke="rgba(255,255,255,.07)" stroke-width="8"/>
+            <circle class="arc" id="arcGpu" cx="60" cy="60" r="52" fill="none" stroke="var(--gpu)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
+            <circle class="arc" id="arcCpu" cx="60" cy="60" r="38" fill="none" stroke="var(--cpu)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
+          </svg><div class="center"><b id="cGpu">–</b><span>GPU</span></div></div>
+          <div class="legend">
+            <div class="leg"><i style="background:var(--gpu)"></i><span data-i18n="gpu_load">GPU-Last</span> <b id="lGpu">–</b></div>
+            <div class="leg"><i style="background:var(--cpu)"></i><span data-i18n="cpu_load">CPU-Last</span> <b id="lCpu">–</b></div>
+          </div>
+        </div>
+      </div>
+      <div class="mini">
+        <div class="mini-item"><div class="n" id="mTemp">–<small>°C</small></div><div class="lab" data-i18n="temp">Temperatur</div></div>
+        <div class="mini-item"><div class="n" id="mPow">–<small>W</small></div><div class="lab" data-i18n="power">Aufnahme</div></div>
+        <div class="mini-item spark">
+          <div class="lab"><span data-i18n="gpu_hist">GPU-Last · Verlauf</span><span id="gpuName"></span></div>
+          <svg viewBox="0 0 240 28" preserveAspectRatio="none" aria-hidden="true">
+            <polygon id="sparkFill" fill="rgba(201,160,255,.18)" points="0,28 240,28"/>
+            <polyline id="sparkLine" fill="none" stroke="#c9a0ff" stroke-width="1.6" points=""/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <div class="model-col">
+      <div class="model idle" id="modelCard">
+        <div class="dot"></div>
+        <div class="meta"><strong id="modelName">–</strong><span id="modelMeta"></span></div>
+        <div class="tok"><b id="tokVal">–</b><em>tok/s</em></div>
+        <button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button>
+      </div>
+      <div>
+        <button class="fullstop" type="button" data-act="stop_all" data-confirm="c_stop_all">AI Full Stop</button>
+        <p class="stop-hint" data-i18n="stop_hint">Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="msgWrap"><div class="banner b-info" id="msg" hidden></div></div>
+
+  <div class="acc">
+    <details class="sec" id="sec-engines">
+      <summary><span data-i18n="engines">AI-Engines</span> <span class="hint" id="hEngines"></span>
+        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <div class="body">
+        <div class="lock"><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
+        <div class="engine" id="engBasalt">
+          <div class="engine-h"><h3>Basalt</h3><span class="pill" id="pBasalt">–</span></div>
+          <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
+          <div class="btn-row">
+            <button class="btn btn-green" type="button" data-act="basalt_start" data-model="1" data-i18n="start">Starten</button>
+            <button class="btn btn-cyan" type="button" data-act="basalt_switch" data-model="1" data-i18n="switch">Wechseln</button>
+            <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
+          </div>
+        </div>
+        <div class="engine" id="engStrata">
+          <div class="engine-h"><h3>Strata</h3><span class="pill" id="pStrata">–</span></div>
+          <div class="emodel" id="sModel">–</div>
+          <div class="btn-row">
+            <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-i18n="start">Starten</button>
+            <button class="btn btn-red" type="button" data-act="strata_stop" data-confirm="c_strata_stop" data-i18n="stop">Stoppen</button>
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="sec" id="sec-services">
+      <summary><span data-i18n="services">Dienste</span> <span class="hint" id="hServices"></span>
+        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <div class="body">
+        <div class="svc-row"><i class="led" id="dOwui"></i><div class="name">Open WebUI<small id="tOwui"></small></div>
+          <div class="acts">
+            <button class="btn sm btn-green" type="button" data-act="owui_start" data-i18n="start">Starten</button>
+            <button class="btn sm" type="button" data-act="owui_restart" data-confirm="c_owui_restart" data-i18n="restart">Neustart</button>
+            <button class="btn sm btn-red" type="button" data-act="owui_stop" data-confirm="c_owui_stop" data-i18n="stop">Stoppen</button>
+          </div></div>
+        <div class="svc-row"><i class="led" id="dSx"></i><div class="name">SearXNG<small id="tSx"></small></div>
+          <div class="acts">
+            <button class="btn sm" type="button" data-act="searxng_restart" data-confirm="c_sx_restart" data-i18n="restart">Neustart</button>
+            <button class="btn sm btn-red" type="button" data-act="searxng_stop" data-confirm="c_sx_stop" data-i18n="stop">Stoppen</button>
+          </div></div>
+        <div class="svc-row"><i class="led" id="dOc"></i><div class="name">OpenCode Handy<small id="tOc"></small></div>
+          <div class="acts">
+            <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
+            <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
+          </div></div>
+      </div>
+    </details>
+
+    <details class="sec" id="sec-status">
+      <summary><span data-i18n="status">Status</span> <span class="hint" id="hStatus"></span>
+        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <div class="body">
+        <div class="status-grid">
+          <div class="st"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
+          <div class="st"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
+          <div class="st"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
+          <div class="st"><i class="led" id="dOll"></i>WSL Ollama<span class="v" id="vOll">–</span></div>
+        </div>
+        <div class="st-detail" id="stDetail"></div>
+      </div>
+    </details>
+
+    <details class="sec" id="sec-power">
+      <summary><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span>
+        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <div class="body">
+        <div class="power-zone">
+          <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
+          <div class="power-btns">
+            <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="now">sofort</small></button>
+            <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
+            <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
+          </div>
+          <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="sec" id="sec-logs">
+      <summary><span data-i18n="logs">Protokoll &amp; Links</span>
+        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <div class="body">
+        <div class="last" id="lastAction"></div>
+        <div class="logbar"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div>
+        <div class="logs" id="logBox"></div>
+        <div class="links" id="links"></div>
+      </div>
+    </details>
+  </div>
+  <div class="foot" id="foot"></div>
+</div>
+<script nonce="__NONCE__">
+(function(){
+"use strict";
+const BOOT = __BOOT__;
+const I18N = {
+ de:{devices:"Geräte",logout:"Abmelden",vram_warn_t:"VRAM nach „AI Full Stop“ noch belegt",again:"Erneut stoppen",cancel:"Abbrechen",
+  gpu_load:"GPU-Last",cpu_load:"CPU-Last",temp:"Temperatur",power:"Aufnahme",gpu_hist:"GPU-Last · Verlauf",speed:"Speed-Test",
+  stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre:",
+  lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
+  services:"Dienste",status:"Status",system:"System",confirm_needed:"Bestätigung nötig",
+  power_txt:"Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.",
+  standby:"Standby",now:"sofort",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll & Links",load:"Laden",
+  running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
+  no_model:"Kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",
+  strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
+  vram_warn:"Noch {u} von {t} GB belegt. Prüfe, ob ein Prozess hängt, bevor du spielst.",
+  pw_restart:"Neustart in {s} s",pw_shutdown:"Herunterfahren in {s} s",busy:"Aktion läuft …",working:"Läuft …",
+  c_stop_all:"AI Full Stop: alle AI-Dienste stoppen? Gestoppt werden, falls sie laufen: Basalt, Strata, OpenCode Handy, Open WebUI, SearXNG und ggf. WSL. locAIdash bleibt an.",
+  c_basalt_stop:"Basalt wirklich stoppen?",c_strata_start:"Strata starten? Das kann einige Minuten dauern.",c_strata_stop:"Strata wirklich stoppen?",
+  c_owui_restart:"Open WebUI neu starten? Laufende Chats werden kurz unterbrochen.",c_owui_stop:"Open WebUI wirklich stoppen?",
+  c_sx_restart:"SearXNG neu starten? Die Websuche ist kurz weg.",c_sx_stop:"SearXNG wirklich stoppen? Die Websuche ist dann weg.",
+  c_oc_stop:"OpenCode-Handy-Server stoppen?",c_standby:"PC jetzt in den Standby schicken?",c_restart:"PC neu starten? (30 s Vorlauf)",
+  c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
+  sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
+  last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
+  logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
+ en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
+  gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
+  stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
+  lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
+  services:"Services",status:"Status",system:"System",confirm_needed:"Confirmation required",
+  power_txt:"Every action asks first. Restart and shutdown have a 30-second delay and can be cancelled.",
+  standby:"Sleep",now:"now",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs & links",load:"Load",
+  running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
+  no_model:"No model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",
+  strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
+  vram_warn:"Still {u} of {t} GB in use. Check for a stuck process before gaming.",
+  pw_restart:"Restart in {s} s",pw_shutdown:"Shutdown in {s} s",busy:"Action running …",working:"Working …",
+  c_stop_all:"AI Full Stop: stop all AI services? Stops, if running: Basalt, Strata, OpenCode Handy, Open WebUI, SearXNG and WSL. locAIdash stays on.",
+  c_basalt_stop:"Really stop Basalt?",c_strata_start:"Start Strata? This can take a few minutes.",c_strata_stop:"Really stop Strata?",
+  c_owui_restart:"Restart Open WebUI? Running chats are briefly interrupted.",c_owui_stop:"Really stop Open WebUI?",
+  c_sx_restart:"Restart SearXNG? Web search is briefly unavailable.",c_sx_stop:"Really stop SearXNG? Web search will be unavailable.",
+  c_oc_stop:"Stop the OpenCode Handy server?",c_standby:"Put the PC to sleep now?",c_restart:"Restart the PC? (30 s delay)",
+  c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
+  sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
+  last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
+  logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
+};
+let lang = "de";
+try { lang = localStorage.getItem("aib_lang") || (document.cookie.match(/(?:^|; )aib_lang=(de|en)/)||[])[1] || "de"; } catch(e) {}
+if (!I18N[lang]) lang = "de";
+const $ = id => document.getElementById(id);
+const t = (k, v) => { let s = (I18N[lang][k] ?? I18N.de[k] ?? k); if (v) for (const x in v) s = s.replace("{"+x+"}", v[x]); return s; };
+const nf = (n, d) => (n == null || isNaN(n)) ? "–" : Number(n).toLocaleString(lang === "de" ? "de-DE" : "en-US", {minimumFractionDigits:d||0, maximumFractionDigits:d||0});
+let lastM = null, lastS = null, logsData = null, hist = [];
+
+function applyI18n(){
+  document.documentElement.lang = lang;
+  document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  $("langBtn").textContent = lang === "de" ? "EN" : "DE";
+  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs();
+}
+function setLang(l){
+  lang = l; try { localStorage.setItem("aib_lang", l); } catch(e) {}
+  document.cookie = "aib_lang=" + l + "; Path=/; Max-Age=31536000; SameSite=Strict";
+  applyI18n();
+}
+$("langBtn").addEventListener("click", () => setLang(lang === "de" ? "en" : "de"));
+
+async function api(path, body){
+  const opt = body === undefined ? {cache:"no-store"} : {method:"POST", cache:"no-store", headers:{"Content-Type":"application/json","X-CSRF-Token":BOOT.csrf}, body:JSON.stringify(body)};
+  const r = await fetch(path, opt);
+  if (r.status === 401) { location.href = "/login"; throw new Error("401"); }
+  return r.json();
+}
+function msg(text, ok){
+  const m = $("msg"); if (!text) { m.hidden = true; return; }
+  m.hidden = false; m.className = "banner " + (ok === false ? "b-red" : "b-info"); m.textContent = text;
+}
+function setArc(id, pct){ const p = Math.max(0, Math.min(100, pct || 0)); $(id).setAttribute("stroke-dasharray", p.toFixed(1) + " 100"); }
+function led(id, on){ $(id).classList.toggle("on", !!on); }
+
+function renderM(m){
+  lastM = m;
+  const g = m.gpu || {}, r = m.ram || {};
+  if (g.ok) {
+    const vp = 100 * g.used_mib / g.total_mib;
+    setArc("arcVram", vp); $("cVram").textContent = Math.round(vp) + "%";
+    $("lVram").textContent = nf(g.used_mib/1024,1) + " / " + nf(g.total_mib/1024,0) + " GB";
+    setArc("arcGpu", g.util_pct); $("cGpu").textContent = g.util_pct + "%"; $("lGpu").textContent = g.util_pct + " %";
+    const te = $("mTemp"); te.firstChild.nodeValue = g.temp_c; te.className = "n" + (g.temp_c >= 80 ? " hot" : g.temp_c >= 70 ? " warm" : "");
+    $("mPow").firstChild.nodeValue = g.power_w == null ? "–" : Math.round(g.power_w);
+    $("gpuName").textContent = (g.name || "").replace("NVIDIA GeForce ", "");
+  }
+  setArc("arcRam", r.pct); $("lRam").textContent = nf(r.used_gib,1) + " / " + nf(r.total_gib,0) + " GB";
+  setArc("arcCpu", m.cpu_pct); $("lCpu").textContent = m.cpu_pct == null ? "–" : m.cpu_pct + " %";
+  // VRAM warning after AI Full Stop
+  $("vramWarn").hidden = !m.vram_warn;
+  if (m.vram_warn && g.ok) $("vramWarnTxt").textContent = " " + t("vram_warn", {u: nf(g.used_mib/1024,1), t: nf(g.total_mib/1024,0)});
+  // power countdown
+  if (m.power) { $("powerBanner").hidden = false; $("powerTxt").textContent = t(m.power.kind === "restart" ? "pw_restart" : "pw_shutdown", {s: m.power.left}); }
+  else $("powerBanner").hidden = true;
+  if (m.speed && m.speed.tok_s != null) $("tokVal").textContent = nf(m.speed.tok_s, 0);
+  const la = m.last_action || {};
+  $("lastAction").textContent = la.text ? (t("last") + " (" + la.at + "):\n" + la.text) : "";
+  $("live").classList.remove("stale"); $("live").title = m.time;
+  $("sub").textContent = (BOOT.host || "") + " · " + (m.busy ? t("busy") : m.time);
+}
+function pushHist(v){
+  if (v == null) return; hist.push(v); if (hist.length > 60) hist.shift();
+  const n = hist.length; if (n < 2) return;
+  const pts = hist.map((y, i) => ((i/(60-1))*240).toFixed(1) + "," + (27 - y*0.26).toFixed(1));
+  const off = (240 - ((n-1)/(60-1))*240);
+  const shifted = hist.map((y, i) => (off + (i/(60-1))*240).toFixed(1) + "," + (27 - y*0.26).toFixed(1));
+  $("sparkLine").setAttribute("points", shifted.join(" "));
+  $("sparkFill").setAttribute("points", off.toFixed(1) + ",28 " + shifted.join(" ") + " 240,28");
+}
+function renderS(s){
+  lastS = s;
+  const sv = s.services || {}, lk = s.lock || {};
+  // model card
+  const mc = $("modelCard");
+  if (s.model && s.model.name) {
+    mc.classList.remove("idle"); $("modelName").textContent = s.model.name;
+    $("modelMeta").textContent = s.model.engine + (s.model.ctx ? " · " + t("ctx") + " " + Math.round(s.model.ctx/1024) + "k" : "");
+  } else if (s.model && s.model.loading) {
+    mc.classList.add("idle"); $("modelName").textContent = t("loading"); $("modelMeta").textContent = s.model.engine;
+  } else { mc.classList.add("idle"); $("modelName").textContent = t("no_model"); $("modelMeta").textContent = ""; }
+  // engines
+  const b = sv.basalt || {}, st = sv.strata || {};
+  const bP = $("pBasalt"), sP = $("pStrata");
+  bP.className = "pill"; sP.className = "pill";
+  if (b.up) { bP.textContent = b.loading ? t("loading") : t("active"); bP.classList.add("on"); }
+  else if (lk.strata_holds) { bP.textContent = t("locked"); bP.classList.add("lockp"); } else bP.textContent = t("off");
+  if (st.up) { sP.textContent = t("active"); sP.classList.add("on"); }
+  else if (lk.basalt_holds) { sP.textContent = t("locked"); sP.classList.add("lockp"); } else sP.textContent = t("off");
+  $("sModel").textContent = st.model || (st.up ? t("app_only") : t("strata_in_app"));
+  $("lockState").textContent = lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
+  document.querySelectorAll('#engBasalt [data-act="basalt_start"],#engBasalt [data-act="basalt_switch"]').forEach(x => x.disabled = !!lk.strata_holds);
+  document.querySelector('#engStrata [data-act="strata_start"]').disabled = !!lk.basalt_holds;
+  $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
+  const sel = $("bmodel"), cur = sel.value, ms = s.basalt_models || [];
+  if (sel.options.length !== ms.length) {
+    sel.innerHTML = ""; ms.forEach(m => { const o = document.createElement("option"); o.value = m.file; o.textContent = m.alias; sel.appendChild(o); });
+    if (cur) sel.value = cur;
+  }
+  // services
+  const svc = [["dOwui","tOwui",sv.owui],["dSx","tSx",sv.searxng],["dOc","tOc",sv.opencode]];
+  let n = 0; svc.forEach(([d,tx,o]) => { const up = o && o.up; if (up) n++; led(d, up); $(tx).textContent = up ? t("running") : t("stopped"); });
+  $("hServices").textContent = t("n_running", {n});
+  // status
+  const rows = [["dWsl","vWsl",sv.wsl],["dOdy","vOdy",sv.odysseus],["dWsx","vWsx",sv.wsl_searxng],["dOll","vOll",sv.wsl_ollama]];
+  rows.forEach(([d,v,o]) => { led(d, o && o.up); $(v).textContent = o && o.up ? t("running") : t("stopped"); });
+  $("hStatus").textContent = "WSL " + (sv.wsl && sv.wsl.up ? t("running") : t("stopped"));
+  const det = [];
+  if (lang === "de") rows.forEach(([d,v,o]) => { if (o && o.detail && o.up) det.push(o.detail); });
+  (s.disks || []).forEach(dk => det.push(dk.drive + ": " + nf(dk.free_gib,0) + " GB " + t("disk")));
+  if (s.uptime) det.push(t("uptime") + ": " + s.uptime);
+  $("stDetail").textContent = det.join(" · ");
+}
+function renderLinks(){
+  const L = BOOT.links || {}, box = $("links"); box.innerHTML = "";
+  const add = (href, label) => { if (!href) return; const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label + " ↗"; box.appendChild(a); };
+  add((L.openwebui || "").replace("{host}", location.hostname), t("links_owui"));
+  add(L.fritzbox, t("links_fritz"));
+}
+function renderLogs(){
+  const sel = $("logSel"), cur = sel.value, items = (logsData && logsData.logs) || [];
+  sel.innerHTML = ""; items.forEach((l, i) => { const o = document.createElement("option"); o.value = i; o.textContent = l.label + " · " + l.mtime; sel.appendChild(o); });
+  if (cur && cur < items.length) sel.value = cur;
+  const it = items[sel.value || 0];
+  $("logBox").textContent = it ? it.lines.join("\n") : t("logs_empty");
+  $("logBox").scrollTop = 1e9;
+}
+async function loadLogs(){ try { logsData = await api("/api/logs"); renderLogs(); } catch(e) {} }
+$("logBtn").addEventListener("click", loadLogs);
+$("logSel").addEventListener("change", renderLogs);
+
+let mBusy = false, sBusy = false, fails = 0;
+async function pollM(){
+  if (document.hidden || mBusy) return; mBusy = true;
+  try { const m = await api("/api/metrics"); fails = 0; renderM(m); pushHist(m.gpu && m.gpu.ok ? m.gpu.util_pct : null); }
+  catch(e) { if (++fails > 1) { $("live").classList.add("stale"); $("live").title = t("stale"); } }
+  finally { mBusy = false; }
+}
+async function pollS(force){
+  if ((document.hidden && !force) || sBusy) return; sBusy = true;
+  try { renderS(await api("/api/status" + (force ? "?fresh=1" : ""))); } catch(e) {} finally { sBusy = false; }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollM(); pollS(); } });
+setInterval(pollM, 2500); setInterval(pollS, 10000);
+
+document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("click", async () => {
+  const act = btn.dataset.act, ck = btn.dataset.confirm;
+  if (ck && !confirm(t(ck))) return;
+  const body = {action: act}; if (btn.dataset.model) body.model = $("bmodel").value;
+  msg(t("working")); btn.disabled = true;
+  try { const r = await api("/api/action", body); msg(r.message || JSON.stringify(r), r.ok); }
+  catch(e) { msg(t("err_conn"), false); }
+  finally { btn.disabled = false; pollM(); pollS(true); }
+}));
+$("speedBtn").addEventListener("click", async () => {
+  const b = $("speedBtn"); b.disabled = true; msg(t("working"));
+  try {
+    const r = await api("/api/speedtest", {});
+    if (r.ok) { $("tokVal").textContent = nf(r.tok_s, 0); msg(t("sp_ok", {e: r.engine + " · " + r.model, v: nf(r.tok_s,1), n: r.tokens, f: r.ttft_ms}) + (r.approx ? t("approx") : ""), true); }
+    else msg(r.message === "no_engine" ? t("sp_no_engine") : r.message === "busy" ? t("sp_busy") : t("sp_fail", {m: r.message}), false);
+  } catch(e) { msg(t("err_conn"), false); } finally { b.disabled = false; }
+});
+$("logoutBtn").addEventListener("click", async () => { try { await api("/logout", {}); } catch(e) {} location.href = "/login"; });
+$("sec-logs").addEventListener("toggle", e => { if (e.target.open && !logsData) loadLogs(); });
+
+// desktop: all sections open; phone: collapsed (state remembered per section)
+const desk = window.matchMedia("(min-width: 1100px)");
+function layout(){
+  document.querySelectorAll("details.sec").forEach(d => {
+    if (desk.matches) d.open = true;
+    else { let o = false; try { o = sessionStorage.getItem("aib_open_" + d.id) === "1"; } catch(e) {} d.open = o; }
+  });
+  if (desk.matches && !logsData) loadLogs();
+}
+document.querySelectorAll("details.sec").forEach(d => d.addEventListener("toggle", () => { if (!desk.matches) try { sessionStorage.setItem("aib_open_" + d.id, d.open ? "1" : "0"); } catch(e) {} }));
+desk.addEventListener("change", layout);
+if (BOOT.local) $("devLink").hidden = false;
+$("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
+layout(); applyI18n(); pollM(); pollS();
+})();
+</script>
+</body>
+</html>

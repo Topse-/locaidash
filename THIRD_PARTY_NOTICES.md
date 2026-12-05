@@ -1,0 +1,26 @@
+# Third-party notices
+
+This project contains no third-party source code, fonts, icons or CDN assets.
+Checked before the first release (2026-12-05): `ui/index.html` has no external
+script, stylesheet, font, image or URL references (it only calls its own server
+with relative paths), and `locaidash.py` imports only Python standard-library
+modules (`__future__`, `ctypes`, `datetime`, `hashlib`, `hmac`, `html`, `http`,
+`ipaddress`, `json`, `os`, `pathlib`, `re`, `secrets`, `shutil`, `ssl`,
+`subprocess`, `sys`, `threading`, `time`, `urllib`). The only outgoing HTTP
+requests go to local services on `127.0.0.1`. The badges in `docs/badges/` are
+original SVG files created for this project.
+
+It uses only the Python standard library at runtime (PSF License; nothing is
+redistributed). `make-cert.ps1` calls the `openssl` binary shipped with Git for
+Windows (not redistributed here).
+
+Optional integrations talk to separately installed programs over local HTTP or
+the command line; none are bundled:
+Basalt (MIT), Strata (MIT), Open WebUI (own license with branding clause),
+SearXNG, OpenCode, NVIDIA `nvidia-smi`.
+
+All product names are trademarks of their respective owners. This project is
+not affiliated with or endorsed by them.
+
+The logo in docs/logo.jpg was created with an AI image generator (Grok);
+see the README.

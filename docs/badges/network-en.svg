@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150" height="22" role="img" aria-label="network: LAN/VPN only">
+  <title>network: LAN/VPN only</title>
+  <clipPath id="r"><rect width="150" height="22" rx="4"/></clipPath>
+  <g clip-path="url(#r)">
+    <rect width="59" height="22" fill="#3b4048"/>
+    <rect x="59" width="91" height="22" fill="#2e6f9e"/>
+  </g>
+  <g fill="#fff" font-family="Verdana,DejaVu Sans,sans-serif" font-size="11" text-anchor="middle">
+    <text x="30" y="15" textLength="47" lengthAdjust="spacingAndGlyphs">network</text>
+    <text x="105" y="15" textLength="79" lengthAdjust="spacingAndGlyphs">LAN/VPN only</text>
+  </g>
+</svg>
