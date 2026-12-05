@@ -168,14 +168,27 @@ locAIdash is meant for a trusted home LAN or your own VPN, not for the public in
 2. **Device pairing** — a new device (phone, laptop) must be approved **once,
    directly at the PC**: the device shows a 6-digit code, you open
    `https://127.0.0.1:<port>/devices` on the PC itself, sign in, and approve the
-   matching code. The device then receives a long random device token (HttpOnly,
-   SameSite=Strict cookie); only its SHA-256 hash is stored in `data/devices.json`.
-   Devices can be revoked there at any time (their sessions end immediately).
+   matching code. Only then does the server create a **random key for that device
+   alone** (`secrets.token_urlsafe(32)`) and hand it to the device exactly once,
+   bound to the device's own pairing request. The key is stored as an HttpOnly,
+   Secure, SameSite=Strict cookie (one year); only its SHA-256 hash is stored in
+   `data/devices.json` and it is compared in constant time. The key is never
+   logged and never shown. Devices can be revoked there at any time (the key and
+   all sessions of that device end immediately; other devices are not affected).
    Approval is only possible from a loopback connection.
-3. **Password** — after pairing, you sign in with a password (constant-time compare).
-   Five failed attempts from one IP lock that IP for 15 minutes; 30 failed attempts
-   overall lock all non-local sign-ins for 15 minutes. Sessions use HttpOnly,
-   SameSite=Strict, Secure cookies and last 12 hours by default.
+3. **Sign-in** — a paired device signs in automatically with its own key, **no
+   shared password is typed or known**; family devices never need the password.
+   The role always comes from the device record, never from how you signed in.
+   The shared password is only (a) how the PC itself signs in at `127.0.0.1` and
+   (b) an optional fallback for **admin** devices. A password sign-in is refused
+   for family devices and can never raise a device's role. Five failed password
+   attempts from one IP lock that IP for 15 minutes; 30 failed attempts overall
+   lock all non-local password sign-ins for 15 minutes. Sessions use HttpOnly,
+   SameSite=Strict, Secure cookies and last 12 hours by default; after that the
+   device signs in again with its key. *Sign out* ends the session and turns the
+   automatic sign-in off until you sign in again. Trade-off: whoever copies a
+   device's key cookie (for example from an unlocked, unencrypted phone) is that
+   device until you revoke it, so keep devices locked and revoke lost ones.
 4. **CSRF** — every POST needs a per-session CSRF token; sign-in and pairing use a
    double-submit token; cross-origin POSTs are rejected. A strict
    Content-Security-Policy with script nonces is set.
@@ -259,8 +272,8 @@ a warning once per session.
    powershell -ExecutionPolicy Bypass -File .\start-locaidash.ps1 -Browser
    ```
 
-6. Pair your phone (see [Device pairing](#device-pairing)), then sign in with the
-   same password.
+6. Pair your phone (see [Device pairing](#device-pairing)). The phone gets its own
+   key and signs in without a password.
 7. Optional: start locAIdash automatically at logon:
 
    ```powershell
@@ -297,11 +310,14 @@ to the Public profile.
 2. Tap *Request access*. The phone shows a 6-digit code.
 3. On the PC, open `https://127.0.0.1:<port>/devices`, sign in, and approve the
    same code. You can give the device a label; you can revoke it later.
-4. The phone continues automatically to the sign-in page. Use the same password
-   as on the desktop.
+4. After approval the phone picks up its own random key (once) and is signed in
+   automatically. You never type the shared password on the phone.
 
 Approval works only from a loopback connection on the PC, so a device on the LAN
-cannot approve itself. If you open the pairing page via one of the PC's own LAN
+cannot approve itself. Revoking a device on `/devices` makes its key worthless at
+once. If the phone's browser data is cleared, its key is gone and the device has
+to be paired again (admin devices can still use the password as a fallback only
+while the key cookie exists). If you open the pairing page via one of the PC's own LAN
 addresses instead of `127.0.0.1`, a hint points you to
 `https://127.0.0.1:<port>/` (configured port), where you do not need a code.
 
@@ -445,13 +461,14 @@ or testing changes.
 
 ## Password and lockout
 
-After a device is paired, every visit still needs the password (until a session
-cookie is set). Use a long password (at least 16 characters) stored in the file
-pointed to by `password_file`.
+Paired devices sign in with their own key (see [Security model](#security-model));
+the shared password is used by the PC itself (`127.0.0.1`) and as an optional
+fallback for admin devices. Use a long password (at least 16 characters) stored in
+the file pointed to by `password_file`.
 
-- 5 failed attempts from one IP lock that IP for 15 minutes.
-- 30 failed attempts overall lock all sign-ins that are not from the PC itself
-  for 15 minutes.
+- 5 failed password attempts from one IP lock that IP for 15 minutes.
+- 30 failed password attempts overall lock all password sign-ins that are not from
+  the PC itself for 15 minutes.
 - Sessions last 12 hours (`session_hours` in `config.json`).
 - Cookies are HttpOnly, SameSite=Strict, and Secure.
 

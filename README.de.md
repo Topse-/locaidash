@@ -175,15 +175,31 @@ das öffentliche Internet.
 2. **Geräte-Kopplung** — ein neues Gerät (Handy, Laptop) muss **einmalig direkt
    am PC** freigegeben werden: Das Gerät zeigt einen 6-stelligen Code, du öffnest
    am PC selbst `https://127.0.0.1:<Port>/devices`, meldest dich an und gibst den
-   passenden Code frei. Das Gerät erhält danach ein langes zufälliges Geräte-Token
-   (HttpOnly, SameSite=Strict-Cookie); gespeichert wird in `data/devices.json` nur
-   der SHA-256-Hash. Geräte lassen sich dort jederzeit sperren (ihre Sitzungen
-   enden sofort). Freigaben sind nur von einer Loopback-Verbindung aus möglich.
-3. **Passwort** — nach dem Koppeln folgt die Anmeldung mit Passwort (Vergleich
-   in konstanter Zeit). 5 Fehlversuche von einer IP sperren diese IP für
-   15 Minuten; 30 Fehlversuche insgesamt sperren alle nicht-lokalen Anmeldungen
-   für 15 Minuten. Sitzungen nutzen HttpOnly-, SameSite=Strict- und
-   Secure-Cookies und gelten standardmäßig 12 Stunden.
+   passenden Code frei. Erst dann erzeugt der Server einen **zufälligen Schlüssel
+   nur für dieses Gerät** (`secrets.token_urlsafe(32)`) und übergibt ihn dem Gerät
+   genau einmal, gebunden an dessen eigene Kopplungsanfrage. Der Schlüssel liegt
+   als HttpOnly-, Secure-, SameSite=Strict-Cookie (ein Jahr) auf dem Gerät;
+   gespeichert wird in `data/devices.json` nur sein SHA-256-Hash, verglichen wird
+   in konstanter Zeit. Der Schlüssel wird nie protokolliert und nie angezeigt.
+   Geräte lassen sich dort jederzeit sperren (Schlüssel und alle Sitzungen dieses
+   Geräts enden sofort, andere Geräte bleiben unberührt). Freigaben sind nur von
+   einer Loopback-Verbindung aus möglich.
+3. **Anmeldung** — ein gekoppeltes Gerät meldet sich automatisch mit seinem
+   eigenen Schlüssel an, **ein gemeinsames Passwort wird nicht getippt und muss
+   niemand kennen**; Familiengeräte brauchen das Passwort nie. Die Rolle kommt
+   immer vom Geräte-Eintrag, nie davon, wie man sich angemeldet hat. Das
+   gemeinsame Passwort ist nur (a) die Anmeldung des PCs selbst unter
+   `127.0.0.1` und (b) ein optionaler Ersatz für **Admin**-Geräte. Eine
+   Passwort-Anmeldung wird für Familiengeräte abgelehnt und kann nie die Rolle
+   eines Geräts erhöhen. 5 falsche Passwort-Versuche von einer IP sperren diese IP
+   für 15 Minuten; 30 falsche Versuche insgesamt sperren alle nicht-lokalen
+   Passwort-Anmeldungen für 15 Minuten. Sitzungen nutzen HttpOnly-,
+   SameSite=Strict- und Secure-Cookies und gelten standardmäßig 12 Stunden;
+   danach meldet sich das Gerät mit seinem Schlüssel neu an. *Abmelden* beendet
+   die Sitzung und schaltet die automatische Anmeldung aus, bis du dich wieder
+   anmeldest. Abwägung: Wer das Schlüssel-Cookie eines Geräts kopiert (zum
+   Beispiel von einem entsperrten, unverschlüsselten Handy), ist dieses Gerät,
+   bis du es sperrst. Geräte also gesperrt halten und verlorene sofort sperren.
 4. **CSRF** — jeder POST braucht ein CSRF-Token der Sitzung; Anmeldung und
    Kopplung nutzen ein Double-Submit-Token; POSTs von anderen Origins werden
    abgelehnt. Dazu kommt eine strenge Content-Security-Policy mit Script-Nonces.
@@ -272,8 +288,8 @@ dann nur einmal pro Sitzung eine Warnung.
    powershell -ExecutionPolicy Bypass -File .\start-locaidash.ps1 -Browser
    ```
 
-6. Das Handy koppeln (siehe [Geräte koppeln](#geräte-koppeln)) und mit demselben
-   Passwort anmelden.
+6. Das Handy koppeln (siehe [Geräte koppeln](#geräte-koppeln)). Das Handy erhält
+   einen eigenen Schlüssel und meldet sich ohne Passwort an.
 7. Optional: locAIdash bei der Anmeldung automatisch starten:
 
    ```powershell
@@ -313,11 +329,16 @@ das Profil Öffentlich umstellen.
 3. Am PC `https://127.0.0.1:<Port>/devices` öffnen, anmelden und denselben Code
    freigeben. Du kannst dem Gerät einen Namen geben; später lässt es sich wieder
    sperren.
-4. Das Handy wechselt automatisch zur Anmeldeseite. Dort dasselbe Passwort wie
-   am Desktop eingeben.
+4. Nach der Freigabe holt das Handy seinen eigenen zufälligen Schlüssel ab (nur
+   einmal) und ist automatisch angemeldet. Das gemeinsame Passwort tippst du am
+   Handy nie.
 
 Die Freigabe funktioniert nur von einer Loopback-Verbindung am PC, ein Gerät im
-LAN kann sich also nicht selbst freigeben. Öffnest du die Kopplungsseite über
+LAN kann sich also nicht selbst freigeben. Sperrst du ein Gerät auf `/devices`,
+ist sein Schlüssel sofort wertlos. Werden die Browserdaten des Handys gelöscht,
+ist der Schlüssel weg und das Gerät muss neu gekoppelt werden (Admin-Geräte können
+das Passwort als Ersatz nur nutzen, solange das Schlüssel-Cookie noch existiert).
+Öffnest du die Kopplungsseite über
 eine der eigenen LAN-Adressen des PCs statt über `127.0.0.1`, erscheint ein
 Hinweis auf `https://127.0.0.1:<Port>/` (konfigurierter Port), wo du keinen Code
 brauchst.
@@ -468,13 +489,14 @@ von Änderungen.
 
 ## Passwort und Sperre
 
-Nach dem Koppeln braucht jeder Besuch weiterhin das Passwort (bis ein
-Sitzungs-Cookie gesetzt ist). Ein langes Passwort verwenden (mindestens
-16 Zeichen), gespeichert in der Datei, auf die `password_file` zeigt.
+Gekoppelte Geräte melden sich mit ihrem eigenen Schlüssel an (siehe
+[Sicherheitsmodell](#sicherheitsmodell)); das gemeinsame Passwort nutzt der PC selbst (`127.0.0.1`) und
+es dient als optionaler Ersatz für Admin-Geräte. Ein langes Passwort verwenden
+(mindestens 16 Zeichen), gespeichert in der Datei, auf die `password_file` zeigt.
 
-- 5 Fehlversuche von einer IP sperren diese IP für 15 Minuten.
-- 30 Fehlversuche insgesamt sperren alle Anmeldungen, die nicht vom PC selbst
-  kommen, für 15 Minuten.
+- 5 falsche Passwort-Versuche von einer IP sperren diese IP für 15 Minuten.
+- 30 falsche Passwort-Versuche insgesamt sperren alle Passwort-Anmeldungen, die
+  nicht vom PC selbst kommen, für 15 Minuten.
 - Sitzungen gelten 12 Stunden (`session_hours` in `config.json`).
 - Cookies sind HttpOnly, SameSite=Strict und Secure.
 

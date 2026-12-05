@@ -35,6 +35,23 @@ versioning: [SemVer](https://semver.org/).
 - Pairing page: if the client IP is one of the PC's own LAN addresses (for example
   opening the dashboard via the LAN IP instead of `127.0.0.1`), a hint points to
   `127.0.0.1` with the configured port (EN/DE).
+- **Per-device keys replace the shared password for paired devices.** After you
+  approve a device at the PC, the server creates a random key for that device only
+  (`secrets.token_urlsafe(32)`) and hands it over exactly once, bound to the
+  device's own pairing request. It is stored as an HttpOnly, Secure,
+  SameSite=Strict cookie (one year); only a SHA-256 hash is kept in
+  `data/devices.json`, compared in constant time, and never logged or displayed.
+  Paired devices sign in automatically without a password; family devices never
+  need it. Revoking a device on `/devices` ends its key and sessions at once.
+  The role always comes from the device record. The shared password remains for
+  the PC itself (`127.0.0.1`) and as an optional fallback for admin devices; a
+  password sign-in is refused for family devices and can never raise a role.
+  *Sign out* turns the automatic sign-in off until you sign in again.
+  **Migration:** none needed. Devices paired with v0.1/v0.2 already carry such a
+  key (`token_urlsafe(32)`, hash only in `devices.json`), so they simply stop being
+  asked for the password; their roles are unchanged (no role = admin). Back up
+  `data/devices.json` before updating if you like. Trade-off: a copied key cookie
+  acts as that device until it is revoked.
 ### Changed
 - AI Full Stop button: muted dark rose background and softer text, no glow or
   gradient (easier on HDR displays). Contrast meets WCAG AA. There is no light
