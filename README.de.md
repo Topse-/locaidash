@@ -407,12 +407,15 @@ Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
   Modells den gesamten GPU-Speicher, gibt es eine Warnung (keine Sperre), weil
   Engines wie Basalt Teile eines Modells im Arbeitsspeicher laufen lassen können.
 - **Die Sperre „nur eine Engine“ lässt sich ausschalten**, für Rechner mit genug
-  VRAM: Seite *Quellen* → *Nur eine Engine hält ein Modell*, nur direkt am PC
-  (`127.0.0.1`), mit Sicherung von `config.json` (Schlüssel `engine_exclusive`,
-  Standard `true`). Ist sie aus, stoppt oder entlädt locAIdash vor dem Laden keine
-  andere Engine, und Basalt und Strata dürfen gleichzeitig laufen. Die VRAM-Prüfung
-  läuft weiter: Übersteigen belegter VRAM plus Schätzung des neuen Modells den
-  GPU-Speicher, gibt es eine Warnung (keine Sperre).
+  VRAM: Haken unter der Sperre auf dem Hauptbildschirm, oder Seite *Quellen* →
+  *Nur eine Engine hält ein Modell*, mit Sicherung von `config.json` (Schlüssel
+  `engine_exclusive`, Standard `true`). Admins können das von jedem Gerät aus
+  umschalten, auch am Handy (mit derselben Rückfrage); für die Familie ist der
+  Haken nur sichtbar, nicht schaltbar. Ist die Sperre aus, stoppt oder entlädt
+  locAIdash vor dem Laden keine andere Engine, und Basalt und Strata dürfen
+  gleichzeitig laufen. Die VRAM-Prüfung läuft weiter: Übersteigen belegter VRAM
+  plus Schätzung des neuen Modells den GPU-Speicher, gibt es eine Warnung (keine
+  Sperre).
 - **Speed-Test** funktioniert mit jeder Engine, die den OpenAI-kompatiblen
   Endpunkt `/v1/chat/completions` bereitstellt, wenn kein Basalt- oder
   Strata-Modell geladen ist.
@@ -515,7 +518,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
 | `router` | Router-Knopf: `label` und `url` (nur private LAN-Adresse); leer = allgemeiner Wake-on-LAN-Hinweis. Ersetzt `links.fritzbox` |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
-| `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf der Seite *Quellen* am PC |
+| `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Handy) |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
 
 ## Lizenz

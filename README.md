@@ -387,12 +387,14 @@ reorder them like other sources.
   If a model's VRAM estimate exceeds the whole GPU memory, you get a warning (no
   block), because engines such as Basalt can run parts of a model in system RAM.
 - **The one-engine lock can be switched off** for machines with enough VRAM:
-  *Sources* page → *Only one engine holds a model*, only directly on the PC
-  (`127.0.0.1`), with a `config.json` backup (key `engine_exclusive`, default
-  `true`). When it is off, locAIdash does not stop or unload any other engine
-  before a load, and Basalt and Strata may run at the same time. The VRAM check
-  still runs: if the VRAM in use plus the new model's estimate exceeds the GPU
-  memory, you get a warning (no block).
+  checkbox under the lock line on the home screen, or *Sources* page → *Only one
+  engine holds a model*, with a `config.json` backup (key `engine_exclusive`,
+  default `true`). Admins can change it from any device, including a phone
+  (with the same confirmation); family sees the checkbox read-only. When it is
+  off, locAIdash does not stop or unload any other engine before a load, and
+  Basalt and Strata may run at the same time. The VRAM check still runs: if the
+  VRAM in use plus the new model's estimate exceeds the GPU memory, you get a
+  warning (no block).
 - **Speed test** works with every engine that serves the OpenAI-compatible
   `/v1/chat/completions` endpoint, when no Basalt or Strata model is loaded.
 - **Strata is unchanged**: current model shown, start button, stop through the
@@ -493,7 +495,7 @@ See `config.example.json` for a complete template. Important keys:
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
 | `router` | Router button: `label` and `url` (private LAN address only); empty = generic Wake-on-LAN hint. Replaces `links.fritzbox` |
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
-| `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the *Sources* page at the PC |
+| `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |
 | `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |
 
 ## License

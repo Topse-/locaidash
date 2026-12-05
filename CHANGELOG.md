@@ -26,9 +26,12 @@ versioning: [SemVer](https://semver.org/).
   Experimental, not yet sufficiently tested.
 - Experimental hint on the *Sources* page (EN/DE).
 - The one-engine lock can be switched off (`engine_exclusive`, default `true`) on the
-  *Sources* page, only at the PC, with a `config.json` backup. When off, no other
-  engine is stopped or unloaded before a load (Basalt and Strata may run together)
-  and the VRAM check only warns (VRAM in use + new model's estimate vs. GPU memory).
+  home screen (checkbox under the lock line) or the *Sources* page, with a
+  `config.json` backup. Admins can change it from any device, including a phone
+  (same confirmation as on *Sources*); family sees the checkbox read-only. When
+  off, no other engine is stopped or unloaded before a load (Basalt and Strata may
+  run together) and the VRAM check only warns (VRAM in use + new model's estimate
+  vs. GPU memory).
 ### Changed
 - Router button is router-neutral: label and URL (`router`) are set on the *Sources*
   page at the PC only, with a `config.json` backup; only `http(s)` to private LAN

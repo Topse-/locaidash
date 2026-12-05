@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -206,6 +207,23 @@ class T(unittest.TestCase):
         cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
         self.assertEqual((cfg["paths"]["owui_dir"], cfg["ports"]["owui"]), (str(TMP), 3001))
         self.assertEqual(cfg["password_file"], CFG["password_file"])   # rest of the file untouched
+
+
+
+
+    def test_home_checkbox_and_sources_toggle(self):
+        html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
+        self.assertIn('id="exLock"', html)
+        self.assertIn("Mehrere Engines gleichzeitig erlauben", html)
+        self.assertIn("set_ex_off_c", html)
+        fam = L.main_page("n", "csrf", False, "192.168.1.20", "family")
+        self.assertIn('id="exLock"', fam)
+        self.assertIn('"role": "family"', fam)
+        src_remote = L.settings_page("de", "n", "csrf", False)
+        # exclusive checkbox must stay enabled for an admin on the phone; other edits stay local-only
+        self.assertNotIn('id="excl" disabled', src_remote.replace(">", " "))
+        self.assertIn('id="excl"', src_remote)
+        self.assertIn("disabled", src_remote)  # router fields still locked when not local
 
 
 
@@ -540,6 +558,116 @@ class Engines(unittest.TestCase):
             self.assertTrue(L.sources_tile({"op": "delete", "id": tid})["ok"])
         self.assertEqual(json.loads((TMP / "config.json").read_text(encoding="utf-8"))["tiles"], [])
         self.assertIn("Invalid service name", L.tr(L.sources_tile({"op": "add", "type": "service", "name": "x", "target": "a;b"})["message"], "en"))
+
+
+
+class ExclusiveHttp(unittest.TestCase):
+    """In-process HTTP tests: admin from a remote IP may toggle the lock, family gets 403."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(__import__("ipaddress").ip_network("192.168.0.0/16"))
+        class H(L.Handler):
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        cls.th = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.th.start()
+        cls.host = f"127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        L.ALLOWED_NETS[:] = cls._nets
+
+    def setUp(self):
+        L.ENGINE_EXCLUSIVE = True
+        L.SESSIONS.clear()
+        L.devices_save({"devices": []})
+        self._ex = L.ENGINE_EXCLUSIVE
+
+    def tearDown(self):
+        L.ENGINE_EXCLUSIVE = True
+        def mut(d):
+            d["engine_exclusive"] = True
+        try:
+            L.config_write(mut)
+        except Exception:
+            pass
+
+    def _dev(self, role, label, ip="192.168.1.20"):
+        tok = secrets.token_urlsafe(32)
+        dev_id = secrets.token_hex(6)
+        L.devices_save({"devices": [{"id": dev_id, "label": label, "hash": L._sha(tok),
+                                     "created": "x", "created_ip": ip, "last_seen": "", "last_seen_ts": 0,
+                                     "last_ip": ip, "role": role}]})
+        sess, s = L.session_new(False, dev_id)
+        return tok, sess, s
+
+    def _req(self, method, path, body=None, headers=None, ip="127.0.0.1"):
+        h = {"Host": self.host, "X-Test-Client-IP": ip}
+        h.update(headers or {})
+        c = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        return r.status, dict((k.lower(), v) for k, v in r.getheaders()), data
+
+    def _post_ex(self, exclusive, tok, sess, csrf, ip, origin=None):
+        import json as _json
+        h = {"Content-Type": "application/json", "X-CSRF-Token": csrf,
+             "Cookie": f"aib_device={tok}; aib_session={sess}"}
+        if origin is not None:
+            h["Origin"] = origin
+        return self._req("POST", "/api/sources/exclusive", _json.dumps({"exclusive": exclusive}), h, ip)
+
+    def test_family_remote_gets_403(self):
+        import json as _json
+        tok, sess, s = self._dev("family", "Tablet")
+        st, hdr, data = self._post_ex(False, tok, sess, s["csrf"], "192.168.1.20",
+                                      origin=f"http://{self.host}")
+        self.assertEqual(st, 403, data)
+        self.assertFalse(_json.loads(data).get("ok"))
+        self.assertTrue(L.ENGINE_EXCLUSIVE)
+
+    def test_admin_remote_ok_and_logs_name(self):
+        import json as _json
+        tok, sess, s = self._dev("admin", "Phone")
+        st, hdr, data = self._post_ex(False, tok, sess, s["csrf"], "192.168.1.20",
+                                      origin=f"http://{self.host}")
+        self.assertEqual(st, 200, data)
+        j = _json.loads(data)
+        self.assertTrue(j["ok"], j)
+        self.assertIs(j["exclusive"], False)
+        self.assertFalse(L.ENGINE_EXCLUSIVE)
+        log = (L.ACTION_LOG.read_text(encoding="utf-8") if L.ACTION_LOG.exists() else "")
+        self.assertIn("Engine-Sperre aus von Phone", log)
+        cfg = _json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertIs(cfg["engine_exclusive"], False)
+        # engine edits stay localhost-only
+        st, hdr, data = self._req("POST", "/api/sources/engine",
+                                  _json.dumps({"op": "add", "type": "ollama", "name": "x",
+                                               "base_url": "http://127.0.0.1:11434"}),
+                                  {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+                                   "Origin": f"http://{self.host}",
+                                   "Cookie": f"aib_device={tok}; aib_session={sess}"},
+                                  "192.168.1.20")
+        self.assertEqual(st, 403)
+        # CSRF still required
+        st, hdr, data = self._post_ex(True, tok, sess, "wrong-csrf-token-value-xxx", "192.168.1.20",
+                                      origin=f"http://{self.host}")
+        self.assertEqual(st, 403)
+        self.assertFalse(L.ENGINE_EXCLUSIVE)  # unchanged by the bad CSRF
+        # good request turns the lock back on
+        st, hdr, data = self._post_ex(True, tok, sess, s["csrf"], "192.168.1.20",
+                                      origin=f"http://{self.host}")
+        self.assertEqual(st, 200)
+        self.assertTrue(_json.loads(data)["ok"])
+        self.assertTrue(L.ENGINE_EXCLUSIVE)
 
 
 if __name__ == "__main__":

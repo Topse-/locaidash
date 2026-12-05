@@ -162,8 +162,9 @@ HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
 HIST_HOURS = max(1, min(48, int(HIST_CFG.get("hours", 6))))
 # model picker: VRAM estimate = model file size + overhead (KV cache, CUDA context), overridable per model
 VRAM_OVERHEAD_MIB = int(CFG.get("vram_overhead_mib", 1500))
-# Only one engine holds a model at a time (default). Can be switched off on the Sources page (PC only)
-# for machines with enough VRAM; then nothing is stopped/unloaded before a load, the VRAM check only warns.
+# Only one engine holds a model at a time (default). Admins can switch it off on the home screen
+# or the Sources page (any device, including a phone); then nothing is stopped/unloaded before a load,
+# the VRAM check only warns.
 ENGINE_EXCLUSIVE = CFG.get("engine_exclusive", True) is not False
 VRAM_ESTIMATES = {str(k): int(v) for k, v in (CFG.get("vram_estimates_mib") or {}).items()}
 # backup: runs ONE predefined script with predefined arguments from the config (nothing from the request)
@@ -2804,8 +2805,8 @@ def sources_router(body: dict) -> dict:
     return {"ok": True, "router": ROUTER, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
-def sources_exclusive(body: dict) -> dict:
-    """Localhost only: switch the one-engine rule on or off (config.json backup before the write)."""
+def sources_exclusive(body: dict, who: str = "") -> dict:
+    """Admin (any device): switch the one-engine rule on or off (config.json backup before the write)."""
     global ENGINE_EXCLUSIVE
     v = body.get("exclusive")
     if not isinstance(v, bool):
@@ -2816,7 +2817,8 @@ def sources_exclusive(body: dict) -> dict:
     bak = config_write(mut)
     ENGINE_EXCLUSIVE = v
     status_invalidate()
-    log_action(f"Engine-Sperre {'an' if v else 'aus'}")
+    suffix = f" von {who}" if who else ""
+    log_action(f"Engine-Sperre {'an' if v else 'aus'}{suffix}")
     return {"ok": True, "exclusive": v, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
@@ -3242,7 +3244,7 @@ T = {
         "set_rt_t": "Router-Knopf (Wake-on-LAN)", "set_rt_label": "Name (z. B. Fritzbox)", "set_rt_url": "Adresse (z. B. http://192.168.1.1)",
         "set_rt_hint": "Nur private LAN-Adressen (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Leer = nur allgemeiner Wake-on-LAN-Hinweis ohne Link. Ändern nur direkt am PC.",
         "set_ex_t": "Nur eine Engine hält ein Modell", "set_ex_on": "Sperre an (empfohlen)",
-        "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Ändern nur direkt am PC.",
+        "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Handy umschalten.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
@@ -3281,7 +3283,7 @@ T = {
         "set_rt_t": "Router button (Wake-on-LAN)", "set_rt_label": "Name (e.g. Fritzbox)", "set_rt_url": "Address (e.g. http://192.168.1.1)",
         "set_rt_hint": "Private LAN addresses only (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Empty = generic Wake-on-LAN hint without a link. Can only be changed directly at the PC.",
         "set_ex_t": "Only one engine holds a model", "set_ex_on": "Lock on (recommended)",
-        "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Can only be changed directly at the PC.",
+        "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Admins can also switch the lock on the home screen and from a phone.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
@@ -3444,8 +3446,8 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             + f'<label>{t["set_rt_label"]}<input name="label" id="rtl" maxlength="40"' + ('' if local else ' disabled') + '></label>'
             + f'<label>{t["set_rt_url"]}<input name="url" id="rtu" maxlength="200" placeholder="http://192.168.1.1"' + ('' if local else ' disabled') + '></label>'
             + (f'<button class="green" type="submit">{t["set_save"]}</button>' if local else '') + f'</form><p>{t["set_rt_hint"]}</p></div>'
-            + f'<div class="card"><h2 style="margin-top:0">{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl"'
-            + ('' if local else ' disabled') + f'> {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
+            + f'<div class="card"><h2 style="margin-top:0">{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl">'
+            + f' {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
               "function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}"
@@ -3904,15 +3906,17 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             if not isinstance(body, dict):
                 body = {}
-            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile", "/api/sources/router"):
+            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/tile", "/api/sources/router"):
                 if not (ctx["local"] and s["local"]):
                     log_action(f"Abgelehnt: Quellen bearbeiten von {ctx['ip']} (nicht localhost)")
                     self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
                     return
                 res = (sources_edit if path == "/api/sources/edit" else
                        sources_engine if path == "/api/sources/engine" else
-                       sources_tile if path == "/api/sources/tile" else
-                       sources_router if path == "/api/sources/router" else sources_exclusive)(body)
+                       sources_tile if path == "/api/sources/tile" else sources_router)(body)
+            elif path == "/api/sources/exclusive":
+                who = "localhost" if ctx["local"] else (ctx.get("device") or {}).get("label") or ctx["ip"]
+                res = sources_exclusive(body, who)
             else:
                 res = sources_set_state(body)
             res["message"] = tr(res.get("message", ""), lang)

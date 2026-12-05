@@ -79,6 +79,9 @@ details.sec>summary .hint{font-weight:550;font-size:11px;color:var(--muted);marg
 details.sec .body{padding:0 12px 12px}
 .lock{font-size:12px;color:#d7c4a0;background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.25);border-radius:10px;padding:8px 10px;margin-bottom:8px}
 .lock strong{color:var(--amber)}
+.chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#d7c4a0;margin:0 0 10px;padding:0 2px}
+.chk input{width:20px;min-height:20px;margin:0;flex:none}
+.chk input:disabled{opacity:.45}
 .engine{margin-bottom:10px}.engine:last-child{margin-bottom:0}
 .engine-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}.engine-h h3{font-size:15px;font-weight:750}
 .pill{margin-left:auto;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.06);color:var(--muted)}
@@ -157,6 +160,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
  #sec-status{grid-column:1;grid-row:5}#sec-power{grid-column:2;grid-row:5}#sec-graphs{grid-column:3;grid-row:4}#sec-logs{grid-column:3;grid-row:5}
  #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
  #sec-engines .lock,#sec-engines .picker{grid-column:1/-1;margin:0}
+#sec-engines .chk{grid-column:1/-1;margin:2px 0 10px}
  #sec-engines .eng-list{display:contents}#sec-engines .engine{margin:0}
  #sec-logs .body{display:flex;flex-direction:column;overflow:hidden}#sec-logs .logs{flex:none;height:120px;max-height:none}
  .chart svg{height:54px}
@@ -258,6 +262,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
           <button class="btn btn-green" id="pickBtn" type="button" data-perm="model_start" data-i18n="pick_start">Ausgewähltes Modell starten</button>
         </div>
         <div class="lock"><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
+        <label class="chk" id="exRow"><input type="checkbox" id="exLock"> <span data-i18n="lock_chk">Mehrere Engines gleichzeitig erlauben</span></label>
         <div class="engine" id="engBasalt">
           <div class="engine-h"><h3>Basalt</h3><span class="pill" id="pBasalt">–</span></div>
           <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
@@ -396,7 +401,10 @@ const I18N = {
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",stale:"Keine Verbindung",
   wol_t:"PC aus?",wol_txt:"locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.",wol_link:"{r} öffnen",
-  lock_off:"Sperre ausgeschaltet: mehrere Engines dürfen gleichzeitig Modelle halten.",c_vram_warn:"Achtung: Das Modell passt voraussichtlich nicht mehr in den freien VRAM.",
+  lock_off:"Sperre ausgeschaltet: mehrere Engines dürfen gleichzeitig Modelle halten.",
+  lock_chk:"Mehrere Engines gleichzeitig erlauben",
+  set_ex_off_c:"Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
+  c_vram_warn:"Achtung: Das Modell passt voraussichtlich nicht mehr in den freien VRAM.",
   est_unknown:"VRAM-Bedarf unbekannt · frei {f} von {t} GB",others:"anderen Engines",unreachable:"nicht erreichbar",unload:"Entladen",
   c_unload2:"{o} hält gerade ein Modell. Zuerst dort entladen/stoppen und dann {e} laden?",c_eunload:"Modell in {e} entladen?",
   bk_t:"Sicherung",bk_btn:"Sicherung starten",bk_running:"läuft",bk_ok:"OK",bk_err:"{n} Fehler",bk_none:"keine",
@@ -430,7 +438,10 @@ const I18N = {
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",stale:"No connection",
   wol_t:"PC off?",wol_txt:"locAIdash runs on this PC and cannot wake it up itself. Use your router's Wake-on-LAN function.",wol_link:"Open {r}",
-  lock_off:"Lock switched off: several engines may hold models at the same time.",c_vram_warn:"Warning: the model probably no longer fits into the free VRAM.",
+  lock_off:"Lock switched off: several engines may hold models at the same time.",
+  lock_chk:"Allow several engines at the same time",
+  set_ex_off_c:"Really switch the lock off? Several models at once can overflow the VRAM.",
+  c_vram_warn:"Warning: the model probably no longer fits into the free VRAM.",
   est_unknown:"VRAM need unknown · free {f} of {t} GB",others:"other engines",unreachable:"not reachable",unload:"Unload",
   c_unload2:"{o} is holding a model. Unload/stop it first and then load {e}?",c_eunload:"Unload the model in {e}?",
   bk_t:"Backup",bk_btn:"Start backup",bk_running:"running",bk_ok:"OK",bk_err:"{n} errors",bk_none:"none",
@@ -535,6 +546,8 @@ function renderS(s){
   renderEngines(s.engines);
   $("sModel").textContent = st.model || (st.up ? t("app_only") : t("strata_in_app"));
   $("lockState").textContent = !ex ? t("lock_off") : lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
+  const exEl = $("exLock");
+  if (exEl && document.activeElement !== exEl) exEl.checked = !ex;
   document.querySelectorAll('#engBasalt [data-act="basalt_start"],#engBasalt [data-act="basalt_switch"]').forEach(x => x.disabled = ex && !!lk.strata_holds);
   document.querySelector('#engStrata [data-act="strata_start"]').disabled = ex && !!lk.basalt_holds;
   $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
@@ -834,6 +847,16 @@ document.querySelectorAll("[data-perm]").forEach(b => { if (!ALLOWED.has(b.datas
 if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x => x.hidden = true);
 if (BOOT.role !== "admin") $("roleTag").hidden = false;
 if (BOOT.role === "admin") $("setLink").hidden = false;
+if (BOOT.role !== "admin") $("exLock").disabled = true;
+$("exLock").addEventListener("change", async function(){
+  const x = this, allow = x.checked;
+  if (allow && !confirm(t("set_ex_off_c"))) { x.checked = false; return; }
+  try {
+    const j = await api("/api/sources/exclusive", {exclusive: !allow});
+    if (!j.ok) { x.checked = !allow; msg(j.message || t("err_conn"), false); }
+    else { msg(j.message || "", true); pollS(); }
+  } catch (e) { x.checked = !allow; }
+});
 // sources: hide disabled ones, apply the chosen order
 (function(){
   const S = BOOT.sources || {}, off = new Set(S.disabled || []);
