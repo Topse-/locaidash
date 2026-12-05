@@ -930,12 +930,19 @@ def speed_test() -> dict:
                 headers["Authorization"] = "Bearer " + BASALT_KEY.read_text(encoding="utf-8-sig").strip()
         else:
             st = strata_model()
-            if not st.get("model"):
-                return {"ok": False, "message": "no_engine"}
-            port, key = _strata_endpoint()
-            engine, base, model = "Strata", f"http://127.0.0.1:{port}", st["model"]
-            if key:
-                headers["Authorization"] = f"Bearer {key}"
+            if st.get("model"):
+                port, key = _strata_endpoint()
+                engine, base, model = "Strata", f"http://127.0.0.1:{port}", st["model"]
+                if key:
+                    headers["Authorization"] = f"Bearer {key}"
+            else:   # user-added engines: all types serve the OpenAI-compatible /v1 chat endpoint
+                held = next(((e, pr) for e in ENGINES if source_enabled(e["id"])
+                             for pr in [engine_probe(e)] if pr["loaded"]), None)
+                if not held:
+                    return {"ok": False, "message": "no_engine"}
+                e, pr = held
+                engine, base, model = e["name"], e["base_url"], pr["loaded"][0]
+                headers.update(_engine_headers(e))
         if DRY_RUN:
             return {"ok": True, "dry_run": True, "engine": engine, "model": model,
                     "message": f"DRY-RUN: Speed-Test gegen {engine} ({model}) wuerde jetzt laufen. Nichts gesendet."}
@@ -1173,7 +1180,7 @@ def pair_reject(pid: str) -> None:
 
 ROLES = ("admin", "family")
 # actions a family device may run when family_can_start_models is on (never stop/shutdown/restart)
-FAMILY_MODEL_ACTIONS = {"basalt_start", "strata_start", "model_start"}
+FAMILY_MODEL_ACTIONS = {"basalt_start", "strata_start", "model_start", "engine_load"}
 
 
 def device_role(dev: dict | None) -> str:
@@ -1322,6 +1329,9 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
     names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
     if model_file not in names:
         return {"ok": False, "message": "Unbekanntes Modell."}
+    blk = custom_block_message("basalt")
+    if blk:
+        return {"ok": False, "message": blk}
     if holders["strata_holds"]:
         who = ", ".join(holders["strata_procs"]) or "Port 18500"
         return {"ok": False, "message": f"Gesperrt: Strata laeuft ({who}). Basalt und Strata duerfen nicht gleichzeitig "
@@ -1412,48 +1422,42 @@ def models_payload() -> dict:
             "basalt": basalt,
             # Strata: read-only, only the model it is currently serving (chosen in the Strata app)
             "strata": {"current": st.get("model")},
-            "overhead_mib": VRAM_OVERHEAD_MIB}
+            "overhead_mib": VRAM_OVERHEAD_MIB,
+            "engines": engines_models()}
+
+
+def engines_models() -> list[dict]:
+    out = []
+    for e in ENGINES:
+        if not source_enabled(e["id"]):
+            continue
+        pr = engine_probe(e, full=True)
+        models = []
+        for m in pr["models"]:
+            est, src = vram_estimate(m["id"], m["size"]) if m["size"] else (None, None)
+            models.append({"id": m["id"], "size_gib": round(m["size"] / 2**30, 1) if m["size"] else None,
+                           "est_mib": est, "est_source": src, "loaded": m["id"] in pr["loaded"]})
+        out.append({"id": e["id"], "name": e["name"], "type": e["type"], "up": pr["up"], "loaded": pr["loaded"],
+                    "vram_mib": pr["vram_mib"], "caps": pr["caps"], "models": models})
+    return out
 
 
 def act_model_start(body: dict) -> dict:
-    """One-tap Basalt model start. Basalt and Strata never hold a model at the same time:
-    Strata is stopped first (its normal stop script), but only when the user confirmed it (unload_other).
-    Strata models cannot be chosen from here: Strata loads models only through its own app
-    (no CLI, no unofficial API), so "start Strata" just launches the app."""
+    """One-tap Basalt model start. Only one engine holds a model at a time: every other engine
+    that holds one is stopped/unloaded first through its official mechanism, but only after the
+    user confirmed it (unload_other). Strata models cannot be chosen from here: Strata loads models
+    only through its own app (no CLI, no unofficial API), so "start Strata" just launches the app."""
     engine = str(body.get("engine") or "basalt").lower()
     model = str(body.get("model") or "")
-    unload = bool(body.get("unload_other"))
     if engine != "basalt":
         return {"ok": False, "message": "Unbekanntes Modell."}
-    holders = gpu_holders()
-    other = "strata" if engine == "basalt" else "basalt"
-    other_holds = holders["strata_holds"] if engine == "basalt" else holders["basalt_holds"]
-    if engine == "basalt":
-        names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
-        if model not in names:
-            return {"ok": False, "message": "Unbekanntes Modell."}
-    if other_holds and not unload:
-        o = other.capitalize()
-        return {"ok": False, "needs_confirm": True, "other": o,
-                "message": f"Zuerst {o} stoppen, dann {engine.capitalize()} starten. Bitte bestaetigen."}
-    steps = []
-    if other_holds:
-        steps.append(f"{other.capitalize()} wuerde gestoppt")
-    kind = "switch" if holders["basalt_holds"] else "start"
-    steps.append(f"Basalt wuerde gestartet: Modell {model} ({kind})")
-    if DRY_RUN:
-        return {"ok": True, "dry_run": True, "plan": steps, "message": "DRY-RUN: " + "; ".join(steps) + "."}
-    lines = []
-    if other_holds:
-        r = act_strata("stop") if other == "strata" else act_basalt("stop", None)
-        lines.append(r.get("message", ""))
-        if other == "strata":
-            wait_port(PORTS["strata"], False, 60)
-        if (gpu_holders()["strata_holds"] if other == "strata" else gpu_holders()["basalt_holds"]):
-            return {"ok": False, "message": "\n".join(lines + [f"{other.capitalize()}: Stopp fehlgeschlagen."])}
-    r = act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model)
-    lines.append(r.get("message", ""))
-    return {"ok": bool(r.get("ok")), "message": "\n".join(x for x in lines if x)}
+    names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
+    if model not in names:
+        return {"ok": False, "message": "Unbekanntes Modell."}
+    kind = "switch" if gpu_holders()["basalt_holds"] else "start"
+    return load_exclusive("basalt", "Basalt", bool(body.get("unload_other")),
+                          [f"Basalt wuerde gestartet: Modell {model} ({kind})"],
+                          lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model))
 
 
 # ---------------------------------------------------------------- user-added engines (v0.3, experimental)
@@ -1647,6 +1651,103 @@ def engines_status() -> list[dict]:
     return [engine_probe(e) for e in ENGINES if source_enabled(e["id"])]
 
 
+# ---------------------------------------------------------------- exclusivity across all engines
+def other_holders(exclude: str, include_builtin: bool = True) -> list[dict]:
+    """Every engine except `exclude` that currently holds a model (read-only checks)."""
+    out = []
+    if include_builtin:
+        h = gpu_holders()
+        if exclude != "basalt" and h["basalt_holds"]:
+            out.append({"id": "basalt", "name": "Basalt", "can_unload": True, "loaded": []})
+        if exclude != "strata" and h["strata_holds"]:
+            out.append({"id": "strata", "name": "Strata", "can_unload": True, "loaded": []})
+    for e in ENGINES:          # disabled engines may still hold VRAM, so all are checked
+        if e["id"] == exclude:
+            continue
+        pr = engine_probe(e)
+        if pr["loaded"]:
+            out.append({"id": e["id"], "name": e["name"], "can_unload": ENGINE_TYPES[e["type"]]["can_unload"],
+                        "loaded": pr["loaded"], "engine": e})
+    return out
+
+
+def free_holder(h: dict) -> dict:
+    if h["id"] == "basalt":
+        return act_basalt("stop", None)
+    if h["id"] == "strata":
+        r = act_strata("stop")
+        wait_port(PORTS["strata"], False, 60)
+        return r
+    return engine_unload(h["engine"], h["loaded"])
+
+
+def load_exclusive(eid: str, label: str, confirmed: bool, load_steps: list[str], do_load) -> dict:
+    holders = other_holders(eid)
+    blockers = [h["name"] for h in holders if not h["can_unload"]]
+    if blockers:
+        return {"ok": False, "message": f"Gesperrt: {', '.join(blockers)} haelt ein Modell und kann von hier nicht "
+                                        "entladen werden. Bitte dort beenden."}
+    names = [h["name"] for h in holders]
+    if holders and not confirmed:
+        return {"ok": False, "needs_confirm": True, "others": names, "other": ", ".join(names),
+                "message": f"Zuerst {', '.join(names)} stoppen, dann {label} starten. Bitte bestaetigen."}
+    if DRY_RUN:
+        steps = []
+        for h in holders:
+            if h.get("engine"):
+                steps += [f"{h['name']} wuerde entladen"] + ["> " + x for x in plan_text(h["engine"], engine_plan(h["engine"], "unload", loaded=h["loaded"]))]
+            else:
+                steps.append(f"{h['name']} wuerde gestoppt")
+        steps += load_steps
+        return {"ok": True, "dry_run": True, "plan": steps, "message": "DRY-RUN: " + "\n".join(steps)}
+    lines = []
+    for h in holders:
+        r = free_holder(h)
+        lines.append(r.get("message", ""))
+        if not r.get("ok", True) and not r.get("dry_run"):
+            return {"ok": False, "message": "\n".join(lines)}
+    left = other_holders(eid)
+    if left:
+        return {"ok": False, "message": "\n".join(lines + [f"{', '.join(x['name'] for x in left)}: Stopp fehlgeschlagen."])}
+    r = do_load()
+    lines.append(r.get("message", ""))
+    return {"ok": bool(r.get("ok")), "message": "\n".join(x for x in lines if x)}
+
+
+def act_engine_load(body: dict) -> dict:
+    eid = str(body.get("engine") or "")
+    if eid == "basalt":
+        return act_model_start(body)
+    e = engine_by_id(eid)
+    model = str(body.get("model") or "")
+    if not e or not model:
+        return {"ok": False, "message": "Unbekannte Engine."}
+    if not ENGINE_TYPES[e["type"]]["can_load"]:
+        return {"ok": False, "message": f"{e['name']}: Laden wird von diesem Typ nicht unterstuetzt."}
+    pr = engine_probe(e, full=True)
+    if not pr["up"]:
+        return {"ok": False, "message": f"{e['name']} ist nicht erreichbar."}
+    if model not in {m["id"] for m in pr["models"]}:
+        return {"ok": False, "message": "Unbekanntes Modell."}
+    if model in pr["loaded"] and len(pr["loaded"]) == 1:
+        return {"ok": True, "message": f"{e['name']}: Modell {model} ist bereits geladen."}
+    steps = [f"{e['name']} wuerde Modell {model} laden"] + ["> " + x for x in plan_text(e, engine_plan(e, "load", model=model))]
+    others_here = [m for m in pr["loaded"] if m != model]
+
+    def do():
+        if others_here and ENGINE_TYPES[e["type"]]["can_unload"]:
+            engine_unload(e, others_here)
+        return engine_load_one(e, model)
+    return load_exclusive(e["id"], e["name"], bool(body.get("unload_other")), steps, do)
+
+
+def custom_block_message(exclude: str) -> str | None:
+    hs = other_holders(exclude, include_builtin=False)
+    if not hs:
+        return None
+    return f"Gesperrt: {', '.join(h['name'] for h in hs)} haelt ein Modell. Zuerst dort entladen."
+
+
 # ---------------------------------------------------------------- backup
 BACKUP_STATE = DATA_DIR / "backup-state.json"
 _BACKUP_LOCK = threading.Lock()
@@ -1828,6 +1929,9 @@ def act_strata(kind: str) -> dict:
         if gpu_holders()["basalt_holds"]:
             return {"ok": False, "message": "Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein "
                                             "Modell halten (16 GB VRAM). Zuerst Basalt stoppen."}
+        blk = custom_block_message("strata")
+        if blk:
+            return {"ok": False, "message": blk}
         if not STRATA_DESKTOP.exists():
             return {"ok": False, "message": f"Nicht gefunden: {STRATA_DESKTOP}"}
         oc_was_up = PORTS["opencode"] in listeners()
@@ -2021,6 +2125,7 @@ ACTIONS = {
     "model_start": act_model_start,
     "backup": lambda b: act_backup(),
     "engine_unload": act_engine_unload,
+    "engine_load": act_engine_load,
     "power_standby": lambda b: act_power("standby"),
     "power_restart": lambda b: act_power("restart"),
     "power_shutdown": lambda b: act_power("shutdown"),
@@ -2179,7 +2284,23 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Sicherung fertig: (\d+) Fehler", r"Backup finished: \1 errors"),
     (r"Sicherung beendet \(Code (-?\d+)\)", r"Backup ended (code \1)"),
     (r"DRY-RUN: Aktion backup", "DRY-RUN: action backup"),
-    (r"Zuerst (\w+) stoppen, dann (\w+) starten\. Bitte bestaetigen\.", r"First stop \1, then start \2. Please confirm."),
+    (r"Zuerst (.+?) stoppen, dann (.+?) starten\. Bitte bestaetigen\.", r"First stop \1, then start \2. Please confirm."),
+    (r"Gesperrt: (.+?) haelt ein Modell und kann von hier nicht entladen werden\. Bitte dort beenden\.",
+     r"Locked: \1 holds a model and cannot be unloaded from here. Please stop it there."),
+    (r"Gesperrt: (.+?) haelt ein Modell\. Zuerst dort entladen\.", r"Locked: \1 holds a model. Unload it there first."),
+    (r"(.+?): Entladen wird von diesem Typ nicht unterstuetzt\. Bitte dort selbst beenden\.", r"\1: this type cannot unload models. Please stop it there."),
+    (r"(.+?): Laden wird von diesem Typ nicht unterstuetzt\.", r"\1: this type cannot load models."),
+    (r"(.+?): kein Modell geladen\.", r"\1: no model loaded."),
+    (r"(.+?): Entladen fehlgeschlagen \(HTTP (\d+)\)\.", r"\1: unloading failed (HTTP \2)."),
+    (r"(.+?): Laden fehlgeschlagen \(HTTP (\d+)\)\.", r"\1: loading failed (HTTP \2)."),
+    (r"(.+?): Modell entladen\.", r"\1: model unloaded."),
+    (r"(.+?): Modell (.+?) ist bereits geladen\.", r"\1: model \2 is already loaded."),
+    (r"(.+?): Modell (.+?) geladen\.", r"\1: model \2 loaded."),
+    (r"(.+?) wuerde Modell (.+?) laden", r"\1 would load model \2"),
+    (r"DRY-RUN: (.+?) wuerde entladen\.", r"DRY-RUN: \1 would be unloaded."),
+    (r"^(.+?) wuerde entladen$", r"\1 would be unloaded"),
+    (r"(.+?) ist nicht erreichbar\.", r"\1 is not reachable."),
+    (r"Unbekannte Engine\.", "Unknown engine."),
     (r"Basalt wuerde gestartet: Modell (.+?) \((start|switch)\)", r"Basalt would be started: model \1 (\2)"),
     (r"(\w+): Stopp fehlgeschlagen\.", r"\1: stop failed."),
     (r"Zuerst ", "First "),
