@@ -148,6 +148,8 @@ _TLS = CFG.get("tls") or {}
 TLS_ENABLED = bool(_TLS.get("enabled", False))
 TLS_CERT = _x(_TLS.get("cert", "data/tls/locaidash.crt"))
 TLS_KEY = _x(_TLS.get("key", "data/tls/locaidash.key"))
+# Public CA only (download at /ca.crt). Never the private key; path comes from the config, not the request.
+TLS_CA = _x(_TLS.get("ca", "data/tls/locaidash-ca.crt"))
 SCHEME = "https" if TLS_ENABLED else "http"
 SPEED = CFG.get("speedtest") or {}
 # dry_run: never start/stop anything, only report what would happen (for tests and demos)
@@ -3297,6 +3299,9 @@ T = {
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
         "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
+        "ca_btn": "Zertifikat herunterladen",
+        "ca_missing": "CA-Zertifikat nicht gefunden.",
+        "ca_hint": "Einmal auf jedem Gerät als CA-Zertifikat installieren. Die Datei ist öffentlich; der private Schlüssel bleibt auf dem PC. Android: Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat (die genaue Bezeichnung hängt vom Hersteller ab). iPhone: das Profil installieren und danach unter Allgemein → Info → Vertrauensstellungen für Zertifikate das volle Vertrauen aktivieren.",
         "dev_code": "Code", "dev_ip": "IP", "dev_since": "seit", "dev_created": "Freigegeben", "dev_seen": "Zuletzt",
         "dev_hint": "Nur am PC selbst (127.0.0.1) sichtbar. Vergleiche den Code mit dem Code auf dem Gerät.",
         "back": "Zurück zu locAIdash", "refresh": "Aktualisieren", "only_local": "Nur direkt am PC möglich.",
@@ -3340,6 +3345,9 @@ T = {
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
         "qr_nohost": "The QR code needs a host name: set pair_host or allowed_hosts in the config.",
+        "ca_btn": "Download certificate",
+        "ca_missing": "CA certificate not found.",
+        "ca_hint": "Install it once on each device as a CA certificate. The certificate is public; the private key stays on the PC. Android: Settings → Security → install certificate → CA certificate (the exact wording depends on the vendor). iPhone: install the profile, then enable full trust under General → About → Certificate Trust Settings.",
         "dev_code": "Code", "dev_ip": "IP", "dev_since": "since", "dev_created": "Approved", "dev_seen": "Last seen",
         "dev_hint": "Only visible at the PC itself (127.0.0.1). Compare the code with the code shown on the device.",
         "back": "Back to locAIdash", "refresh": "Refresh", "only_local": "Only possible directly at the PC.",
@@ -3403,6 +3411,38 @@ def login_mode(ctx: dict) -> str:
     return "admin" if device_role(ctx["device"]) == "admin" else "family"
 
 
+def ca_cert_bytes() -> bytes | None:
+    """Return the public CA certificate bytes, or None if missing or not a certificate.
+
+    The path is fixed (tls.ca / data/tls/locaidash-ca.crt). The private key is never returned,
+    even if the config points at it by mistake.
+    """
+    try:
+        path = TLS_CA.resolve()
+    except OSError:
+        return None
+    try:
+        if path == TLS_KEY.resolve():
+            return None
+    except OSError:
+        pass
+    if path.suffix.lower() == ".key":
+        return None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    if not data or b"BEGIN CERTIFICATE" not in data or b"PRIVATE KEY" in data:
+        return None
+    return data
+
+
+def ca_download_card(lang: str) -> str:
+    t = T[lang]
+    return (f'<div class="card"><p>{t["ca_hint"]}</p>'
+            f'<a class="btn" href="/ca.crt">{t["ca_btn"]}</a></div>')
+
+
 def login_page(lang: str, nonce: str, lcsrf: str, err: str = "", mode: str = "local") -> str:
     t = T[lang]
     if mode == "local":
@@ -3426,7 +3466,8 @@ def pair_page(lang: str, nonce: str, lcsrf: str, own_lan: bool = False) -> str:
     body = (f'<div class="card"><h1>{t["pair_title"]}</h1>{hint}<p>{t["pair_intro"]}</p>'
             f'<div id="step1"><button class="primary" id="req" type="button">{t["pair_btn"]}</button></div>'
             f'<div id="step2" hidden><h2 style="margin-top:16px">{t["pair_code"]}</h2><div class="code" id="code">------</div>'
-            f'<p>{t["pair_wait"].format(port=PORT, scheme=SCHEME)}</p></div><div class="err" id="msg"></div></div>')
+            f'<p>{t["pair_wait"].format(port=PORT, scheme=SCHEME)}</p></div><div class="err" id="msg"></div></div>'
+            f'{ca_download_card(lang)}')
     msgs = json.dumps({k: t[k] for k in ("pair_ok", "pair_rej", "pair_exp", "pair_limit")}, ensure_ascii=False)
     script = ("var M=" + msgs.replace("</", "<\\/") + ",LC=" + json.dumps(lcsrf) + ",timer=null;"
               "function show(c){document.getElementById('step1').hidden=true;document.getElementById('step2').hidden=false;"
@@ -3485,6 +3526,7 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
     else:
         qr_card = f'<div class="card"><h2>{t["qr_title"]}</h2><p>{t["qr_nohost"]}</p></div>'
     body = (f'<h1 style="margin-bottom:6px">{t["dev_title"]}</h1><p>{t["dev_hint"]}</p>{qr_card}'
+            f'{ca_download_card(lang)}'
             f'<div class="card"><h2>{t["dev_pending"]}</h2>{rows_p}</div>'
             f'<div class="card"><h2>{t["dev_approved"]}</h2>{rows_a}</div>'
             f'<a class="btn" href="/">{t["back"]}</a> <a class="btn" href="/devices">{t["refresh"]}</a>')
@@ -3697,6 +3739,22 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
+    def send_ca(self, lang: str) -> None:
+        data = ca_cert_bytes()
+        if data is None:
+            self.send_html(404, T[lang]["ca_missing"])
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "application/x-x509-ca-cert")
+        self.send_header("Content-Disposition", 'attachment; filename="locaidash-ca.crt"')
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        self.wfile.write(data)
+
     def send_static(self, path: str) -> None:
         fpath, ctype, cache = STATIC_FILES[path]
         try:
@@ -3790,6 +3848,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(204)
             self.send_header("Content-Length", "0")
             self.end_headers()
+            return
+        if path == "/ca.crt":
+            self.send_ca(lang)
             return
         paired = ctx["local"] or ctx["device"] is not None
         if path == "/pair":

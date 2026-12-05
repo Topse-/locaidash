@@ -357,6 +357,16 @@ class Engines(unittest.TestCase):
         def never(*a, **k):
             raise AssertionError("must not start/stop Basalt or Strata in tests")
         L.act_strata = L.act_basalt = never
+        # Do not touch a live Basalt/Strata on this machine (read-only health checks included).
+        cls._http_get = L.http_get
+        cls._strata_model = L.strata_model
+        def http_get(url, *a, **k):
+            u = str(url)
+            if f":{L.PORTS['basalt']}" in u or f":{L.PORTS['strata']}" in u:
+                return 0, b""
+            return cls._http_get(url, *a, **k)
+        L.http_get = http_get
+        L.strata_model = lambda: {}
         L.ENGINES[:] = []
         L._order_fix()
 
@@ -366,6 +376,8 @@ class Engines(unittest.TestCase):
             m.stop()
         L.gpu_holders = cls._gh
         L.act_strata, L.act_basalt = cls._st
+        L.http_get = cls._http_get
+        L.strata_model = cls._strata_model
         L.ENGINES[:] = []
         L._order_fix()
         L.DRY_RUN = True
@@ -1028,6 +1040,143 @@ class DeviceKeyAuth(unittest.TestCase):
         for secret in (ph.jar["aib_device"], ph.jar.get("aib_session", "-"), self.pw):
             self.assertNotIn(secret, log)
         self.assertIn("Anmeldung per Geraetekey", log)
+
+
+
+class CaDownload(unittest.TestCase):
+    """ /ca.crt serves only the public CA certificate, without login, never the private key. """
+    PHONE = "192.168.1.30"
+    CA = (
+        b"-----BEGIN CERTIFICATE-----\n"
+        b"MIIBLOCAidashTestCACertBytesOnlyXXXXXXXXXXXXXXXXXXXXXXXXXXXX\n"
+        b"-----END CERTIFICATE-----\n"
+    )
+    KEY = (
+        b"-----BEGIN PRIVATE KEY-----\n"
+        b"MIIBLOCAidashTestPrivateKeyMustNeverBeServedYYYYYYYYYYYYYYYY\n"
+        b"-----END PRIVATE KEY-----\n"
+    )
+
+    @classmethod
+    def setUpClass(cls):
+        import ipaddress
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(ipaddress.ip_network("192.168.0.0/16"))
+        cls.tls = TMP / "tls-ca-test"
+        cls.tls.mkdir(exist_ok=True)
+        cls.ca_path = cls.tls / "locaidash-ca.crt"
+        cls.key_path = cls.tls / "locaidash-ca.key"
+        cls.ca_path.write_bytes(cls.CA)
+        cls.key_path.write_bytes(cls.KEY)
+        cls._ca, cls._key = L.TLS_CA, L.TLS_KEY
+        L.TLS_CA, L.TLS_KEY = cls.ca_path, cls.key_path
+
+        class H(L.Handler):
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.host = f"127.0.0.1:{cls.port}"
+        cls.pw = (TMP / "pw.txt").read_text(encoding="utf-8").strip()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        L.ALLOWED_NETS[:] = cls._nets
+        L.TLS_CA, L.TLS_KEY = cls._ca, cls._key
+
+    def setUp(self):
+        L.TLS_CA, L.TLS_KEY = self.ca_path, self.key_path
+        self.ca_path.write_bytes(self.CA)
+        self.key_path.write_bytes(self.KEY)
+
+    def req(self, path, ip="192.168.1.30", headers=None, lang="de"):
+        h = {"Host": self.host, "X-Test-Client-IP": ip, "Accept-Language": lang}
+        h.update(headers or {})
+        c = HTTPConnection("127.0.0.1", self.port, timeout=15)
+        c.request("GET", path, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        hdrs = dict((k.lower(), v) for k, v in r.getheaders())
+        return r.status, hdrs, data
+
+    def test_serves_exact_ca_bytes_never_the_key(self):
+        st, h, data = self.req("/ca.crt")
+        self.assertEqual(st, 200)
+        self.assertEqual(data, self.CA)
+        self.assertEqual(h.get("content-type"), "application/x-x509-ca-cert")
+        self.assertIn("locaidash-ca.crt", h.get("content-disposition", ""))
+        self.assertNotIn(self.KEY, data)
+        self.assertNotIn(b"PRIVATE KEY", data)
+        self.assertIn(b"BEGIN CERTIFICATE", data)
+        # query string must not change the file
+        st2, _h, data2 = self.req("/ca.crt?path=locaidash-ca.key")
+        self.assertEqual((st2, data2), (200, self.CA))
+        # other paths must not yield the key
+        for path in ("/locaidash-ca.key", "/data/tls/locaidash-ca.key", "/ca.key",
+                     "/ca.crt/../locaidash-ca.key"):
+            _s, _h, body = self.req(path)
+            self.assertNotIn(self.KEY, body, path)
+            self.assertNotIn(b"PRIVATE KEY", body, path)
+
+    def test_404_when_missing(self):
+        missing = self.tls / "no-such-ca.crt"
+        L.TLS_CA = missing
+        st, _h, data = self.req("/ca.crt", lang="de")
+        self.assertEqual(st, 404)
+        self.assertIn("CA-Zertifikat nicht gefunden.", data.decode())
+        self.assertNotIn(self.KEY, data)
+        st, _h, data = self.req("/ca.crt", lang="en")
+        self.assertEqual(st, 404)
+        self.assertIn("CA certificate not found.", data.decode())
+
+    def test_refuses_if_path_is_the_key(self):
+        L.TLS_CA = self.key_path
+        st, _h, data = self.req("/ca.crt")
+        self.assertEqual(st, 404)
+        self.assertNotIn(self.KEY, data)
+        self.assertNotIn(b"PRIVATE KEY", data)
+
+    def test_pair_and_devices_pages_have_the_button(self):
+        st, _h, page = self.req("/pair")
+        self.assertEqual(st, 200)
+        html = page.decode()
+        self.assertIn('href="/ca.crt"', html)
+        self.assertIn("Zertifikat herunterladen", html)
+        self.assertIn("CA-Zertifikat", html)
+        # /devices needs a local login
+        pc = HTTPConnection("127.0.0.1", self.port, timeout=15)
+        def poke(method, path, body=None, headers=None, jar=None):
+            h = {"Host": self.host, "X-Test-Client-IP": "127.0.0.1", "Accept-Language": "en"}
+            if jar:
+                h["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
+            h.update(headers or {})
+            pc_ = HTTPConnection("127.0.0.1", self.port, timeout=15)
+            pc_.request(method, path, body=body, headers=h)
+            r = pc_.getresponse()
+            data = r.read()
+            jar = jar or {}
+            for k, v in r.getheaders():
+                if k.lower() == "set-cookie":
+                    name, val = v.split(";")[0].split("=", 1)
+                    if val and "Max-Age=0" not in v:
+                        jar[name] = val
+            return r.status, data, jar
+        st, page, jar = poke("GET", "/login")
+        from urllib.parse import urlencode
+        st, _d, jar = poke("POST", "/login", urlencode({"lcsrf": jar["aib_lcsrf"], "password": self.pw}),
+                           {"Content-Type": "application/x-www-form-urlencoded",
+                            "Origin": f"http://{self.host}"}, jar)
+        self.assertEqual(st, 303)
+        st, page, jar = poke("GET", "/devices", jar=jar)
+        self.assertEqual(st, 200)
+        html = page.decode()
+        self.assertIn('href="/ca.crt"', html)
+        self.assertIn("Download certificate", html)
+        self.assertIn("Certificate Trust Settings", html)
 
 
 if __name__ == "__main__":
