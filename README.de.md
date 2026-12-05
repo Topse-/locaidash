@@ -385,6 +385,14 @@ Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
   bereitstellt, lässt sich von hier nicht entladen und sperrt daher das Laden
   woanders, bis du ihn selbst beendest. Ein Modell, dessen VRAM-Schätzung den
   gesamten GPU-Speicher übersteigt, wird abgelehnt.
+- **Die Sperre „nur eine Engine“ lässt sich ausschalten**, für Rechner mit genug
+  VRAM: Seite *Quellen* → *Nur eine Engine hält ein Modell*, nur direkt am PC
+  (`127.0.0.1`), mit Sicherung von `config.json` (Schlüssel `engine_exclusive`,
+  Standard `true`). Ist sie aus, stoppt oder entlädt locAIdash vor dem Laden keine
+  andere Engine, und Basalt und Strata dürfen gleichzeitig laufen. Die VRAM-Prüfung
+  läuft weiter: Übersteigen belegter VRAM plus Schätzung des neuen Modells den
+  GPU-Speicher, gibt es eine Warnung (keine Sperre). Nur ein Modell, das größer
+  als der gesamte GPU-Speicher ist, wird weiterhin abgelehnt.
 - **Speed-Test** funktioniert mit jeder Engine, die den OpenAI-kompatiblen
   Endpunkt `/v1/chat/completions` bereitstellt, wenn kein Basalt- oder
   Strata-Modell geladen ist.
@@ -462,6 +470,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf der Seite *Quellen* am PC |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
 
 ## Lizenz

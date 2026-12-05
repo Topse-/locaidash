@@ -20,6 +20,10 @@ versioning: [SemVer](https://semver.org/).
   estimate; status blocks with an unload button for added engines.
 - Speed test for added engines that serve `/v1/chat/completions`.
 - Experimental hint on the *Sources* page (EN/DE).
+- The one-engine lock can be switched off (`engine_exclusive`, default `true`) on the
+  *Sources* page, only at the PC, with a `config.json` backup. When off, no other
+  engine is stopped or unloaded before a load (Basalt and Strata may run together)
+  and the VRAM check only warns (VRAM in use + new model's estimate vs. GPU memory).
 ### Changed
 - Only one engine holds a model across **all** engines (Basalt, Strata and added
   engines): locAIdash asks first, then unloads or stops the others through their
