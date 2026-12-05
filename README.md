@@ -215,11 +215,14 @@ Then restart locAIdash.
 
 ### Install the certificate on your phone (removes the browser warning)
 
-The pairing page and `/devices` have a *Download certificate* button. It serves
-only the public CA certificate from `/ca.crt` (`data/tls/locaidash-ca.crt`, or
-`tls.ca` if you set that path). The private key stays on the PC and is never
-offered. After a first visit you may have to accept the browser warning once,
-then you can download the file and install it.
+The pairing page, `/devices` and the *Logs & links* section on the dashboard
+(*Protokoll & Links*) have a *Download certificate* button. It serves only the
+public CA certificate from `/ca.crt` (`data/tls/locaidash-ca.crt`, or `tls.ca`
+if you set that path). The private key stays on the PC and is never offered.
+The button on the dashboard is visible to every signed-in role, including
+family (already-paired devices skip the pairing page). After a first visit you
+may have to accept the browser warning once, then you can download the file and
+install it.
 
 `make-cert.ps1` also copies the same public CA certificate to your Desktop as
 `locaidash-cert.crt`. You can transfer that file instead (USB, a cloud drive,
@@ -331,8 +334,9 @@ addresses instead of `127.0.0.1`, a hint points you to
 camera; the phone opens a one-time link (valid 10 minutes, usable once) and the
 request appears on the PC, marked *via QR*. It still has to be approved there.
 The link uses `pair_host` from `config.json`, or the first non-local entry in
-`allowed_hosts`. Both pages also offer *Download certificate* so you can install
-the public CA on the phone (see [HTTPS](#https)).
+`allowed_hosts`. The pairing page, `/devices` and *Logs & links* on the
+dashboard also offer *Download certificate* so you can install the public CA on
+the phone (see [HTTPS](#https)).
 
 ## Roles
 

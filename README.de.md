@@ -227,12 +227,14 @@ Anschließend locAIdash neu starten.
 
 ### Zertifikat auf dem Handy installieren (entfernt die Browser-Warnung)
 
-Auf der Kopplungsseite und auf `/devices` gibt es den Knopf *Zertifikat
-herunterladen*. Er liefert nur das öffentliche CA-Zertifikat unter `/ca.crt`
-(`data/tls/locaidash-ca.crt`, oder `tls.ca`, falls gesetzt). Der private Schlüssel
-bleibt auf dem PC und wird nie ausgeliefert. Beim ersten Aufruf musst du die
-Browser-Warnung einmal bestätigen, danach kannst du die Datei herunterladen und
-installieren.
+Auf der Kopplungsseite, auf `/devices` und in der Sektion *Protokoll & Links*
+auf dem Dashboard gibt es den Knopf *Zertifikat herunterladen*. Er liefert nur
+das öffentliche CA-Zertifikat unter `/ca.crt` (`data/tls/locaidash-ca.crt`, oder
+`tls.ca`, falls gesetzt). Der private Schlüssel bleibt auf dem PC und wird nie
+ausgeliefert. Auf dem Dashboard sehen den Knopf alle angemeldeten Rollen,
+einschließlich Familie (schon gekoppelte Geräte überspringen die
+Kopplungsseite). Beim ersten Aufruf musst du die Browser-Warnung einmal
+bestätigen, danach kannst du die Datei herunterladen und installieren.
 
 `make-cert.ps1` legt dasselbe öffentliche CA-Zertifikat zusätzlich als
 `locaidash-cert.crt` auf den Desktop. Du kannst diese Datei stattdessen übertragen
@@ -354,9 +356,10 @@ brauchst.
 scannen; das Handy öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nutzbar)
 und die Anfrage erscheint am PC mit dem Hinweis *via QR*. Freigeben musst du sie
 weiterhin dort. Der Link nutzt `pair_host` aus `config.json` oder den ersten
-nicht-lokalen Eintrag in `allowed_hosts`. Beide Seiten bieten außerdem
-*Zertifikat herunterladen* an, damit du die öffentliche CA auf dem Handy
-installieren kannst (siehe [HTTPS](#https)).
+nicht-lokalen Eintrag in `allowed_hosts`. Die Kopplungsseite, `/devices` und
+*Protokoll & Links* auf dem Dashboard bieten außerdem *Zertifikat herunterladen*
+an, damit du die öffentliche CA auf dem Handy installieren kannst (siehe
+[HTTPS](#https)).
 
 ## Rollen
 

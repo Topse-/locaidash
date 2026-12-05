@@ -25,12 +25,15 @@ versioning: [SemVer](https://semver.org/).
   Admins can turn them on/off and reorder them; family sees them read-only.
   Experimental, not yet sufficiently tested.
 - Experimental hint on the *Sources* page (EN/DE).
-- **Download the public CA certificate** from the pairing page and from `/devices`
+- **Download the public CA certificate** from the pairing page, from `/devices`
+  and from the *Logs & links* / *Protokoll & Links* section on the dashboard
   (`/ca.crt`, `Content-Type: application/x-x509-ca-cert`). No login required (a new
   phone needs it before it can trust the site), but still limited to the configured
   LAN/VPN. Only the public CA file is served (default `data/tls/locaidash-ca.crt`,
   or `tls.ca`); the private key is never offered. A short install hint is shown
-  (Android CA certificate, iPhone profile + Certificate Trust Settings).
+  (Android CA certificate, iPhone profile + Certificate Trust Settings). The
+  dashboard button is visible to every signed-in role, including family, because
+  already-paired devices are redirected away from the pairing page.
 - The one-engine lock can be switched off (`engine_exclusive`, default `true`) on the
   home screen (checkbox under the lock line) or the *Sources* page, with a
   `config.json` backup. Admins can change it from any device, including a phone
