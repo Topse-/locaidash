@@ -4,6 +4,13 @@
 
 # locAIdash
 
+> [!CAUTION]
+> **This is the `experimental` branch (v0.3.0-beta).** It contains new features
+> that are **not yet sufficiently tested**: added AI engines (Ollama, llama.cpp /
+> llama-swap, LM Studio, OpenAI-compatible), custom status tiles, a switchable
+> one-engine lock and a router-neutral button. The **stable version is on the
+> [`main`](../../tree/main) branch** (v0.2.0).
+
 <p align="center">
   <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-en.svg" alt="Buy me a coffee on Ko-fi"></a>
 </p>
