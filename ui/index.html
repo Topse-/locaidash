@@ -574,7 +574,7 @@ $("logSel").addEventListener("change", renderLogs);
 // ---- history graphs (inline SVG, no libraries)
 let histData = null, histH = 6;
 try { histH = +(localStorage.getItem("aib_hist_h") || 6); } catch(e) {}
-const SVGNS = "http://www.w3.org/2000/svg";
+const SVGNS = $("gTemp").namespaceURI;  // SVG namespace taken from the inline SVG (no URL literal)
 function drawChart(id, rows, series, lo, hi){
   const svg = $(id); while (svg.firstChild) svg.removeChild(svg.firstChild);
   if (!rows.length) return;
