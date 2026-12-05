@@ -1139,8 +1139,12 @@ def devices_save(d: dict) -> None:
     os.replace(tmp, DEVICE_STORE)
 
 
+# Device key = secrets.token_urlsafe(32) = 43 characters; only a sha256 hash is stored. Shorter values are never valid.
+DEVICE_KEY_LEN = 43
+
+
 def device_by_token(token: str | None, ip: str) -> dict | None:
-    if not token or len(token) < 20:
+    if not token or len(token) < DEVICE_KEY_LEN or len(token) > 128:
         return None
     h = _sha(token)
     with _DEV_LOCK:
@@ -3256,13 +3260,16 @@ def qr_svg(text: str, scale: int = 6, border: int = 4) -> str:
 T = {
     "de": {
         "login_title": "Anmelden", "password": "Passwort", "login_btn": "Anmelden",
+        "login_dev": "Dieses Gerät ist gekoppelt und hat einen eigenen Schlüssel. Du brauchst kein Passwort.",
+        "login_pw_admin": "Admin-Passwort (nur als Ersatz, optional)",
+        "err_pw_admin": "Passwort-Anmeldung ist nur für Admin-Geräte möglich.",
         "err_pw": "Falsches Passwort.", "err_lock": "Zu viele Fehlversuche. Bitte in {s} Minuten erneut versuchen.",
         "err_csrf": "Sitzung abgelaufen, bitte Seite neu laden.",
         "pair_title": "Neues Gerät", "pair_intro": "Dieses Gerät ist noch nicht freigegeben. Neue Geräte werden "
         "einmalig direkt am PC freigegeben.",
         "pair_btn": "Zugang anfragen", "pair_code": "Dein Code", "pair_wait": "Öffne am PC {scheme}://127.0.0.1:{port}/devices, "
         "melde dich an und gib das Gerät mit diesem Code frei. Diese Seite wartet automatisch.",
-        "pair_ok": "Freigegeben! Weiter zur Anmeldung …", "pair_rej": "Anfrage abgelehnt.",
+        "pair_ok": "Freigegeben! Du wirst angemeldet …", "pair_rej": "Anfrage abgelehnt.",
         "pair_exp": "Anfrage abgelaufen. Bitte neu anfragen.", "pair_limit": "Zu viele Anfragen. Bitte später erneut versuchen.",
         "dev_title": "Geräte", "dev_pending": "Wartende Anfragen", "dev_none_p": "Keine wartenden Anfragen.",
         "dev_approved": "Freigegebene Geräte", "dev_none_a": "Noch keine Geräte freigegeben.",
@@ -3296,13 +3303,16 @@ T = {
     },
     "en": {
         "login_title": "Sign in", "password": "Password", "login_btn": "Sign in",
+        "login_dev": "This device is paired and has its own key. You do not need a password.",
+        "login_pw_admin": "Admin password (fallback only, optional)",
+        "err_pw_admin": "Password sign-in is only possible for admin devices.",
         "err_pw": "Wrong password.", "err_lock": "Too many failed attempts. Please try again in {s} minutes.",
         "err_csrf": "Session expired, please reload the page.",
         "pair_title": "New device", "pair_intro": "This device is not approved yet. New devices must be approved "
         "once, directly at the PC.",
         "pair_btn": "Request access", "pair_code": "Your code", "pair_wait": "On the PC open {scheme}://127.0.0.1:{port}/devices, "
         "sign in and approve the device with this code. This page waits automatically.",
-        "pair_ok": "Approved! Continuing to sign-in …", "pair_rej": "Request rejected.",
+        "pair_ok": "Approved! Signing you in …", "pair_rej": "Request rejected.",
         "pair_exp": "Request expired. Please request again.", "pair_limit": "Too many requests. Please try again later.",
         "dev_title": "Devices", "dev_pending": "Pending requests", "dev_none_p": "No pending requests.",
         "dev_approved": "Approved devices", "dev_none_a": "No devices approved yet.",
@@ -3386,11 +3396,25 @@ def page_shell(lang: str, title: str, body: str, nonce: str, script: str = "", w
             f'<script nonce="{nonce}">{LANG_JS}{script}</script></body></html>')
 
 
-def login_page(lang: str, nonce: str, lcsrf: str, err: str = "") -> str:
+def login_mode(ctx: dict) -> str:
+    """local = the PC itself (password); admin / family = paired device (own key; password only as admin fallback)."""
+    if ctx["local"] or ctx.get("device") is None:
+        return "local"
+    return "admin" if device_role(ctx["device"]) == "admin" else "family"
+
+
+def login_page(lang: str, nonce: str, lcsrf: str, err: str = "", mode: str = "local") -> str:
     t = T[lang]
+    if mode == "local":
+        field = (f'<input type="password" name="password" placeholder="{t["password"]}" '
+                 f'autocomplete="current-password" autofocus required>')
+    else:
+        field = f'<p>{t["login_dev"]}</p>'
+        if mode == "admin":
+            field += (f'<input type="password" name="password" placeholder="{t["login_pw_admin"]}" '
+                      f'autocomplete="current-password">')
     body = (f'<form class="card" method="post" action="/login"><h1>{t["login_title"]}</h1>'
-            f'<input type="hidden" name="lcsrf" value="{lcsrf}">'
-            f'<input type="password" name="password" placeholder="{t["password"]}" autocomplete="current-password" autofocus required>'
+            f'<input type="hidden" name="lcsrf" value="{lcsrf}">{field}'
             f'<button class="primary" type="submit">{t["login_btn"]}</button><div class="err">{htmlmod.escape(err)}</div></form>')
     return page_shell(lang, t["login_title"], body, nonce)
 
@@ -3590,6 +3614,7 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
 
 # ---------------------------------------------------------------- HTTP
 COOKIE_SESSION, COOKIE_DEVICE, COOKIE_PAIR, COOKIE_LCSRF = "aib_session", "aib_device", "aib_pair", "aib_lcsrf"
+COOKIE_NOAUTO = "aib_noauto"   # set by "Sign out": no automatic key sign-in until the user signs in again
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -3815,9 +3840,19 @@ class Handler(BaseHTTPRequestHandler):
                 self.redirect("/pair")
             return
         if path == "/login":
+            if not ctx["local"] and ctx["device"] is not None:
+                if self.session(ctx):
+                    self.redirect("/")
+                    return
+                if not self.cookie(COOKIE_NOAUTO):
+                    # paired device: its own random key (cookie) is the credential, no password
+                    token, _s = session_new(False, ctx["device"]["id"])
+                    log_action(f"Anmeldung per Geraetekey von {ctx['ip']} ({ctx['device'].get('label', '')})")
+                    self.redirect("/", [self.mk_cookie(COOKIE_SESSION, token, SESSION_TTL)])
+                    return
             nonce = secrets.token_urlsafe(16)
             lc, ck = self.lcsrf()
-            self.send_html(200, login_page(lang, nonce, lc), nonce, ck)
+            self.send_html(200, login_page(lang, nonce, lc, mode=login_mode(ctx)), nonce, ck)
             return
         s = self.session(ctx)
         if not s:
@@ -3917,7 +3952,10 @@ class Handler(BaseHTTPRequestHandler):
             tok = self.cookie(COOKIE_SESSION)
             with LOCK:
                 SESSIONS.pop(tok or "", None)
-            self.send_json(200, {"ok": True}, [self.mk_cookie(COOKIE_SESSION, "", 0)])
+            ck = [self.mk_cookie(COOKIE_SESSION, "", 0)]
+            if not ctx["local"]:
+                ck.append(self.mk_cookie(COOKIE_NOAUTO, "1", SESSION_TTL))
+            self.send_json(200, {"ok": True}, ck)
             return
         if path == "/api/action":
             try:
@@ -3998,14 +4036,27 @@ class Handler(BaseHTTPRequestHandler):
         body = self.read_body().decode("utf-8", "replace")
         form = parse_qs(body)
         lc, ck = self.lcsrf()
+        mode = login_mode(ctx)
         if not self.lcsrf_ok((form.get("lcsrf") or [""])[0]):
-            self.send_html(403, login_page(lang, nonce, lc, T[lang]["err_csrf"]), nonce, ck)
-            return
-        wait = login_locked(ip, local)
-        if wait:
-            self.send_html(429, login_page(lang, nonce, lc, T[lang]["err_lock"].format(s=max(1, wait // 60))), nonce, ck)
+            self.send_html(403, login_page(lang, nonce, lc, T[lang]["err_csrf"], mode), nonce, ck)
             return
         pw = (form.get("password") or [""])[0]
+        if not local:
+            dev = ctx["device"]
+            if not pw:
+                # sign in with this device's own key (already checked by the gate); role comes from the device record
+                token, _s = session_new(False, dev["id"])
+                log_action(f"Anmeldung per Geraetekey von {ip} ({dev.get('label', '')})")
+                self.redirect("/", [self.mk_cookie(COOKIE_SESSION, token, SESSION_TTL), self.mk_cookie(COOKIE_NOAUTO, "", 0)])
+                return
+            if device_role(dev) != "admin":
+                log_action(f"Abgelehnt: Passwort-Anmeldung von {ip} (Geraet ohne Admin-Rolle)")
+                self.send_html(403, login_page(lang, nonce, lc, T[lang]["err_pw_admin"], mode), nonce, ck)
+                return
+        wait = login_locked(ip, local)
+        if wait:
+            self.send_html(429, login_page(lang, nonce, lc, T[lang]["err_lock"].format(s=max(1, wait // 60)), mode), nonce, ck)
+            return
         try:
             real = read_password()
         except Exception:
@@ -4016,12 +4067,12 @@ class Handler(BaseHTTPRequestHandler):
             token, _s = session_new(local, None if local else ctx["device"]["id"])
             who = "localhost" if local else ctx["device"].get("label", "")
             log_action(f"Anmeldung OK von {ip} ({who})")
-            self.redirect("/", [self.mk_cookie(COOKIE_SESSION, token, SESSION_TTL)])
+            self.redirect("/", [self.mk_cookie(COOKIE_SESSION, token, SESSION_TTL), self.mk_cookie(COOKIE_NOAUTO, "", 0)])
         else:
             login_fail(ip, local)
             log_action(f"Anmeldung fehlgeschlagen von {ip}")
             time.sleep(1)
-            self.send_html(401, login_page(lang, nonce, lc, T[lang]["err_pw"]), nonce, ck)
+            self.send_html(401, login_page(lang, nonce, lc, T[lang]["err_pw"], mode), nonce, ck)
 
 
 def main() -> None:

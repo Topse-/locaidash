@@ -720,5 +720,315 @@ class ExclusiveHttp(unittest.TestCase):
         self.assertNotIn("brauchst du keinen Code", data.decode())
 
 
+class DeviceKeyAuth(unittest.TestCase):
+    """End to end, in process: per-device random keys instead of the shared password for paired devices.
+    Remote clients are simulated with the X-Test-Client-IP header; loopback is the PC itself."""
+    PHONE, TABLET = "192.168.1.20", "192.168.1.21"
+
+    @classmethod
+    def setUpClass(cls):
+        import ipaddress
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(ipaddress.ip_network("192.168.0.0/16"))
+
+        class H(L.Handler):
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.host = f"127.0.0.1:{cls.port}"
+        cls.pw = (TMP / "pw.txt").read_text(encoding="utf-8").strip()   # never printed
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        L.ALLOWED_NETS[:] = cls._nets
+
+    def setUp(self):
+        L.devices_save({"devices": []})
+        L.PENDING.clear()
+        L.PAIR_REQ.clear()
+        L.SESSIONS.clear()
+        L.FAILS.clear()
+        L.GLOBAL_FAILS.clear()
+        self.bodies = []          # every response body, to prove the key never leaks
+
+    # ---- tiny browser
+    class Client:
+        def __init__(self, t, ip):
+            self.t, self.ip, self.jar, self.last_headers = t, ip, {}, []
+
+        def req(self, method, path, body=None, headers=None, cookies=True):
+            h = {"Host": self.t.host, "X-Test-Client-IP": self.ip}
+            if cookies and self.jar:
+                h["Cookie"] = "; ".join(f"{k}={v}" for k, v in self.jar.items())
+            h.update(headers or {})
+            c = HTTPConnection("127.0.0.1", self.t.port, timeout=15)
+            c.request(method, path, body=body, headers=h)
+            r = c.getresponse()
+            data = r.read()
+            self.last_headers = r.getheaders()
+            for k, v in self.last_headers:
+                if k.lower() == "set-cookie":
+                    name, val = v.split(";")[0].split("=", 1)
+                    if val and "Max-Age=0" not in v:
+                        self.jar[name] = val
+                    else:
+                        self.jar.pop(name, None)
+            self.t.bodies.append(data)
+            return r.status, dict((k.lower(), v) for k, v in self.last_headers), data
+
+        def set_cookies(self):
+            return [v for k, v in self.last_headers if k.lower() == "set-cookie"]
+
+        def post_json(self, path, obj, csrf):
+            return self.req("POST", path, json.dumps(obj), {"Content-Type": "application/json", "X-CSRF-Token": csrf,
+                                                             "Origin": f"http://{self.t.host}"})
+
+        def post_form(self, path, fields):
+            from urllib.parse import urlencode
+            return self.req("POST", path, urlencode(fields), {"Content-Type": "application/x-www-form-urlencoded",
+                                                              "Origin": f"http://{self.t.host}"})
+
+    def client(self, ip):
+        return self.Client(self, ip)
+
+    def pc_session(self):
+        """The PC itself (loopback): password sign-in, returns (client, csrf)."""
+        import re
+        pc = self.client("127.0.0.1")
+        pc.req("GET", "/login")
+        st, _h, _d = pc.post_form("/login", {"lcsrf": pc.jar["aib_lcsrf"], "password": self.pw})
+        self.assertEqual(st, 303)
+        _s, _h, d = pc.req("GET", "/")
+        return pc, json.loads(re.search(r"const BOOT = (\{.*?\});\n", d.decode()).group(1))["csrf"]
+
+    def pair(self, ip, role="admin", label="Test", via_pending=None):
+        """Phone requests access, the PC approves with a role, the phone picks up its key. Returns the phone client."""
+        ph = self.client(ip)
+        ph.req("GET", "/pair")
+        st, _h, d = ph.req("POST", "/pair/request", headers={"X-Login-CSRF": ph.jar["aib_lcsrf"]})
+        self.assertEqual(st, 200, d)
+        pid = [k for k, v in L.PENDING.items() if v["ip"] == ip and v["status"] == "pending"][-1]
+        pc, csrf = self.pc_session()
+        pc.post_form("/devices/approve", {"csrf": csrf, "id": pid, "label": label, "role": role})
+        return ph, pc, csrf
+
+    def pickup(self, ph):
+        old = L.TLS_ENABLED
+        L.TLS_ENABLED = True          # the flags of a real HTTPS instance
+        try:
+            return ph.req("GET", "/pair/status")
+        finally:
+            L.TLS_ENABLED = old
+
+    def role_of(self, ph):
+        import re
+        st, _h, d = ph.req("GET", "/")
+        self.assertEqual(st, 200)
+        return json.loads(re.search(r"const BOOT = (\{.*?\});\n", d.decode()).group(1))
+
+    # ---- tests
+    def test_pairing_key_pickup_once_and_cookie_flags(self):
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        st, h, d = self.pickup(ph)
+        self.assertEqual((st, json.loads(d)["status"]), (200, "approved"))
+        key = ph.jar["aib_device"]
+        self.assertGreaterEqual(len(key), 43)                       # token_urlsafe(32)
+        ck = [c for c in ph.set_cookies() if c.startswith("aib_device=")][0]
+        for flag in ("HttpOnly", "Secure", "SameSite=Strict", f"Max-Age={365 * 86400}"):
+            self.assertIn(flag, ck)
+        # the key is not in the response body, not in the device store (hash only) and not in the log
+        self.assertNotIn(key.encode(), d)
+        store = L.DEVICE_STORE.read_text(encoding="utf-8")
+        self.assertNotIn(key, store)
+        self.assertIn(L._sha(key), store)
+        # pickup cannot be repeated: the pending request is gone
+        ph2 = self.client(self.PHONE)
+        ph2.jar["aib_pair"] = "x"          # even with the old pair cookie value
+        for jar in ({"aib_pair": ph.jar.get("aib_pair", "")}, {}):
+            c2 = self.client(self.PHONE)
+            c2.jar.update(jar)
+            st, h, d = c2.req("GET", "/pair/status")
+            self.assertNotIn("aib_device", c2.jar)
+            self.assertNotEqual(json.loads(d)["status"], "approved")
+
+    def test_pickup_is_bound_to_the_request_secret(self):
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        pid = [k for k, v in L.PENDING.items() if v["status"] == "approved"][-1]
+        thief = self.client(self.TABLET)
+        for forged in (f"{pid}.wrong-secret-value", f"{pid}.", "nodot", f"{'0' * 16}.{'a' * 43}"):
+            thief.jar["aib_pair"] = forged
+            st, h, d = thief.req("GET", "/pair/status")
+            self.assertNotIn("aib_device", thief.jar, forged)
+            self.assertNotEqual(json.loads(d)["status"], "approved")
+        st, h, d = self.pickup(ph)                                  # the rightful phone still gets it
+        self.assertEqual(json.loads(d)["status"], "approved")
+        self.assertIn("aib_device", ph.jar)
+
+    def test_key_signs_in_without_password_and_enforces_role(self):
+        for role in ("admin", "family"):
+            L.devices_save({"devices": []}); L.PENDING.clear(); L.SESSIONS.clear()
+            ph, pc, csrf = self.pair(self.PHONE, role, role)
+            self.pickup(ph)
+            # not signed in yet: the app redirects to /login, which signs the device in by its key (no password)
+            st, h, _d = ph.req("GET", "/")
+            self.assertEqual((st, h["location"]), (303, "/login"))
+            st, h, _d = ph.req("GET", "/login")
+            self.assertEqual((st, h["location"]), (303, "/"))
+            self.assertIn("aib_session", ph.jar)
+            boot = self.role_of(ph)
+            self.assertEqual(boot["role"], role)
+            self.assertNotIn(ph.jar["aib_device"].encode(), b"".join(self.bodies))
+            st, _h, _d = ph.post_json("/api/action", {"action": "power_shutdown"}, boot["csrf"])
+            self.assertEqual(st, 200 if role == "admin" else 403)   # dry run: nothing is shut down
+            st, _h, _d = ph.req("GET", "/api/logs")
+            self.assertEqual(st, 200 if role == "admin" else 403)
+            # nobody on a remote device reaches /devices or role changes, not even an admin
+            st, _h, _d = ph.req("GET", "/devices")
+            self.assertEqual(st, 403)
+            dev_id = L.devices_load()["devices"][0]["id"]
+            st, _h, _d = ph.post_form("/devices/role", {"csrf": boot["csrf"], "id": dev_id, "role": "admin"})
+            self.assertEqual(st, 403)
+            st, _h, _d = ph.post_form("/devices/approve", {"csrf": boot["csrf"], "id": "x", "role": "admin"})
+            self.assertEqual(st, 403)
+            self.assertEqual(L.device_role(L.devices_load()["devices"][0]), role)
+            # CSRF is still required
+            st, _h, _d = ph.req("POST", "/api/action", json.dumps({"action": "owui_restart"}), {"Content-Type": "application/json"})
+            self.assertEqual(st, 403)
+
+    def test_revoke_kills_access_immediately(self):
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        self.pickup(ph)
+        ph.req("GET", "/login")
+        self.assertEqual(self.role_of(ph)["role"], "admin")
+        dev_id = L.devices_load()["devices"][0]["id"]
+        pc.post_form("/devices/revoke", {"csrf": csrf, "id": dev_id})
+        self.assertEqual(L.devices_load()["devices"], [])
+        st, h, _d = ph.req("GET", "/")                               # the live session is dead too
+        self.assertEqual((st, h["location"]), (303, "/pair"))
+        st, _h, _d = ph.req("GET", "/api/status")
+        self.assertEqual(st, 401)
+        st, h, _d = ph.req("GET", "/login")                          # and the key no longer signs in
+        self.assertEqual((st, h["location"]), (303, "/pair"))
+        self.assertNotIn("aib_session", [k for k, v in ph.set_cookies()] )
+
+    def test_wrong_or_forged_keys_are_rejected(self):
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        self.pickup(ph)
+        key = ph.jar["aib_device"]
+        stored = L.devices_load()["devices"][0]["hash"]
+        forged = ["x" * 43, key[:-1] + ("A" if key[-1] != "A" else "B"), key[:40], key + "x", stored,
+                  L._sha(key), secrets.token_urlsafe(32), "", "a" * 500]
+        for f in forged:
+            c = self.client(self.TABLET)
+            c.jar["aib_device"] = f
+            st, h, _d = c.req("GET", "/login")
+            self.assertEqual((st, h.get("location")), (303, "/pair"), f[:8])
+            self.assertNotIn("aib_session", c.jar)
+            st, _h, _d = c.req("GET", "/api/status")
+            self.assertEqual(st, 401)
+            st, _h, _d = c.post_json("/api/action", {"action": "owui_restart"}, "x" * 32)
+            self.assertEqual(st, 403)
+        # a valid key only works with a session that belongs to the same device
+        other, pc2, _c = self.pair(self.TABLET, "family", "Tablet")
+        self.pickup(other)
+        ph.req("GET", "/login")
+        other.jar["aib_session"] = ph.jar["aib_session"]             # session of the phone, key of the tablet
+        st, h, _d = other.req("GET", "/")
+        self.assertEqual((st, h["location"]), (303, "/login"))
+
+    def test_password_is_only_an_admin_fallback_and_never_raises_the_role(self):
+        from urllib.parse import urlencode
+        ad, pc, csrf = self.pair(self.PHONE, "admin", "Admin")
+        self.pickup(ad)
+        fam, pc2, _c = self.pair(self.TABLET, "family", "Familie")
+        self.pickup(fam)
+        # sign out -> no automatic key sign-in until the user signs in again
+        ad.req("GET", "/login")
+        boot = self.role_of(ad)
+        st, h, _d = ad.post_json("/logout", {}, boot["csrf"])
+        self.assertEqual(st, 200)
+        self.assertIn("aib_noauto", ad.jar)
+        st, h, d = ad.req("GET", "/login")
+        self.assertEqual(st, 200)
+        self.assertIn(b'type="password"', d)                         # admin: optional password field
+        self.assertNotIn("aib_session", ad.jar)
+        # admin: correct password works, wrong one fails
+        st, h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": "wrong-" + self.pw})
+        self.assertEqual(st, 401)
+        st, h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": self.pw})
+        self.assertEqual((st, h["location"]), (303, "/"))
+        self.assertEqual(self.role_of(ad)["role"], "admin")
+        # admin: empty password = key sign-in
+        ad.req("POST", "/logout", json.dumps({}), {"Content-Type": "application/json", "X-CSRF-Token": self.role_of(ad)["csrf"]})
+        ad.jar.pop("aib_session", None)
+        ad.req("GET", "/login")
+        st, h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": ""})
+        self.assertEqual((st, h["location"]), (303, "/"))
+        # family: the page has no password field and a password login is refused, even with the right password
+        fam.req("GET", "/login")                                     # auto sign-in
+        fb = self.role_of(fam)
+        fam.post_json("/logout", {}, fb["csrf"])
+        st, _h, d = fam.req("GET", "/login")
+        self.assertEqual(st, 200)
+        self.assertNotIn(b'type="password"', d)
+        st, _h, _d = fam.post_form("/login", {"lcsrf": fam.jar["aib_lcsrf"], "password": self.pw})
+        self.assertEqual(st, 403)
+        self.assertNotIn("aib_session", fam.jar)
+        st, _h, _d = fam.post_form("/login", {"lcsrf": fam.jar["aib_lcsrf"], "password": ""})   # own key still works
+        self.assertEqual(st, 303)
+        self.assertEqual(self.role_of(fam)["role"], "family")
+        roles = {d["label"]: L.device_role(d) for d in L.devices_load()["devices"]}
+        self.assertEqual(roles, {"Admin": "admin", "Familie": "family"})
+        # a device that is not paired cannot sign in with the password at all
+        stranger = self.client("192.168.1.99")
+        stranger.req("GET", "/login")
+        st, _h, _d = stranger.post_form("/login", {"lcsrf": stranger.jar.get("aib_lcsrf", "x"), "password": self.pw})
+        self.assertIn(st, (303, 403))
+        self.assertNotIn("aib_session", stranger.jar)
+        st, _h, _d = stranger.req("GET", "/api/status")
+        self.assertEqual(st, 401)
+
+    def test_pc_itself_still_needs_the_password(self):
+        pc = self.client("127.0.0.1")
+        st, h, d = pc.req("GET", "/login")
+        self.assertEqual(st, 200)
+        self.assertIn(b'type="password"', d)
+        st, _h, _d = pc.post_form("/login", {"lcsrf": pc.jar["aib_lcsrf"], "password": ""})
+        self.assertEqual(st, 401)
+        self.assertNotIn("aib_session", pc.jar)
+        self.pc_session()
+
+    def test_old_devices_keep_working(self):
+        old_key = secrets.token_urlsafe(32)                          # how v0.1/v0.2 issued keys
+        L.devices_save({"devices": [{"id": "abc123", "label": "Altes Handy", "hash": L._sha(old_key), "created": "x",
+                                     "created_ip": self.PHONE, "last_seen": "", "last_seen_ts": 0, "last_ip": self.PHONE}]})
+        ph = self.client(self.PHONE)
+        ph.jar["aib_device"] = old_key
+        st, h, _d = ph.req("GET", "/login")
+        self.assertEqual((st, h["location"]), (303, "/"))
+        self.assertEqual(self.role_of(ph)["role"], "admin")          # no role = admin, as before
+        short = secrets.token_urlsafe(22)                            # shorter than any issued key
+        L.devices_save({"devices": [{"id": "s1", "label": "kurz", "hash": L._sha(short), "role": "admin"}]})
+        c = self.client(self.PHONE)
+        c.jar["aib_device"] = short
+        st, h, _d = c.req("GET", "/login")
+        self.assertEqual((st, h["location"]), (303, "/pair"))
+
+    def test_no_key_or_password_in_the_log(self):
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        self.pickup(ph)
+        ph.req("GET", "/login")
+        ph.post_form("/login", {"lcsrf": ph.jar["aib_lcsrf"], "password": "wrong-" + self.pw})
+        log = L.ACTION_LOG.read_text(encoding="utf-8")
+        for secret in (ph.jar["aib_device"], ph.jar.get("aib_session", "-"), self.pw):
+            self.assertNotIn(secret, log)
+        self.assertIn("Anmeldung per Geraetekey", log)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
