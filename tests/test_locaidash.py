@@ -9,7 +9,9 @@ import os
 import secrets
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="locaidash-test-"))
@@ -153,6 +155,232 @@ class T(unittest.TestCase):
         cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
         self.assertEqual((cfg["paths"]["owui_dir"], cfg["ports"]["owui"]), (str(TMP), 3001))
         self.assertEqual(cfg["password_file"], CFG["password_file"])   # rest of the file untouched
+
+
+
+# ---- mock engines (standard library HTTP server on 127.0.0.1, random port). They answer the documented
+# endpoints of each engine type so the real load/unload code paths run without touching real engines.
+class Mock:
+    def __init__(self, typ, models, loaded=()):
+        self.typ, self.models, self.loaded, self.calls = typ, dict(models), list(loaded), []
+        mock = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, obj):
+                d = json.dumps(obj).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(d)))
+                self.end_headers()
+                self.wfile.write(d)
+
+            def do_GET(self):
+                mock.calls.append(("GET", self.path, None))
+                self._send(*mock.get(self.path))
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"null")
+                mock.calls.append(("POST", self.path, body))
+                self._send(*mock.post(self.path, body))
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def get(self, p):
+        t, M = self.typ, self.models
+        if t == "ollama" and p == "/api/ps":
+            return 200, {"models": [{"name": m, "size_vram": M[m]} for m in self.loaded]}
+        if t == "ollama" and p == "/api/tags":
+            return 200, {"models": [{"name": m, "size": s} for m, s in M.items()]}
+        if t == "lmstudio" and p == "/api/v1/models":
+            return 200, {"models": [{"key": m, "type": "llm", "size_bytes": s,
+                                     "loaded_instances": [{"id": m}] if m in self.loaded else []} for m, s in M.items()]}
+        if t == "llamaswap" and p == "/running":
+            return 200, {"running": [{"model": m, "state": "ready"} for m in self.loaded]}
+        if t in ("llamaswap", "openai") and p == "/v1/models":
+            return 200, {"object": "list", "data": [{"id": m} for m in M]}
+        return 404, {}
+
+    def post(self, p, b):
+        t = self.typ
+        if t == "ollama" and p == "/api/generate":
+            if b.get("keep_alive") == 0:
+                self.loaded = [m for m in self.loaded if m != b["model"]]
+            elif b["model"] in self.models:
+                self.loaded = [b["model"]]
+            else:
+                return 404, {}
+            return 200, {"done": True}
+        if t == "lmstudio" and p == "/api/v1/models/load":
+            self.loaded = [b["model"]]
+            return 200, {"instance_id": b["model"], "status": "loaded"}
+        if t == "lmstudio" and p == "/api/v1/models/unload":
+            self.loaded = [m for m in self.loaded if m != b["instance_id"]]
+            return 200, {"instance_id": b["instance_id"]}
+        if t == "llamaswap" and p == "/v1/chat/completions":
+            self.loaded = [b["model"]]
+            return 200, {"choices": [{"message": {"content": "ok"}}]}
+        if t == "llamaswap" and p == "/api/models/unload":
+            self.loaded = []
+            return 200, {"msg": "ok"}
+        return 404, {}
+
+    def stop(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+
+
+GIB = 2**30
+
+
+class Engines(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ol = Mock("ollama", {"qwen3:8b": 5 * GIB, "huge:70b": 40 * GIB}, loaded=["qwen3:8b"])
+        cls.lm = Mock("lmstudio", {"gemma-3-12b": 7 * GIB})
+        cls.sw = Mock("llamaswap", {"coder": 0, "chat": 0})
+        cls.oa = Mock("openai", {"served-model": 0})
+        cls._gh = L.gpu_holders
+        cls._st = L.act_strata, L.act_basalt
+        L.gpu_holders = lambda: {"strata_procs": [], "strata_serving": False, "strata_holds": False, "basalt_holds": False}
+
+        def never(*a, **k):
+            raise AssertionError("must not start/stop Basalt or Strata in tests")
+        L.act_strata = L.act_basalt = never
+        L.ENGINES[:] = []
+        L._order_fix()
+
+    @classmethod
+    def tearDownClass(cls):
+        for m in (cls.ol, cls.lm, cls.sw, cls.oa):
+            m.stop()
+        L.gpu_holders = cls._gh
+        L.act_strata, L.act_basalt = cls._st
+        L.ENGINES[:] = []
+        L._order_fix()
+        L.DRY_RUN = True
+
+    def setUp(self):
+        L.DRY_RUN = True
+
+    def add(self, typ, port, name=None):
+        r = L.sources_engine({"op": "add", "type": typ, "name": name or typ, "base_url": f"http://127.0.0.1:{port}"})
+        self.assertTrue(r["ok"], r)
+        return r["id"]
+
+    def test_1_validation(self):
+        bad = [{"type": "shell", "name": "x", "base_url": "http://127.0.0.1:1"},
+               {"type": "ollama", "name": "x", "base_url": "http://192.168.1.5:11434"},
+               {"type": "ollama", "name": "x", "base_url": "https://127.0.0.1:11434"},
+               {"type": "ollama", "name": "x", "base_url": "http://127.0.0.1:11434/api"},
+               {"type": "ollama", "name": "x", "base_url": "http://127.0.0.1:70000"},
+               {"type": "ollama", "name": "x", "base_url": f"http://127.0.0.1:{L.PORT}"},
+               {"type": "ollama", "name": "<script>", "base_url": "http://127.0.0.1:11434"},
+               {"type": "ollama", "name": "", "base_url": "http://127.0.0.1:11434"},
+               {"type": "ollama", "name": "x", "base_url": "http://127.0.0.1:11434", "api_key_file": "relative.txt"},
+               {"type": "ollama", "name": "x", "base_url": "http://127.0.0.1:11434", "command": "calc.exe",
+                "api_key_file": str(TMP / "missing.txt")}]
+        for b in bad:
+            self.assertFalse(L.sources_engine({"op": "add", **b})["ok"], b)
+        self.assertFalse(L.sources_engine({"op": "run"})["ok"])
+        self.assertEqual(L.ENGINES, [])
+
+    def test_2_add_probe_dry_run(self):
+        oid = self.add("ollama", self.ol.port, "WSL Ollama")
+        self.assertEqual(oid, "ollama-1")
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["engines"][0]["base_url"], f"http://127.0.0.1:{self.ol.port}")
+        self.assertNotIn("command", json.dumps(cfg["engines"]))
+        self.assertFalse(L.sources_engine({"op": "add", "type": "ollama", "name": "dup",
+                                           "base_url": f"http://localhost:{self.ol.port}/"})["ok"])   # same port twice
+        e = L.engine_by_id(oid)
+        pr = L.engine_probe(e, full=True)
+        self.assertTrue(pr["up"])
+        self.assertEqual(pr["loaded"], ["qwen3:8b"])
+        self.assertEqual({m["id"] for m in pr["models"]}, {"qwen3:8b", "huge:70b"})
+        self.assertEqual(pr["vram_mib"], 5 * 1024)
+        # dry run: plans only, nothing is sent
+        n = len(self.ol.calls)
+        r = L.act_engine_unload({"engine": oid})
+        self.assertTrue(r["dry_run"])
+        self.assertIn('"keep_alive": 0', r["message"])
+        self.assertFalse([c for c in self.ol.calls[n:] if c[0] == "POST"])
+        self.assertFalse(L.act_engine_load({"engine": oid, "model": "huge:70b"})["ok"])       # VRAM check
+        self.assertFalse(L.act_engine_load({"engine": oid, "model": "nope"})["ok"])
+        self.assertEqual(L.ENGINES[0]["id"], oid)
+        self.assertIn(oid, L.sources_payload(True)["sources"][-1]["id"])
+        self.assertTrue(any(x["id"] == oid for x in L.models_payload()["engines"]))
+
+    def test_3_exclusive_real_paths_against_mocks(self):
+        lid = self.add("lmstudio", self.lm.port)
+        sid = self.add("llamaswap", self.sw.port)
+        oid = "ollama-1"
+        # LM Studio load while Ollama holds a model -> confirm first
+        r = L.act_engine_load({"engine": lid, "model": "gemma-3-12b"})
+        self.assertTrue(r.get("needs_confirm"), r)
+        self.assertEqual(r["others"], ["WSL Ollama"])
+        r = L.act_engine_load({"engine": lid, "model": "gemma-3-12b", "unload_other": True})
+        self.assertTrue(r["dry_run"])
+        self.assertIn("/api/v1/models/load", r["message"])
+        self.assertEqual(self.ol.loaded, ["qwen3:8b"])      # still untouched
+        # now the real code paths, only against the mocks
+        L.DRY_RUN = False
+        r = L.act_engine_load({"engine": lid, "model": "gemma-3-12b", "unload_other": True})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((self.ol.loaded, self.lm.loaded), ([], ["gemma-3-12b"]))
+        self.assertIn(("POST", "/api/generate", {"model": "qwen3:8b", "keep_alive": 0}), self.ol.calls)
+        r = L.act_engine_load({"engine": sid, "model": "coder", "unload_other": True})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((self.lm.loaded, self.sw.loaded), ([], ["coder"]))
+        self.assertIn(("POST", "/api/v1/models/unload", {"instance_id": "gemma-3-12b"}), self.lm.calls)
+        r = L.act_engine_load({"engine": oid, "model": "qwen3:8b", "unload_other": True})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual((self.sw.loaded, self.ol.loaded), ([], ["qwen3:8b"]))
+        self.assertIn(("POST", "/api/models/unload", None), self.sw.calls)
+        self.assertIn(("POST", "/api/generate", {"model": "qwen3:8b", "prompt": "", "keep_alive": -1}), self.ol.calls)
+        L.DRY_RUN = True
+        r = L.speed_test()                                  # falls back to the user-added engine
+        self.assertEqual((r.get("engine"), r.get("model"), r.get("dry_run")), ("WSL Ollama", "qwen3:8b", True), r)
+        L.DRY_RUN = False
+        r = L.act_engine_unload({"engine": oid})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.ol.loaded, [])
+        # an OpenAI-compatible server cannot be unloaded from here -> it blocks loads elsewhere
+        aid = self.add("openai", self.oa.port)
+        self.assertFalse(L.act_engine_load({"engine": aid, "model": "served-model"})["ok"])   # no load for this type
+        r = L.act_engine_load({"engine": oid, "model": "qwen3:8b", "unload_other": True})
+        self.assertFalse(r["ok"])
+        self.assertIn("Gesperrt", r["message"])
+        self.assertEqual(self.ol.loaded, [])
+        self.assertIn("Locked", L.tr(r["message"], "en"))
+        self.assertTrue(L.sources_engine({"op": "delete", "id": aid})["ok"])
+        L.DRY_RUN = True
+
+    def test_4_edit_delete_sources_state(self):
+        ids = L.source_ids()
+        self.assertIn("ollama-1", ids)
+        order = list(reversed(ids))
+        r = L.sources_set_state({"order": order, "enabled": {"ollama-1": False}})
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(L.source_enabled("ollama-1"))
+        self.assertNotIn("ollama-1", [e["id"] for e in L.engines_status()])
+        self.assertFalse(L.sources_set_state({"order": order + ["evil"], "enabled": {}})["ok"])
+        r = L.sources_engine({"op": "edit", "id": "ollama-1", "name": "Ollama (WSL)", "base_url": f"http://localhost:{self.ol.port}"})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(L.engine_by_id("ollama-1")["base_url"], f"http://localhost:{self.ol.port}")
+        self.assertFalse(L.sources_engine({"op": "edit", "id": "ollama-1", "name": "x", "base_url": "http://example.com:80"})["ok"])
+        for eid in [e["id"] for e in list(L.ENGINES)]:
+            self.assertTrue(L.sources_engine({"op": "delete", "id": eid})["ok"])
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["engines"], [])
+        self.assertNotIn("ollama-1", cfg["sources"]["order"])
+        self.assertEqual(sorted(L.source_ids()), sorted(L.SOURCE_TYPES))
+        self.assertTrue(len(list(TMP.glob("config.json.bak-*"))) >= 5)
 
 
 if __name__ == "__main__":
