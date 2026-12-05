@@ -137,11 +137,17 @@ class T(unittest.TestCase):
     def test_basalt_env_path(self):
         seen = {}
         sp, old_env = L.spawn_hidden, dict(os.environ)
-        L.spawn_hidden = lambda cmd, cwd, log, env=None: seen.update(env=env) or 1
+        L.spawn_hidden = lambda cmd, cwd, log, env=None: seen.update(env=env, cmd=cmd) or 1
         try:
             os.environ.pop("PATH", None)
             os.environ["Path"] = "C:\\Windows"          # how Windows names it
             L.start_basalt_server("m.basalt")
+            cmd1 = seen["cmd"]
+            (TMP / "basalt").mkdir(exist_ok=True); L.BASALT_CONFIG.write_text("{}", encoding="utf-8")
+            L.start_basalt_server("m.basalt")
+            self.assertIn("--config", seen["cmd"]); self.assertNotIn("--model", seen["cmd"])   # Basalt 0.6: no --model with --config
+            L.BASALT_CONFIG.unlink()
+            self.assertIn("--model", cmd1)
         finally:
             L.spawn_hidden = sp
             os.environ.clear(); os.environ.update(old_env)

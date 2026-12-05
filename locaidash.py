@@ -1367,8 +1367,10 @@ def start_basalt_server(model_path: str) -> int:
     # block ambiguous and basalt.exe then misses its CUDA DLLs and dies without any output)
     key = next((k for k in env if k.upper() == "PATH"), "Path")
     env[key] = str(BASALT_CUDA) + ";" + env.get(key, "")
-    args = [str(BASALT_BIN), "serve", "--config", str(BASALT_CONFIG), "--host", "127.0.0.1", "--port", "8080",
-            "--model", model_path]
+    # Basalt 0.6.x refuses --model together with --config ("--model is not supported when using a config
+    # file"): the model comes from the config, whose first entry the model helper has just set.
+    args = [str(BASALT_BIN), "serve", "--host", "127.0.0.1", "--port", "8080"]
+    args += ["--config", str(BASALT_CONFIG)] if BASALT_CONFIG.exists() else ["--model", model_path]
     if BASALT_KEY.exists():
         args += ["--api-key-file", str(BASALT_KEY)]
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
