@@ -860,6 +860,33 @@ def _strata_endpoint() -> tuple[int, str | None]:
     return int(j.get("port") or PORTS["strata"]), j.get("api_key")
 
 
+SPEED_FILE = DATA_DIR / "speedtests.json"
+SPEED_KEEP = 50
+_SPEED_FILE_LOCK = threading.Lock()
+
+
+def speed_history() -> list[dict]:
+    try:
+        d = json.loads(SPEED_FILE.read_text(encoding="utf-8"))
+        return [x for x in d if isinstance(x, dict)] if isinstance(d, list) else []
+    except Exception:
+        return []
+
+
+def speed_record(res: dict) -> None:
+    """Keep the last SPEED_KEEP results locally in data/speedtests.json (nothing leaves the PC)."""
+    entry = {k: res.get(k) for k in ("at", "engine", "model", "tok_s", "tokens", "ttft_ms", "approx")}
+    entry["ts"] = int(time.time())
+    with _SPEED_FILE_LOCK:
+        h = speed_history()
+        h.append(entry)
+        h = h[-SPEED_KEEP:]
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = SPEED_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(h, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, SPEED_FILE)
+
+
 def speed_test() -> dict:
     if not SPEED_LOCK.acquire(blocking=False):
         return {"ok": False, "message": "busy"}
@@ -883,6 +910,9 @@ def speed_test() -> dict:
             engine, base, model = "Strata", f"http://127.0.0.1:{port}", st["model"]
             if key:
                 headers["Authorization"] = f"Bearer {key}"
+        if DRY_RUN:
+            return {"ok": True, "dry_run": True, "engine": engine, "model": model,
+                    "message": f"DRY-RUN: Speed-Test gegen {engine} ({model}) wuerde jetzt laufen. Nichts gesendet."}
         payload = {
             "model": model, "stream": True, "temperature": 0,
             "max_tokens": int(SPEED.get("max_tokens", 256)),
@@ -930,6 +960,7 @@ def speed_test() -> dict:
         res = {"ok": True, "engine": engine, "model": model, "tok_s": tok_s, "tokens": tokens,
                "ttft_ms": int((first - t0) * 1000), "approx": usage_tokens is None, "at": now_str()}
         STATE["speed"] = res
+        speed_record(res)
         log_action(f"Speed-Test {engine} {model}: {tok_s} tok/s ({tokens} Tokens)")
         return res
     finally:
@@ -1527,6 +1558,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Es laeuft bereits eine Aktion\. Bitte warten\.", "Another action is running. Please wait."),
     (r"DRY-RUN: Aktion (\S+) wuerde jetzt ausgefuehrt\. Nichts wurde geaendert\.",
      r"DRY-RUN: action \1 would run now. Nothing was changed."),
+    (r"DRY-RUN: Speed-Test gegen (\S+) \((.*?)\) wuerde jetzt laufen\. Nichts gesendet\.",
+     r"DRY-RUN: speed test against \1 (\2) would run now. Nothing was sent."),
     (r"DRY-RUN: ", "DRY-RUN: "),
     (r"Nur fuer Admin-Geraete\.", "Admin devices only."),
     (r"Unbekannte Aktion\.", "Unknown action."),
@@ -2042,6 +2075,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, metrics(lang))
         elif path == "/api/history":
             self.send_json(200, history_payload())
+        elif path == "/api/speedhistory":
+            self.send_json(200, {"items": speed_history()})
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
