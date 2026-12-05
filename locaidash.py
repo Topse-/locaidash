@@ -856,7 +856,12 @@ def status_payload(max_age: float = 8.0) -> dict:
             model = {"engine": "Strata", "name": sv["strata"]["model"], "ctx": None}
         elif sv["basalt"].get("loading"):
             model = {"engine": "Basalt", "name": None, "ctx": None, "loading": True}
-        data = {"time": now_str(), "services": sv, "lock": holders, "model": model,
+        engines = engines_status()
+        if model is None:
+            held = next((x for x in engines if x["loaded"]), None)
+            if held:
+                model = {"engine": held["name"], "name": held["loaded"][0], "ctx": None}
+        data = {"time": now_str(), "services": sv, "lock": holders, "model": model, "engines": engines,
                 "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str()}
         _ST.update(t=time.time(), data=data)
         return data
@@ -1451,6 +1456,197 @@ def act_model_start(body: dict) -> dict:
     return {"ok": bool(r.get("ok")), "message": "\n".join(x for x in lines if x)}
 
 
+# ---------------------------------------------------------------- user-added engines (v0.3, experimental)
+# Fixed engine types. Each type uses only the documented API of that engine; there are no command
+# fields. Base URLs are restricted to http://127.0.0.1:<port> or http://localhost:<port>.
+ENGINE_TYPES = {
+    "ollama": {"name": "Ollama", "default_port": 11434, "can_list": True, "can_load": True, "can_unload": True},
+    "llamaswap": {"name": "llama-swap", "default_port": 8080, "can_list": True, "can_load": True, "can_unload": True},
+    "lmstudio": {"name": "LM Studio", "default_port": 1234, "can_list": True, "can_load": True, "can_unload": True},
+    "llamacpp": {"name": "llama.cpp server", "default_port": 8080, "can_list": True, "can_load": False, "can_unload": False},
+    "openai": {"name": "OpenAI-compatible", "default_port": 8000, "can_list": True, "can_load": False, "can_unload": False},
+}
+ENGINE_MAX = 10
+_BASE_URL_RE = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d{1,5})/?$")
+_ENGINE_ID_RE = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
+OLLAMA_KEEP_ALIVE = -1     # keep a loaded model until it is unloaded from here (documented: negative = forever)
+
+
+def _engines_from_cfg(cfg: dict) -> list[dict]:
+    out = []
+    for e in (cfg.get("engines") or [])[:ENGINE_MAX]:
+        if not isinstance(e, dict):
+            continue
+        if e.get("type") in ENGINE_TYPES and _ENGINE_ID_RE.match(str(e.get("id") or "")) \
+                and _BASE_URL_RE.match(str(e.get("base_url") or "")):
+            out.append({"id": e["id"], "type": e["type"], "name": str(e.get("name") or ENGINE_TYPES[e["type"]]["name"])[:40],
+                        "base_url": str(e["base_url"]).rstrip("/"), "api_key_file": str(e.get("api_key_file") or "")})
+    return out
+
+
+ENGINES: list[dict] = _engines_from_cfg(CFG)
+
+
+def engine_by_id(eid: str) -> dict | None:
+    return next((e for e in ENGINES if e["id"] == eid), None)
+
+
+def _engine_headers(e: dict) -> dict:
+    h = {"Content-Type": "application/json"}
+    if e.get("api_key_file"):
+        try:
+            key = _x(e["api_key_file"]).read_text(encoding="utf-8-sig").strip()
+            if key:
+                h["Authorization"] = f"Bearer {key}"
+        except OSError:
+            pass
+    return h
+
+
+def engine_http(e: dict, method: str, path: str, body: dict | None = None, timeout: float = 4) -> tuple[int, dict | list | None]:
+    """JSON request to an engine on 127.0.0.1/localhost (never anywhere else)."""
+    url = e["base_url"] + path
+    if not _BASE_URL_RE.match(e["base_url"] + "/"):
+        return 0, None
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, headers=_engine_headers(e), method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            raw = r.read().decode("utf-8", "replace")
+            code = r.status
+    except urllib.error.HTTPError as ex:
+        return ex.code, None
+    except Exception:
+        return 0, None
+    try:
+        return code, json.loads(raw) if raw.strip() else {}
+    except Exception:
+        return code, {}
+
+
+def engine_plan(e: dict, op: str, model: str | None = None, loaded: list[str] | None = None) -> list[tuple[str, str, dict | None]]:
+    """The documented requests an operation sends: (method, path, body)."""
+    t = e["type"]
+    if t == "ollama":
+        if op == "load":
+            return [("POST", "/api/generate", {"model": model, "prompt": "", "keep_alive": OLLAMA_KEEP_ALIVE})]
+        if op == "unload":
+            return [("POST", "/api/generate", {"model": m, "keep_alive": 0}) for m in (loaded or [])]
+    if t == "llamaswap":
+        if op == "load":   # llama-swap loads a model on demand when a request names it
+            return [("POST", "/v1/chat/completions", {"model": model, "max_tokens": 1,
+                                                       "messages": [{"role": "user", "content": "ping"}]})]
+        if op == "unload":
+            return [("POST", "/api/models/unload", None)]
+    if t == "lmstudio":
+        if op == "load":
+            return [("POST", "/api/v1/models/load", {"model": model})]
+        if op == "unload":
+            return [("POST", "/api/v1/models/unload", {"instance_id": i}) for i in (loaded or [])]
+    return []
+
+
+def plan_text(e: dict, plan: list) -> list[str]:
+    return [f"{m} {e['base_url']}{p}" + (f" {json.dumps(b, ensure_ascii=False)}" if b is not None else "") for m, p, b in plan]
+
+
+def engine_probe(e: dict, full: bool = False) -> dict:
+    """Read-only status: reachable, loaded models, available models (GET requests only)."""
+    t = e["type"]
+    res = {"id": e["id"], "type": t, "name": e["name"], "base_url": e["base_url"], "up": False,
+           "loaded": [], "models": [], "vram_mib": None, "caps": {k: v for k, v in ENGINE_TYPES[t].items() if k.startswith("can_")}}
+    if t == "ollama":
+        code, ps = engine_http(e, "GET", "/api/ps", timeout=3)
+        if code != 200 or not isinstance(ps, dict):
+            return res
+        res["up"] = True
+        res["loaded"] = [m.get("name") for m in ps.get("models") or [] if m.get("name")]
+        vr = [int(m.get("size_vram") or 0) for m in ps.get("models") or []]
+        res["vram_mib"] = sum(vr) // 2**20 if vr else 0
+        if full:
+            code, tags = engine_http(e, "GET", "/api/tags", timeout=4)
+            if code == 200 and isinstance(tags, dict):
+                res["models"] = [{"id": m.get("name"), "size": int(m.get("size") or 0)} for m in tags.get("models") or [] if m.get("name")]
+    elif t == "lmstudio":
+        code, d = engine_http(e, "GET", "/api/v1/models", timeout=4)
+        if code != 200 or not isinstance(d, dict):
+            return res
+        res["up"] = True
+        for m in d.get("models") or []:
+            if m.get("type") not in (None, "llm"):
+                continue
+            res["models"].append({"id": m.get("key"), "size": int(m.get("size_bytes") or 0)})
+            for inst in m.get("loaded_instances") or []:
+                if inst.get("id"):
+                    res["loaded"].append(inst["id"])
+        if not full:
+            res["models"] = []
+    elif t == "llamaswap":
+        code, run_ = engine_http(e, "GET", "/running", timeout=3)
+        if code != 200 or not isinstance(run_, dict):
+            return res
+        res["up"] = True
+        res["loaded"] = [r.get("model") for r in run_.get("running") or []
+                         if r.get("model") and str(r.get("state", "ready")) in ("ready", "starting")]
+        if full:
+            code, mods = engine_http(e, "GET", "/v1/models", timeout=4)
+            if code == 200 and isinstance(mods, dict):
+                res["models"] = [{"id": m.get("id"), "size": 0} for m in mods.get("data") or [] if m.get("id")]
+    else:   # llamacpp, openai: the served model(s) from /v1/models
+        code, mods = engine_http(e, "GET", "/v1/models", timeout=3)
+        if code != 200 or not isinstance(mods, dict):
+            return res
+        res["up"] = True
+        ids = [m.get("id") for m in mods.get("data") or [] if m.get("id")]
+        res["loaded"] = ids[:1]
+        if full:
+            res["models"] = [{"id": i, "size": 0} for i in ids]
+    return res
+
+
+def engine_unload(e: dict, loaded: list[str] | None = None) -> dict:
+    if not ENGINE_TYPES[e["type"]]["can_unload"]:
+        return {"ok": False, "message": f"{e['name']}: Entladen wird von diesem Typ nicht unterstuetzt. Bitte dort selbst beenden."}
+    if loaded is None:
+        loaded = engine_probe(e)["loaded"]
+    plan = engine_plan(e, "unload", loaded=loaded)
+    if not plan:
+        return {"ok": True, "message": f"{e['name']}: kein Modell geladen."}
+    if DRY_RUN:
+        return {"ok": True, "dry_run": True, "plan": plan_text(e, plan),
+                "message": f"DRY-RUN: {e['name']} wuerde entladen." + "".join("\n> " + x for x in plan_text(e, plan))}
+    for m, p, b in plan:
+        code, _ = engine_http(e, m, p, b, timeout=60)
+        if code not in (200, 204):
+            return {"ok": False, "message": f"{e['name']}: Entladen fehlgeschlagen (HTTP {code})."}
+    return {"ok": True, "message": f"{e['name']}: Modell entladen."}
+
+
+def engine_load_one(e: dict, model: str) -> dict:
+    if not ENGINE_TYPES[e["type"]]["can_load"]:
+        return {"ok": False, "message": f"{e['name']}: Laden wird von diesem Typ nicht unterstuetzt."}
+    plan = engine_plan(e, "load", model=model)
+    if DRY_RUN:
+        return {"ok": True, "dry_run": True, "plan": plan_text(e, plan),
+                "message": f"DRY-RUN: {e['name']} wuerde Modell {model} laden." + "".join("\n> " + x for x in plan_text(e, plan))}
+    for m, p, b in plan:
+        code, _ = engine_http(e, m, p, b, timeout=600)
+        if code != 200:
+            return {"ok": False, "message": f"{e['name']}: Laden fehlgeschlagen (HTTP {code})."}
+    return {"ok": True, "message": f"{e['name']}: Modell {model} geladen."}
+
+
+def act_engine_unload(body: dict) -> dict:
+    e = engine_by_id(str(body.get("engine") or ""))
+    if not e:
+        return {"ok": False, "message": "Unbekannte Engine."}
+    return engine_unload(e)
+
+
+def engines_status() -> list[dict]:
+    return [engine_probe(e) for e in ENGINES if source_enabled(e["id"])]
+
+
 # ---------------------------------------------------------------- backup
 BACKUP_STATE = DATA_DIR / "backup-state.json"
 _BACKUP_LOCK = threading.Lock()
@@ -1824,6 +2020,7 @@ ACTIONS = {
     "stop_all": lambda b: act_stop_all(),
     "model_start": act_model_start,
     "backup": lambda b: act_backup(),
+    "engine_unload": act_engine_unload,
     "power_standby": lambda b: act_power("standby"),
     "power_restart": lambda b: act_power("restart"),
     "power_shutdown": lambda b: act_power("shutdown"),
@@ -1856,7 +2053,7 @@ def dry_plan(name: str) -> list[str]:
 
 
 # actions that handle DRY_RUN themselves (they report a detailed plan)
-DRY_AWARE: set[str] = {"model_start", "backup"}
+DRY_AWARE: set[str] = {"model_start", "backup", "engine_load", "engine_unload"}
 
 
 def run_action(name: str, body: dict, client: str) -> dict:
@@ -2984,7 +3181,8 @@ class Handler(BaseHTTPRequestHandler):
             if name not in ACTIONS:
                 self.send_json(400, {"ok": False, "message": "Unbekannte Aktion."})
                 return
-            if not source_enabled(action_source(name)):
+            src = str(body.get("engine") or "") if name.startswith("engine_") else action_source(name)
+            if not source_enabled(src or None):
                 self.send_json(403, {"ok": False, "message": tr("Quelle ist ausgeschaltet.", lang)})
                 return
             if not role_allows(ctx_role(ctx), name):
