@@ -5,7 +5,7 @@
 // Pages, API answers and everything behind the login always go to the network
 // and are never stored by this worker.
 "use strict";
-const CACHE = "locaidash-static-v1";
+const CACHE = "locaidash-static-v2";
 const STATIC = ["/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png",
                 "/icons/maskable-512.png", "/icons/apple-touch-icon.png", "/offline.html"];
 
