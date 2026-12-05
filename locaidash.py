@@ -294,6 +294,36 @@ def spawn_hidden(cmd: list[str], cwd: str, log_path: Path, env: dict | None = No
         f.close()
 
 
+# Python-specific variables of the dashboard itself must not leak into child programs (venv confusion).
+PY_ENV_STRIP = ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "PYTHONSTARTUP")
+
+
+def clean_py_env(env: dict | None = None) -> dict:
+    """Copy of the environment (default: ours) without the dashboard's own Python variables."""
+    e = dict(os.environ if env is None else env)
+    for k in list(e):
+        if k.upper() in PY_ENV_STRIP:
+            del e[k]
+    return e
+
+
+def spawn_watched(cmd: list[str], cwd: str, log_path: Path, env: dict | None = None) -> subprocess.Popen:
+    """Like spawn_hidden, but returns the Popen so the caller can see whether the child dies early.
+    The child gets a HIDDEN console (CREATE_NO_WINDOW), not DETACHED_PROCESS: PowerShell scripts that
+    write to the host would fail without any console. stdout/stderr go to log_path (a header line is
+    written first, so the file is never empty). The child is not killed when we return."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(log_path, "ab")
+    try:
+        f.write(f"[{datetime.now().strftime('%H:%M:%S')}] start: {' '.join(cmd)}\n".encode("utf-8", "replace"))
+        f.flush()
+        flags = (NO_WINDOW | 0x00000200) if os.name == "nt" else 0   # + CREATE_NEW_PROCESS_GROUP
+        return subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+                                creationflags=flags, close_fds=True)
+    finally:
+        f.close()
+
+
 def ps_file(path: Path, *args: str, timeout: int = 180) -> tuple[int, str]:
     return run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path), *args], timeout=timeout)
 
@@ -2239,24 +2269,79 @@ def act_strata(kind: str) -> dict:
     return {"ok": code == 0, "message": f"Strata-stop ausgefuehrt (Code {code}). {tail}"}
 
 
+OWUI_START_TIMEOUT = 180   # seconds the dashboard waits for port 3000 (tests shorten it)
+OWUI_POLL = 1.0
+OWUI_MISSING_START = ("Open WebUI-Startskript nicht gefunden (start-owui.ps1 im Ordner owui_dir). "
+                      "Vorlage: templates/open-webui/start-owui.ps1 aus dem locAIdash-Ordner dorthin kopieren (siehe AGENTS.md).")
+OWUI_MISSING_STOP = ("Open WebUI-Stoppskript nicht gefunden (stop-owui.ps1 im Ordner owui_dir). "
+                     "Vorlage: templates/open-webui/stop-owui.ps1 aus dem locAIdash-Ordner dorthin kopieren (siehe AGENTS.md).")
+
+
+def _owui_cmd(script: Path) -> list[str]:
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)]
+
+
+def _owui_log_tail(path: Path, n: int = 20) -> str:
+    lines = [ln.replace("\x00", "").rstrip() for ln in tail_file(path, n)]
+    lines = [ln for ln in lines if ln.strip()]
+    return "\n".join(lines) if lines else "(Log leer)"
+
+
+def _owui_fail(head: str, logp: Path) -> dict:
+    return {"ok": False, "message": f"{head}\nLog: logs/{logp.name}\n{_owui_log_tail(logp)}"}
+
+
+def _owui_watch(proc: subprocess.Popen, logp: Path, word: str) -> dict:
+    """Wait for port 3000, but notice at once if the start script dies."""
+    t0 = time.time()
+    end = t0 + OWUI_START_TIMEOUT
+    while True:
+        rc = proc.poll()
+        up = 3000 in listeners()
+        if rc is not None:
+            if rc == 0 and (up or wait_port(3000, True, 5)):
+                return {"ok": True, "message": f"Open WebUI {word}."}
+            if rc == 0:
+                return _owui_fail("Open WebUI-Start unvollstaendig: Das Startskript endete mit Code 0, aber Port 3000 ist nicht offen.", logp)
+            return _owui_fail(f"Open WebUI-Start abgebrochen: Das Startskript endete nach {int(time.time() - t0)} s mit Code {rc}.", logp)
+        if up:
+            time.sleep(min(2.0, OWUI_POLL * 2))   # short grace: a script that fails right after the port opened
+            rc = proc.poll()
+            if rc not in (None, 0):
+                return _owui_fail(f"Open WebUI-Start abgebrochen: Das Startskript endete nach {int(time.time() - t0)} s mit Code {rc}.", logp)
+            return {"ok": True, "message": f"Open WebUI {word}."}
+        if time.time() >= end:
+            return _owui_fail(f"Open WebUI lauscht nach {OWUI_START_TIMEOUT} s nicht auf Port 3000.", logp)
+        time.sleep(OWUI_POLL)
+
+
 def act_owui(kind: str) -> dict:
+    lis = listeners()
     if kind == "stop":
-        if 3000 not in listeners():
+        if 3000 not in lis:
             return {"ok": True, "message": "Open WebUI laeuft nicht."}
+        if not OWUI_STOP.is_file():
+            return {"ok": False, "message": OWUI_MISSING_STOP}
         ps_file(OWUI_STOP, timeout=60)
         ok = wait_port(3000, False, 30)
         return {"ok": ok, "message": "Open WebUI gestoppt." if ok else "Open WebUI lauscht noch auf Port 3000."}
-    if kind == "restart" and 3000 in listeners():
-        ps_file(OWUI_STOP, timeout=60)
-        wait_port(3000, False, 30)
-    elif kind == "start" and 3000 in listeners():
+    if kind == "start" and 3000 in lis:
         return {"ok": True, "message": "Open WebUI laeuft bereits."}
+    if not OWUI_START.is_file():            # check first: never stop a running Open WebUI that we cannot start again
+        return {"ok": False, "message": OWUI_MISSING_START}
+    if kind == "restart" and 3000 in lis:
+        if not OWUI_STOP.is_file():
+            return {"ok": False, "message": OWUI_MISSING_STOP}
+        ps_file(OWUI_STOP, timeout=60)
+        if not wait_port(3000, False, 30):
+            return {"ok": False, "message": "Open WebUI lauscht nach dem Stopp noch auf Port 3000."}
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    spawn_hidden(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(OWUI_START)],
-                 str(OWUI_DIR), LOG_DIR / f"owui-start-{stamp}.log")
-    ok = wait_port(3000, True, 180)
-    word = "neu gestartet" if kind == "restart" else "gestartet"
-    return {"ok": ok, "message": f"Open WebUI {word}." if ok else "Open WebUI lauscht nach 180 s nicht auf Port 3000."}
+    logp = LOG_DIR / f"owui-start-{stamp}.log"
+    try:
+        proc = spawn_watched(_owui_cmd(OWUI_START), str(OWUI_DIR), logp, env=clean_py_env())
+    except OSError as e:
+        return {"ok": False, "message": f"Open WebUI-Start fehlgeschlagen: {e}"}
+    return _owui_watch(proc, logp, "neu gestartet" if kind == "restart" else "gestartet")
 
 
 def act_opencode(kind: str) -> dict:
@@ -2535,7 +2620,18 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Open WebUI laeuft bereits\.", "Open WebUI is already running."),
     (r"Open WebUI neu gestartet\.", "Open WebUI restarted."),
     (r"Open WebUI gestartet\.", "Open WebUI started."),
-    (r"Open WebUI lauscht nach 180 s nicht auf Port 3000\.", "Open WebUI is not listening on port 3000 after 180 s."),
+    (r"Open WebUI lauscht nach (\d+) s nicht auf Port 3000\.", r"Open WebUI is not listening on port 3000 after \1 s."),
+    (r"Open WebUI lauscht nach dem Stopp noch auf Port 3000\.", "Open WebUI is still listening on port 3000 after the stop."),
+    (r"Open WebUI-Startskript nicht gefunden \(start-owui\.ps1 im Ordner owui_dir\)\. Vorlage: templates/open-webui/start-owui\.ps1 aus dem locAIdash-Ordner dorthin kopieren \(siehe AGENTS\.md\)\.",
+     "Open WebUI start script not found (start-owui.ps1 in the owui_dir folder). Template: copy templates/open-webui/start-owui.ps1 from the locAIdash folder there (see AGENTS.md)."),
+    (r"Open WebUI-Stoppskript nicht gefunden \(stop-owui\.ps1 im Ordner owui_dir\)\. Vorlage: templates/open-webui/stop-owui\.ps1 aus dem locAIdash-Ordner dorthin kopieren \(siehe AGENTS\.md\)\.",
+     "Open WebUI stop script not found (stop-owui.ps1 in the owui_dir folder). Template: copy templates/open-webui/stop-owui.ps1 from the locAIdash folder there (see AGENTS.md)."),
+    (r"Open WebUI-Start abgebrochen: Das Startskript endete nach (\d+) s mit Code (-?\d+)\.",
+     r"Open WebUI start aborted: the start script ended after \1 s with code \2."),
+    (r"Open WebUI-Start unvollstaendig: Das Startskript endete mit Code 0, aber Port 3000 ist nicht offen\.",
+     "Open WebUI start incomplete: the start script ended with code 0, but port 3000 is not open."),
+    (r"Open WebUI-Start fehlgeschlagen: (.+)", r"Open WebUI start failed: \1"),
+    (r"^\(Log leer\)$", "(log empty)"),
     (r"OpenCode-Phone-Server laeuft bereits\.", "OpenCode Phone server is already running."),
     (r"OpenCode-Phone-Server neu gestartet\.", "OpenCode Phone server restarted."),
     (r"OpenCode-Phone-Server gestartet\.", "OpenCode Phone server started."),
@@ -2708,6 +2804,8 @@ def sources_payload(local: bool) -> dict:
         port = PORTS[st["port"]]
         item = {"id": sid, "name": st["name"], "enabled": sid not in SOURCES_STATE["disabled"],
                 "installed": bool(mk and mk.exists()), "port": port, "port_up": port in lis}
+        if sid == "owui" and not item["installed"]:
+            item["hint"] = "owui"          # UI: where to get the start script (templates/open-webui/)
         if local:   # paths only for the PC itself
             item["fields"] = {k: str(_P.get(k) or "") for k in st["fields"]}
             item["field_kinds"] = st["fields"]
@@ -3278,7 +3376,8 @@ T = {
         "dev_approve": "Freigeben", "dev_reject": "Ablehnen", "dev_revoke": "Sperren", "dev_label": "Name (optional)", "dev_role": "Rolle", "role_admin": "Admin",
         "role_family": "Familie", "dev_setrole": "Rolle setzen", "dev_viaqr": "via QR",
         "only_admin": "Nur für Admin-Geräte.", "set_title": "Quellen", "set_hint": "Gefundene Quellen an- und ausschalten und die Reihenfolge ändern. Pfade und Ports lassen sich nur direkt am PC (127.0.0.1) ändern.",
-        "set_found": "gefunden", "set_missing": "nicht gefunden", "set_port_up": "Port {p} offen", "set_port_down": "Port {p} zu",
+        "set_found": "gefunden", "set_missing": "nicht gefunden",
+        "set_hint_owui": "start-owui.ps1 fehlt im Open-WebUI-Ordner: Vorlage aus templates/open-webui/ kopieren (siehe AGENTS.md)", "set_port_up": "Port {p} offen", "set_port_down": "Port {p} zu",
         "set_on": "anzeigen", "set_up": "nach oben", "set_down": "nach unten", "set_save": "Speichern", "set_edit": "Pfade und Port (nur am PC)",
         "set_local_only": "Pfade und Ports bearbeiten: locAIdash direkt am PC unter 127.0.0.1 öffnen.", "set_restart": "Geänderte Pfade/Ports werden nach einem Neustart von locAIdash aktiv.",
         "set_empty": "leer = Standard", "set_shared": "gemeinsam für SearXNG, OpenCode und Strata-Stopp",
@@ -3324,7 +3423,8 @@ T = {
         "dev_approve": "Approve", "dev_reject": "Reject", "dev_revoke": "Revoke", "dev_label": "Name (optional)", "dev_role": "Role", "role_admin": "Admin",
         "role_family": "Family", "dev_setrole": "Set role", "dev_viaqr": "via QR",
         "only_admin": "Admin devices only.", "set_title": "Sources", "set_hint": "Turn detected sources on or off and change their order. Paths and ports can only be changed directly at the PC (127.0.0.1).",
-        "set_found": "found", "set_missing": "not found", "set_port_up": "port {p} open", "set_port_down": "port {p} closed",
+        "set_found": "found", "set_missing": "not found",
+        "set_hint_owui": "start-owui.ps1 is missing in the Open WebUI folder: copy the template from templates/open-webui/ (see AGENTS.md)", "set_port_up": "port {p} open", "set_port_down": "port {p} closed",
         "set_on": "show", "set_up": "up", "set_down": "down", "set_save": "Save", "set_edit": "Paths and port (PC only)",
         "set_local_only": "To edit paths and ports, open locAIdash directly on the PC at 127.0.0.1.", "set_restart": "Changed paths/ports take effect after restarting locAIdash.",
         "set_empty": "empty = default", "set_shared": "shared by SearXNG, OpenCode and Strata stop",
@@ -3538,7 +3638,7 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
 
 def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
     t = T[lang]
-    keys = ("set_found", "set_missing", "set_port_up", "set_port_down", "set_on", "set_up", "set_down",
+    keys = ("set_found", "set_missing", "set_hint_owui", "set_port_up", "set_port_down", "set_on", "set_up", "set_down",
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
@@ -3606,7 +3706,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "b.addEventListener('click',function(){ts.value=g.type;dflt();ni.value=g.name;ui.value=g.base_url;});r.appendChild(b);S.appendChild(r);});}}"
               "function render(){var L=document.getElementById('list');L.innerHTML='';"
               "D.sources.forEach(function(s,i){var r=el('div','row');var g=el('div','grow',s.name);"
-              "g.appendChild(el('small',null,s.tile?(M.set_tile+' · '+M['tt_'+s.type].split(' (')[0]+' · '+(s.light==='green'?M.set_reach:s.light==='amber'?'?':M.set_unreach)+(s.ms!=null?' · '+s.ms+' ms':'')):s.custom?(M.set_engine+' · '+s.type_name+' · '+(s.port_up?M.set_reach:M.set_unreach)+' · '+s.port):((s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port}))));"
+              "g.appendChild(el('small',null,s.tile?(M.set_tile+' · '+M['tt_'+s.type].split(' (')[0]+' · '+(s.light==='green'?M.set_reach:s.light==='amber'?'?':M.set_unreach)+(s.ms!=null?' · '+s.ms+' ms':'')):s.custom?(M.set_engine+' · '+s.type_name+' · '+(s.port_up?M.set_reach:M.set_unreach)+' · '+s.port):((s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port})+(s.hint&&M['set_hint_'+s.hint]?' · '+M['set_hint_'+s.hint]:''))));"
               "var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=s.enabled;cb.addEventListener('change',function(){s.enabled=cb.checked;});"
               "lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+M.set_on));"
               "var up=el('button',null,'↑');up.type='button';up.title=M.set_up;up.disabled=i===0;up.addEventListener('click',function(){D.sources.splice(i-1,0,D.sources.splice(i,1)[0]);render();});"

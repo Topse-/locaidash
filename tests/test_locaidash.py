@@ -6,11 +6,13 @@ Run:  python -m unittest discover -s tests -v"""
 import importlib
 import json
 import os
+import re
 import secrets
 import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1204,6 +1206,225 @@ class CaDownload(unittest.TestCase):
         self.assertIn('href="/ca.crt"', html)
         self.assertIn("Download certificate", html)
         self.assertIn("Certificate Trust Settings", html)
+
+class OwuiStart(unittest.TestCase):
+    """Dashboard button for Open WebUI: missing script, early crash, success. A tiny Python child plays the
+    start script; no PowerShell, no Open WebUI is started."""
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="owui-", dir=TMP))
+        self.start = self.d / "start-owui.ps1"
+        self.stop = self.d / "stop-owui.ps1"
+        self.saved = {k: getattr(L, k) for k in ("OWUI_START", "OWUI_STOP", "OWUI_DIR", "OWUI_START_TIMEOUT", "OWUI_POLL",
+                                                 "listeners", "wait_port", "_owui_cmd", "spawn_watched", "ps_file")}
+        L.OWUI_DIR, L.OWUI_START, L.OWUI_STOP = self.d, self.start, self.stop
+        L.OWUI_START_TIMEOUT, L.OWUI_POLL = 20, 0.05
+        L.listeners = lambda: {}
+        self.procs = []
+        real = L.spawn_watched
+
+        def spy(*a, **k):
+            p = real(*a, **k)
+            self.procs.append(p)
+            return p
+        L.spawn_watched = spy
+
+    def tearDown(self):
+        for p in self.procs:
+            if p.poll() is None:
+                p.kill()
+            p.wait()
+        for k, v in self.saved.items():
+            setattr(L, k, v)
+
+    def child(self, code: str):
+        self.start.write_text("# fake", encoding="utf-8")
+        L._owui_cmd = lambda script: [sys.executable, "-c", code]
+
+    def up_after_first_call(self):
+        n = {"i": 0}
+
+        def lis():
+            n["i"] += 1
+            return {} if n["i"] == 1 else {3000: [("127.0.0.1", 1)]}
+        L.listeners = lis
+
+    def test_missing_start_script_is_reported_at_once(self):
+        L.spawn_watched = lambda *a, **k: self.fail("must not spawn without a script")
+        t0 = time.time()
+        r = L.act_owui("start")
+        self.assertLess(time.time() - t0, 2)
+        self.assertFalse(r["ok"])
+        self.assertIn("nicht gefunden", r["message"])
+        self.assertIn("templates/open-webui/start-owui.ps1", r["message"])
+        self.assertIn("AGENTS.md", r["message"])
+        self.assertIn("not found", L.tr(r["message"], "en"))
+        self.assertNotIn("nicht gefunden", L.tr(r["message"], "en"))
+
+    def test_restart_without_start_script_does_not_stop_running_webui(self):
+        L.listeners = lambda: {3000: [("127.0.0.1", 1)]}
+        self.stop.write_text("# fake", encoding="utf-8")
+        L.ps_file = lambda *a, **k: self.fail("must not stop Open WebUI when it cannot be started again")
+        r = L.act_owui("restart")
+        self.assertFalse(r["ok"])
+        self.assertIn("Startskript nicht gefunden", r["message"])
+
+    def test_missing_stop_script(self):
+        L.listeners = lambda: {3000: [("127.0.0.1", 1)]}
+        r = L.act_owui("stop")
+        self.assertFalse(r["ok"])
+        self.assertIn("Stoppskript nicht gefunden", r["message"])
+        self.assertIn("stop script not found", L.tr(r["message"], "en"))
+
+    def test_already_running_and_not_running(self):
+        L.listeners = lambda: {3000: [("127.0.0.1", 1)]}
+        L.spawn_watched = lambda *a, **k: self.fail("already running: nothing to spawn")
+        self.assertIn("laeuft bereits", L.act_owui("start")["message"])
+        L.listeners = lambda: {}
+        self.assertIn("laeuft nicht", L.act_owui("stop")["message"])
+
+    def test_early_exit_returns_code_and_log_tail_at_once(self):
+        self.child("import sys; print('boom on stdout'); sys.stderr.write('boom on stderr\\n'); sys.exit(7)")
+        t0 = time.time()
+        r = L.act_owui("start")
+        self.assertLess(time.time() - t0, 15)             # not the 180 s timeout
+        self.assertFalse(r["ok"])
+        self.assertIn("mit Code 7", r["message"])
+        self.assertIn("boom on stdout", r["message"])
+        self.assertIn("boom on stderr", r["message"])
+        self.assertIn("Log: logs/owui-start-", r["message"])
+        self.assertIn("with code 7", L.tr(r["message"], "en"))
+        logs = list(L.LOG_DIR.glob("owui-start-*.log"))
+        self.assertTrue(logs and all(p.stat().st_size > 0 for p in logs))   # never a 0-byte log
+
+    def test_exit_zero_but_port_closed(self):
+        L.wait_port = lambda *a, **k: False
+        self.child("print('quit quietly')")
+        r = L.act_owui("start")
+        self.assertFalse(r["ok"])
+        self.assertIn("unvollstaendig", r["message"])
+        self.assertIn("quit quietly", r["message"])
+
+    def test_empty_output_still_has_header(self):
+        L.wait_port = lambda *a, **k: False
+        self.child("import sys; sys.exit(9)")
+        r = L.act_owui("start")
+        self.assertIn("mit Code 9", r["message"])
+        self.assertIn("start:", r["message"])             # the header line written by spawn_watched
+
+    def test_success_when_port_opens(self):
+        self.up_after_first_call()
+        self.child("import time; print('starting'); time.sleep(1.5)")
+        r = L.act_owui("start")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["message"], "Open WebUI gestartet.")
+        self.up_after_first_call()
+        self.assertEqual(L.act_owui("restart")["message"], "Open WebUI neu gestartet.")
+
+    def test_success_when_script_exits_zero_after_port_opened(self):
+        self.up_after_first_call()
+        self.child("print('ready')")
+        self.assertTrue(L.act_owui("start")["ok"])
+
+    def test_crash_right_after_port_opened(self):
+        self.up_after_first_call()
+        self.child("import sys, time; time.sleep(0.1); sys.exit(5)")
+        L.OWUI_POLL = 0.5                                  # grace of 1 s after the port was seen
+        r = L.act_owui("start")
+        self.assertFalse(r["ok"])
+        self.assertIn("mit Code 5", r["message"])
+
+    def test_timeout_reports_log(self):
+        L.OWUI_START_TIMEOUT = 1
+        self.child("import time; print('still loading', flush=True); time.sleep(30)")
+        r = L.act_owui("start")
+        self.assertFalse(r["ok"])
+        self.assertIn("nach 1 s nicht auf Port 3000", r["message"])
+        self.assertIn("still loading", r["message"])
+        self.assertIn("after 1 s", L.tr(r["message"], "en"))
+
+    def test_child_env_has_no_python_vars(self):
+        keep = {k: os.environ.get(k) for k in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV")}
+        seen = {}
+        real = L.spawn_watched
+        L.spawn_watched = lambda cmd, cwd, log, env=None: seen.update(env=env) or real(cmd, cwd, log, env=env)
+        os.environ.update(PYTHONHOME="C:\\junk", PYTHONPATH="C:\\junk", VIRTUAL_ENV="C:\\junk")
+        try:
+            self.child("import sys; sys.exit(2)")
+            L.act_owui("start")
+        finally:
+            for k, v in keep.items():
+                os.environ.pop(k, None)
+                if v is not None:
+                    os.environ[k] = v
+        self.assertTrue(seen["env"])
+        self.assertFalse([k for k in seen["env"] if k.upper() in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV")])
+        self.assertEqual(L.clean_py_env({"pythonhome": "x", "Keep": "1"}), {"Keep": "1"})
+
+    @unittest.skipUnless(os.name == "nt", "Windows process flags")
+    def test_spawn_watched_uses_hidden_console_not_detached(self):
+        seen = {}
+        real = L.subprocess.Popen
+        L.subprocess.Popen = lambda *a, **k: seen.update(k) or real(*a, **k)
+        try:
+            p = L.spawn_watched([sys.executable, "-c", "print('hello log')"], str(self.d), self.d / "x.log")
+            p.wait()
+        finally:
+            L.subprocess.Popen = real
+        self.assertTrue(seen["creationflags"] & L.NO_WINDOW)
+        self.assertFalse(seen["creationflags"] & 0x00000008)    # DETACHED_PROCESS would leave PowerShell without a console
+        self.assertIn("hello log", (self.d / "x.log").read_text(encoding="utf-8", errors="replace"))
+        self.assertIn("start:", (self.d / "x.log").read_text(encoding="utf-8", errors="replace"))
+
+    def test_settings_hint_when_start_script_missing(self):
+        item = next(x for x in L.sources_payload(True)["sources"] if x["id"] == "owui")
+        self.assertFalse(item["installed"])
+        self.assertEqual(item["hint"], "owui")
+        self.start.write_text("# fake", encoding="utf-8")
+        item = next(x for x in L.sources_payload(True)["sources"] if x["id"] == "owui")
+        self.assertTrue(item["installed"])
+        self.assertNotIn("hint", item)
+        page = L.settings_page("de", "n", "csrf", True)
+        self.assertIn("templates/open-webui/", page)
+
+
+class OwuiTemplates(unittest.TestCase):
+    """The shipped Open WebUI templates and the AI-assistant install guide."""
+    ROOT = Path(__file__).resolve().parents[1]
+    TPL = ROOT / "templates" / "open-webui"
+
+    def text(self, p: Path) -> str:
+        return p.read_text(encoding="utf-8")
+
+    def test_templates_are_neutral_and_non_interactive(self):
+        for name in ("start-owui.ps1", "stop-owui.ps1"):
+            s = self.text(self.TPL / name)
+            for bad in ("Read-Host", "Write-Host", "C:\\Users", "Strata", "Basalt", "api_key", "Hand" + "y"):
+                self.assertNotIn(bad, s, f"{name}: {bad}")
+            self.assertFalse(re.findall(r"\b(?!127\.0\.0\.1\b|0\.0\.0\.0\b)\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b", s), name)
+            self.assertTrue(s.isascii(), name)
+        s = self.text(self.TPL / "start-owui.ps1")
+        for need in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV", "DATA_DIR", "-PassThru", "/health", "owui.pid",
+                     "RedirectStandardOutput", "RedirectStandardError", "serve"):
+            self.assertIn(need, s)
+        st = self.text(self.TPL / "stop-owui.ps1")
+        self.assertIn("owui.pid", st)
+        self.assertIn("open[-_]webui", st)
+        json.loads(self.text(self.TPL / "owui.config.example.json"))
+
+    def test_agents_md_and_readme_sections(self):
+        a = self.text(self.ROOT / "AGENTS.md")
+        for need in ("config.example.json", "make-cert.ps1", "/ca.crt", "firewall-locaidash.ps1", "install-autostart.ps1",
+                     "templates/open-webui", "Familie", "port-forward", "never print", "Back up"):
+            self.assertIn(need, a, need)
+        for readme, head in (("README.md", "Install with an AI assistant"), ("README.de.md", "Installation mit KI-Assistent")):
+            r = self.text(self.ROOT / readme)
+            self.assertIn(head, r)
+            self.assertIn("AGENTS.md", r)
+            self.assertIn("templates/open-webui", r)
+        self.assertIn("AGENTS.md", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
+        for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md", *self.TPL.glob("*")):
+            self.assertNotIn("Hand" + "y", self.text(p), p.name)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
