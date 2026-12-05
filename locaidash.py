@@ -76,8 +76,6 @@ STRATA_DESKTOP = _x(_P.get("strata_desktop", r"%LOCALAPPDATA%\Programs\Strata\st
 STRATA_STOP = TOOLS / "Strata-stop.ps1"
 STRATA_INSTANCES = _x(_P.get("strata_instances", r"%USERPROFILE%\.strata\data\native-instances"))
 STRATA_LOG_DIR = _x(_P.get("strata_log_dir", r"%LOCALAPPDATA%\Strata\install"))
-# Strata model files are only listed (read-only); the model itself is chosen in the Strata app
-STRATA_MODELS_DIR = _x(_P["strata_models_dir"]) if _P.get("strata_models_dir") else None
 
 OWUI_DIR = _x(_P.get("owui_dir", r"C:\open-webui"))
 OWUI_START = OWUI_DIR / "start-owui.ps1"
@@ -1306,64 +1304,12 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
 
 
 # ---------------------------------------------------------------- model picker (read-only listing)
-_SPLIT_RE = re.compile(r"-(\d{5})-of-(\d{5})\.gguf$", re.I)
-_STRATA_SKIP = ("mmproj", "mtp", "control-vector", "control_vector", "controlvector")
 
 
 def vram_estimate(name: str, size_bytes: int) -> tuple[int, str]:
     if name in VRAM_ESTIMATES:
         return VRAM_ESTIMATES[name], "config"
     return int(size_bytes / 2**20) + VRAM_OVERHEAD_MIB, "size"
-
-
-def strata_model_files() -> list[dict]:
-    """gguf files in strata_models_dir; split models are grouped, projector/MTP/control files skipped."""
-    if not STRATA_MODELS_DIR or not STRATA_MODELS_DIR.is_dir():
-        return []
-    groups: dict[str, dict] = {}
-    for p in sorted(STRATA_MODELS_DIR.rglob("*.gguf")):
-        low = p.name.lower()
-        if any(s in low for s in _STRATA_SKIP):
-            continue
-        m = _SPLIT_RE.search(p.name)
-        base = p.name[:m.start()] + ".gguf" if m else p.name
-        try:
-            size = p.stat().st_size
-        except OSError:
-            continue
-        g = groups.setdefault(base, {"name": base, "size": 0, "parts": 0})
-        g["size"] += size
-        g["parts"] += 1
-    out = []
-    for g in groups.values():
-        est, src = vram_estimate(g["name"], g["size"])
-        out.append({"name": g["name"], "size_gib": round(g["size"] / 2**30, 1), "parts": g["parts"],
-                    "est_mib": est, "est_source": src})
-    return out
-
-
-def strata_configured() -> list[dict]:
-    """Model names from the Strata instance files (only model_name, aliases, vram_reserve_mib are read)."""
-    out = []
-    try:
-        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    except Exception:
-        files = []
-    seen = set()
-    for f in files[:10]:
-        try:
-            j = json.loads(f.read_text(encoding="utf-8"))
-        except Exception:
-            continue
-        name = j.get("model_name")
-        if not name or name in seen:
-            continue
-        seen.add(name)
-        al = j.get("aliases")
-        out.append({"name": str(name)[:200],
-                    "aliases": [str(a)[:100] for a in al][:10] if isinstance(al, list) else [],
-                    "vram_reserve_mib": j.get("vram_reserve_mib") if isinstance(j.get("vram_reserve_mib"), int) else None})
-    return out
 
 
 def engine_vram_mib() -> dict:
@@ -1415,17 +1361,20 @@ def models_payload() -> dict:
             "holders": {"basalt": holders["basalt_holds"], "strata": holders["strata_holds"]},
             "engine_vram_mib": per,
             "basalt": basalt,
-            "strata": {"current": st.get("model"), "configured": strata_configured(), "files": strata_model_files()},
+            # Strata: read-only, only the model it is currently serving (chosen in the Strata app)
+            "strata": {"current": st.get("model")},
             "overhead_mib": VRAM_OVERHEAD_MIB}
 
 
 def act_model_start(body: dict) -> dict:
-    """One-tap model start. Basalt and Strata never hold a model at the same time:
-    the other engine is stopped first, but only when the user confirmed it (unload_other)."""
-    engine = str(body.get("engine") or "").lower()
+    """One-tap Basalt model start. Basalt and Strata never hold a model at the same time:
+    Strata is stopped first (its normal stop script), but only when the user confirmed it (unload_other).
+    Strata models cannot be chosen from here: Strata loads models only through its own app
+    (no CLI, no unofficial API), so "start Strata" just launches the app."""
+    engine = str(body.get("engine") or "basalt").lower()
     model = str(body.get("model") or "")
     unload = bool(body.get("unload_other"))
-    if engine not in ("basalt", "strata"):
+    if engine != "basalt":
         return {"ok": False, "message": "Unbekanntes Modell."}
     holders = gpu_holders()
     other = "strata" if engine == "basalt" else "basalt"
@@ -1441,11 +1390,8 @@ def act_model_start(body: dict) -> dict:
     steps = []
     if other_holds:
         steps.append(f"{other.capitalize()} wuerde gestoppt")
-    if engine == "basalt":
-        kind = "switch" if holders["basalt_holds"] else "start"
-        steps.append(f"Basalt wuerde gestartet: Modell {model} ({kind})")
-    else:
-        steps.append("Strata wuerde gestartet (das Modell waehlt die Strata-App)")
+    kind = "switch" if holders["basalt_holds"] else "start"
+    steps.append(f"Basalt wuerde gestartet: Modell {model} ({kind})")
     if DRY_RUN:
         return {"ok": True, "dry_run": True, "plan": steps, "message": "DRY-RUN: " + "; ".join(steps) + "."}
     lines = []
@@ -1456,10 +1402,7 @@ def act_model_start(body: dict) -> dict:
             wait_port(PORTS["strata"], False, 60)
         if (gpu_holders()["strata_holds"] if other == "strata" else gpu_holders()["basalt_holds"]):
             return {"ok": False, "message": "\n".join(lines + [f"{other.capitalize()}: Stopp fehlgeschlagen."])}
-    if engine == "basalt":
-        r = act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model)
-    else:
-        r = act_strata("start")
+    r = act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model)
     lines.append(r.get("message", ""))
     return {"ok": bool(r.get("ok")), "message": "\n".join(x for x in lines if x)}
 
@@ -1983,7 +1926,6 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Sicherung beendet \(Code (-?\d+)\)", r"Backup ended (code \1)"),
     (r"DRY-RUN: Aktion backup", "DRY-RUN: action backup"),
     (r"Zuerst (\w+) stoppen, dann (\w+) starten\. Bitte bestaetigen\.", r"First stop \1, then start \2. Please confirm."),
-    (r"Strata wuerde gestartet \(das Modell waehlt die Strata-App\)", "Strata would be started (the Strata app picks the model)"),
     (r"Basalt wuerde gestartet: Modell (.+?) \((start|switch)\)", r"Basalt would be started: model \1 (\2)"),
     (r"(\w+): Stopp fehlgeschlagen\.", r"\1: stop failed."),
     (r"Zuerst ", "First "),

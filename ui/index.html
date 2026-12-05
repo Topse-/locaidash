@@ -248,7 +248,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
         <div class="picker" id="picker">
-          <div class="engine-h"><h3 data-i18n="pick_t">Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
+          <div class="engine-h"><h3 data-i18n="pick_t">Basalt-Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
           <select class="model-sel" id="pickSel" aria-label="Model"></select>
           <div class="est" id="pickEst"></div>
           <div class="vbar"><i id="pickUsed"></i><i id="pickNeed"></i></div>
@@ -394,11 +394,10 @@ const I18N = {
   bk_last:"Letzte Sicherung: {a} · {r}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
   bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
   c_backup:"Sicherung jetzt starten? Das kopiert Konfiguration und Modelle auf das Sicherungslaufwerk und kann lange dauern.",
-  pick_t:"Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
+  pick_t:"Basalt-Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
-  strata_pick:"Strata startet mit dem in der Strata-App gewählten Modell.",loaded:"geladen",cfg:"Strata-Konfiguration",
-  files:"Dateien",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
+  loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
   history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
@@ -425,11 +424,10 @@ const I18N = {
   bk_last:"Last backup: {a} · {r}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
   bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
   c_backup:"Start the backup now? It copies configuration and models to the backup drive and can take a long time.",
-  pick_t:"Choose model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
+  pick_t:"Choose Basalt model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
-  strata_pick:"Strata starts with the model chosen in the Strata app.",loaded:"loaded",cfg:"Strata configuration",
-  files:"files",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
+  loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
   history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
 };
 let lang = "de";
@@ -627,27 +625,19 @@ function pickItems(){
   const out = [];
   if (!mdl) return out;
   (mdl.basalt || []).forEach(m => out.push({engine: "basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), est: m.est_mib, src: m.est_source, size: m.size_gib}));
-  const s = mdl.strata || {};
-  (s.configured || []).forEach(c => out.push({engine: "strata", model: c.name, label: c.name + " · " + t("cfg"), est: c.vram_reserve_mib || null, src: "config"}));
-  (s.files || []).forEach(f => out.push({engine: "strata", model: f.name, label: f.name + (f.parts > 1 ? " (" + f.parts + " " + t("files") + ")" : ""), est: f.est_mib, src: f.est_source, size: f.size_gib}));
   return out;
 }
 function renderPicker(){
   const sel = $("pickSel"), cur = sel.value, items = pickItems();
   sel.innerHTML = "";
-  ["basalt", "strata"].forEach(e => {
-    const its = items.filter(x => x.engine === e); if (!its.length) return;
-    const g = document.createElement("optgroup"); g.label = e === "basalt" ? "Basalt" : "Strata";
-    its.forEach(x => { const o = document.createElement("option"); o.value = items.indexOf(x); o.textContent = x.label; g.appendChild(o); });
-    sel.appendChild(g);
-  });
+  items.forEach((x, i) => { const o = document.createElement("option"); o.value = i; o.textContent = x.label; sel.appendChild(o); });
   if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
   renderEst();
 }
 function renderEst(){
   const items = pickItems(), it = items[+$("pickSel").value], g = (mdl && mdl.gpu) || {};
   const est = $("pickEst"), used = $("pickUsed"), need = $("pickNeed");
-  if (!it || !g.ok) { est.textContent = it && it.engine === "strata" ? t("strata_pick") : ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
+  if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
   const other = it.engine === "basalt" ? "strata" : "basalt", oh = mdl.holders && mdl.holders[other];
   const ov = mdl.engine_vram_mib && mdl.engine_vram_mib[other];
   const freeNow = g.free_mib, freeAfter = oh && ov != null ? freeNow + ov : null;
@@ -655,7 +645,6 @@ function renderEst(){
   let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : "";
   if (freeAfter != null) s += t("est_after", {o: other === "basalt" ? "Basalt" : "Strata", a: nf(freeAfter/1024,1)});
   const bad = e && e > avail; if (bad) s += t("est_over");
-  if (it.engine === "strata") s += (s ? " · " : "") + t("strata_pick");
   est.textContent = s; est.classList.toggle("bad", !!bad);
   const usedNow = oh && ov != null ? g.used_mib - ov : g.used_mib;
   used.style.width = Math.min(100, 100 * usedNow / g.total_mib) + "%";
