@@ -30,6 +30,11 @@ versioning: [SemVer](https://semver.org/).
   engine is stopped or unloaded before a load (Basalt and Strata may run together)
   and the VRAM check only warns (VRAM in use + new model's estimate vs. GPU memory).
 ### Changed
+- Router button is router-neutral: label and URL (`router`) are set on the *Sources*
+  page at the PC only, with a `config.json` backup; only `http(s)` to private LAN
+  addresses (RFC 1918, `fritz.box`, `*.lan`, `*.home`, `*.local`, …). Without a
+  setting only a generic Wake-on-LAN hint is shown (also on the offline page). An
+  existing `links.fritzbox` is migrated as "Fritzbox".
 - Only one engine holds a model across **all** engines (Basalt, Strata and added
   engines): locAIdash asks first, then unloads or stops the others through their
   official mechanisms. Engines that cannot be unloaded from here block the load.

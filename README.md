@@ -140,8 +140,16 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
 - **QR pairing**: the `/devices` page on the PC shows a QR code with a one-time link.
 - German and English, chosen from the browser language, with a manual toggle; also
   for the messages that actions return.
-- Wake-on-LAN hint: locAIdash runs on the PC it controls, so it cannot wake that PC.
-  Use your router for that (for example the Fritzbox "Start computer" button).
+- Wake-on-LAN hint and a **router button** (new in 0.3.0, router-neutral): locAIdash
+  runs on the PC it controls, so it cannot wake that PC; use your router's
+  Wake-on-LAN function. Label and address of the router button are set on the
+  *Sources* page, only directly on the PC (`127.0.0.1`), with a `config.json`
+  backup (key `router`, for example `{"label": "Fritzbox", "url": "http://fritz.box"}`
+  or `{"label": "Router", "url": "http://192.168.1.1"}`). Only `http(s)` to a
+  private LAN address is accepted: RFC 1918 IPv4 (10.x, 172.16–31.x, 192.168.x),
+  `fritz.box`, `speedport.ip`, single-label names and `*.lan`, `*.home`, `*.local`,
+  `*.home.arpa`, `*.internal`. If nothing is set, only the generic hint is shown,
+  without a link. An existing `links.fritzbox` entry is taken over as "Fritzbox".
 
 ## Security model
 
@@ -476,6 +484,7 @@ See `config.example.json` for a complete template. Important keys:
 | `dry_run` | `true` = test mode, nothing is started or stopped |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
+| `router` | Router button: `label` and `url` (private LAN address only); empty = generic Wake-on-LAN hint. Replaces `links.fritzbox` |
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the *Sources* page at the PC |
 | `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |

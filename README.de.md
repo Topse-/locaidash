@@ -144,9 +144,18 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 - **QR-Kopplung**: Die Seite `/devices` am PC zeigt einen QR-Code mit Einmal-Link.
 - Deutsch und Englisch, je nach Browsersprache, mit Umschalter; auch für die
   Rückmeldungen von Aktionen.
-- Hinweis zu Wake-on-LAN: locAIdash läuft auf dem PC, den es steuert, und kann ihn
-  daher nicht aufwecken. Das geht über den Router (zum Beispiel in der Fritzbox
-  mit „Computer starten“).
+- Hinweis zu Wake-on-LAN und **Router-Knopf** (neu in 0.3.0, für jeden Router):
+  locAIdash läuft auf dem PC, den es steuert, und kann ihn daher nicht aufwecken;
+  nutze dafür die Wake-on-LAN-Funktion deines Routers. Name und Adresse des
+  Router-Knopfs legst du auf der Seite *Quellen* fest, nur direkt am PC
+  (`127.0.0.1`), mit Sicherung von `config.json` (Schlüssel `router`, z. B.
+  `{"label": "Fritzbox", "url": "http://fritz.box"}` oder
+  `{"label": "Router", "url": "http://192.168.1.1"}`). Erlaubt ist nur `http(s)` zu
+  einer privaten LAN-Adresse: RFC-1918-IPv4 (10.x, 172.16–31.x, 192.168.x),
+  `fritz.box`, `speedport.ip`, einteilige Namen sowie `*.lan`, `*.home`, `*.local`,
+  `*.home.arpa`, `*.internal`. Ist nichts eingetragen, erscheint nur der allgemeine
+  Hinweis ohne Link. Ein vorhandener Eintrag `links.fritzbox` wird als „Fritzbox“
+  übernommen.
 
 ## Sicherheitsmodell
 
@@ -497,6 +506,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `router` | Router-Knopf: `label` und `url` (nur private LAN-Adresse); leer = allgemeiner Wake-on-LAN-Hinweis. Ersetzt `links.fritzbox` |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf der Seite *Quellen* am PC |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |

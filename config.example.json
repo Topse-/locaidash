@@ -18,8 +18,11 @@
   ],
   "pair_host": "",
   "links": {
-    "openwebui": "http://{host}:3000",
-    "fritzbox": "http://192.168.1.1"
+    "openwebui": "http://{host}:3000"
+  },
+  "router": {
+    "label": "Router",
+    "url": "http://192.168.1.1"
   },
   "paths": {
     "tools_dir": "C:\\Users\\YOUR_USER\\Tools",
