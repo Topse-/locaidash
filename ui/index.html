@@ -141,7 +141,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 <div class="app">
   <header class="top">
     <span class="live" id="live" title=""></span>
-    <div class="grow"><h1>locAIdash</h1><div class="sub" id="sub">–</div></div>
+    <div class="grow"><h1>locAIdash <span class="pill lockp" id="roleTag" hidden data-i18n="role_family">Familie</span></h1><div class="sub" id="sub">–</div></div>
     <a class="hbtn" id="devLink" href="/devices" hidden data-i18n="devices">Geräte</a>
     <button class="hbtn" id="langBtn" type="button">EN</button>
     <button class="hbtn" id="logoutBtn" type="button" data-i18n="logout">Abmelden</button>
@@ -278,7 +278,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       </div>
     </details>
 
-    <details class="sec" id="sec-power">
+    <details class="sec" id="sec-power" data-admin="1">
       <summary><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
@@ -294,7 +294,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       </div>
     </details>
 
-    <details class="sec" id="sec-logs">
+    <details class="sec" id="sec-logs" data-admin="1">
       <summary><span data-i18n="logs">Protokoll &amp; Links</span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
@@ -332,7 +332,7 @@ const I18N = {
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
-  logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
+  role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -353,7 +353,7 @@ const I18N = {
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
-  logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
+  role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
 };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -532,6 +532,12 @@ function layout(){
 document.querySelectorAll("details.sec").forEach(d => d.addEventListener("toggle", () => { if (!desk.matches) try { sessionStorage.setItem("aib_open_" + d.id, d.open ? "1" : "0"); } catch(e) {} }));
 desk.addEventListener("change", layout);
 if (BOOT.local) $("devLink").hidden = false;
+// role: hide controls the server would refuse anyway (the server checks every request)
+const ALLOWED = new Set(BOOT.allowed || []);
+document.querySelectorAll("[data-act]").forEach(b => { if (!ALLOWED.has(b.dataset.act)) b.hidden = true; });
+if (!ALLOWED.has("speedtest")) $("speedBtn").hidden = true;
+if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x => x.hidden = true);
+if (BOOT.role !== "admin") $("roleTag").hidden = false;
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
 layout(); applyI18n(); pollM(); pollS();
 })();

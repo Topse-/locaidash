@@ -103,6 +103,10 @@ SCHEME = "https" if TLS_ENABLED else "http"
 SPEED = CFG.get("speedtest") or {}
 # dry_run: never start/stop anything, only report what would happen (for tests and demos)
 DRY_RUN = bool(CFG.get("dry_run", False))
+# roles: paired devices are "admin" or "family"; localhost is always admin
+ROLES_CFG = CFG.get("roles") or {}
+FAMILY_CAN_START_MODELS = bool(ROLES_CFG.get("family_can_start_models", False))
+FAMILY_CAN_SPEEDTEST = bool(ROLES_CFG.get("family_can_speedtest", False))
 
 SESSION_TTL = int(CFG.get("session_hours", 12)) * 3600
 DEVICE_TTL = 365 * 86400
@@ -960,7 +964,7 @@ def pair_lookup(cookie_val: str | None) -> tuple[str | None, dict | None]:
     return None, None
 
 
-def pair_approve(pid: str, label: str) -> bool:
+def pair_approve(pid: str, label: str, role: str = "admin") -> bool:
     with _DEV_LOCK:
         pair_cleanup()
         p = PENDING.get(pid)
@@ -969,12 +973,13 @@ def pair_approve(pid: str, label: str) -> bool:
         token = secrets.token_urlsafe(32)
         d = devices_load()
         dev = {"id": secrets.token_hex(6), "label": (label.strip() or p["label"])[:60], "hash": _sha(token),
-               "created": now_str(), "created_ip": p["ip"], "last_seen": "", "last_seen_ts": 0, "last_ip": p["ip"]}
+               "created": now_str(), "created_ip": p["ip"], "last_seen": "", "last_seen_ts": 0, "last_ip": p["ip"],
+               "role": role if role in ROLES else "admin"}
         d["devices"].append(dev)
         devices_save(d)
         p["status"] = "approved"
         p["token"] = token
-    log_action(f"Geraet freigegeben: {dev['label']} ({p['ip']})")
+    log_action(f"Geraet freigegeben: {dev['label']} ({p['ip']}), Rolle {dev['role']}")
     return True
 
 
@@ -985,6 +990,44 @@ def pair_reject(pid: str) -> None:
             p["status"] = "rejected"
             p["token"] = None
     log_action("Geraete-Anfrage abgelehnt")
+
+
+ROLES = ("admin", "family")
+# actions a family device may run when family_can_start_models is on (never stop/shutdown/restart)
+FAMILY_MODEL_ACTIONS = {"basalt_start", "strata_start", "model_start"}
+
+
+def device_role(dev: dict | None) -> str:
+    """Devices without a role (paired before v0.2.0) are admins."""
+    r = (dev or {}).get("role") or "admin"
+    return r if r in ROLES else "family"
+
+
+def ctx_role(ctx: dict) -> str:
+    return "admin" if ctx["local"] else device_role(ctx.get("device"))
+
+
+def role_allows(role: str, what: str) -> bool:
+    """Server-side permission check. what = action name, "speedtest" or "backup"."""
+    if role == "admin":
+        return True
+    if what == "speedtest":
+        return FAMILY_CAN_SPEEDTEST
+    return FAMILY_CAN_START_MODELS and what in FAMILY_MODEL_ACTIONS
+
+
+def device_set_role(dev_id: str, role: str) -> bool:
+    if role not in ROLES:
+        return False
+    with _DEV_LOCK:
+        d = devices_load()
+        hit = [x for x in d["devices"] if x.get("id") == dev_id]
+        if not hit:
+            return False
+        hit[0]["role"] = role
+        devices_save(d)
+    log_action(f"Geraete-Rolle geaendert: {hit[0].get('label')} -> {role}")
+    return True
 
 
 def device_revoke(dev_id: str) -> bool:
@@ -1517,7 +1560,8 @@ T = {
         "pair_exp": "Anfrage abgelaufen. Bitte neu anfragen.", "pair_limit": "Zu viele Anfragen. Bitte später erneut versuchen.",
         "dev_title": "Geräte", "dev_pending": "Wartende Anfragen", "dev_none_p": "Keine wartenden Anfragen.",
         "dev_approved": "Freigegebene Geräte", "dev_none_a": "Noch keine Geräte freigegeben.",
-        "dev_approve": "Freigeben", "dev_reject": "Ablehnen", "dev_revoke": "Sperren", "dev_label": "Name (optional)",
+        "dev_approve": "Freigeben", "dev_reject": "Ablehnen", "dev_revoke": "Sperren", "dev_label": "Name (optional)", "dev_role": "Rolle", "role_admin": "Admin",
+        "role_family": "Familie", "dev_setrole": "Rolle setzen",
         "dev_code": "Code", "dev_ip": "IP", "dev_since": "seit", "dev_created": "Freigegeben", "dev_seen": "Zuletzt",
         "dev_hint": "Nur am PC selbst (127.0.0.1) sichtbar. Vergleiche den Code mit dem Code auf dem Gerät.",
         "back": "Zurück zu locAIdash", "refresh": "Aktualisieren", "only_local": "Nur direkt am PC möglich.",
@@ -1534,7 +1578,8 @@ T = {
         "pair_exp": "Request expired. Please request again.", "pair_limit": "Too many requests. Please try again later.",
         "dev_title": "Devices", "dev_pending": "Pending requests", "dev_none_p": "No pending requests.",
         "dev_approved": "Approved devices", "dev_none_a": "No devices approved yet.",
-        "dev_approve": "Approve", "dev_reject": "Reject", "dev_revoke": "Revoke", "dev_label": "Name (optional)",
+        "dev_approve": "Approve", "dev_reject": "Reject", "dev_revoke": "Revoke", "dev_label": "Name (optional)", "dev_role": "Role", "role_admin": "Admin",
+        "role_family": "Family", "dev_setrole": "Set role",
         "dev_code": "Code", "dev_ip": "IP", "dev_since": "since", "dev_created": "Approved", "dev_seen": "Last seen",
         "dev_hint": "Only visible at the PC itself (127.0.0.1). Compare the code with the code shown on the device.",
         "back": "Back to locAIdash", "refresh": "Refresh", "only_local": "Only possible directly at the PC.",
@@ -1565,6 +1610,8 @@ border:1px solid rgba(143,184,180,.28);padding:4px 8px;border-radius:999px}
 .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 0;border-top:1px solid rgba(255,255,255,.08)}
 .row:first-of-type{border-top:0}.row .grow{flex:1;min-width:180px}.row small{display:block;color:#8b97a8;font-size:12px}
 .row input{margin:0;min-height:44px;width:180px;font-size:14px}.row form{display:inline-flex;gap:8px;flex-wrap:wrap}
+.row select{min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0b0f14;color:#e8eef7;padding:0 10px;font:inherit}
+.role{font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;color:#ffb020;margin-left:6px}
 .mono{font-family:ui-monospace,Consolas,monospace;font-weight:800;color:#8fb8b4;letter-spacing:.12em;font-size:20px}
 a{color:#8fb8b4}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(143,184,180,.45);outline-offset:2px}"""
 
@@ -1622,18 +1669,26 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
         pend = [(k, dict(v)) for k, v in PENDING.items() if v["status"] == "pending"]
         devs = devices_load()["devices"]
     now = time.time()
+
+    def role_sel(cur: str) -> str:
+        opts = "".join(f'<option value="{r}"{" selected" if r == cur else ""}>{t["role_" + r]}</option>' for r in ROLES)
+        return f'<select name="role" aria-label="{t["dev_role"]}">{opts}</select>'
+
     rows_p = "".join(
         f'<div class="row"><span class="mono">{e(p["code"])}</span><div class="grow">{e(p["label"])}'
         f'<small>{t["dev_ip"]} {e(p["ip"])} · {t["dev_since"]} {int((now - p["created"]) // 60)} min</small></div>'
         f'<form method="post" action="/devices/approve"><input type="hidden" name="csrf" value="{csrf}">'
         f'<input type="hidden" name="id" value="{e(k)}"><input name="label" maxlength="60" placeholder="{t["dev_label"]}">'
-        f'<button class="green" type="submit">{t["dev_approve"]}</button></form>'
+        f'{role_sel("admin")}<button class="green" type="submit">{t["dev_approve"]}</button></form>'
         f'<form method="post" action="/devices/reject"><input type="hidden" name="csrf" value="{csrf}">'
         f'<input type="hidden" name="id" value="{e(k)}"><button class="red" type="submit">{t["dev_reject"]}</button></form></div>'
         for k, p in pend) or f'<p>{t["dev_none_p"]}</p>'
     rows_a = "".join(
-        f'<div class="row"><div class="grow">{e(d.get("label", ""))}<small>{t["dev_created"]}: {e(d.get("created", ""))} · '
+        f'<div class="row"><div class="grow">{e(d.get("label", ""))}<span class="role">{t["role_" + device_role(d)]}</span><small>{t["dev_created"]}: {e(d.get("created", ""))} · '
         f'{t["dev_seen"]}: {e(d.get("last_seen") or "-")} · {t["dev_ip"]} {e(d.get("last_ip") or "-")}</small></div>'
+        f'<form method="post" action="/devices/role"><input type="hidden" name="csrf" value="{csrf}">'
+        f'<input type="hidden" name="id" value="{e(d.get("id", ""))}">{role_sel(device_role(d))}'
+        f'<button type="submit">{t["dev_setrole"]}</button></form>'
         f'<form method="post" action="/devices/revoke"><input type="hidden" name="csrf" value="{csrf}">'
         f'<input type="hidden" name="id" value="{e(d.get("id", ""))}"><button class="red" type="submit">{t["dev_revoke"]}</button></form></div>'
         for d in devs) or f'<p>{t["dev_none_a"]}</p>'
@@ -1650,8 +1705,9 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
 UI_FILE = APP_DIR / "ui" / "index.html"
 
 
-def main_page(nonce: str, csrf: str, local: bool, host: str) -> str:
-    boot = {"csrf": csrf, "local": local, "host": host,
+def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin") -> str:
+    allowed = [a for a in list(ACTIONS) + ["speedtest", "backup"] if role_allows(role, a)]
+    boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "links": {"openwebui": LINKS.get("openwebui", ""), "fritzbox": LINKS.get("fritzbox", "")}}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
@@ -1862,13 +1918,16 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/":
             nonce = secrets.token_urlsafe(16)
-            self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"]), nonce)
+            self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"], ctx_role(ctx)), nonce)
         elif path == "/api/metrics":
             self.send_json(200, metrics(lang))
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
         elif path == "/api/logs":
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False})
+                return
             self.send_json(200, logs_payload())
         elif path in ("/devices", "/api/pending-count"):
             if not ctx["local"]:
@@ -1938,11 +1997,18 @@ class Handler(BaseHTTPRequestHandler):
             if name not in ACTIONS:
                 self.send_json(400, {"ok": False, "message": "Unbekannte Aktion."})
                 return
+            if not role_allows(ctx_role(ctx), name):
+                log_action(f"Abgelehnt: Aktion {name} von {ctx['ip']} (Rolle {ctx_role(ctx)})")
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
             res = dict(run_action_ex(name, body, ctx["ip"]))
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)
             return
         if path == "/api/speedtest":
+            if not role_allows(ctx_role(ctx), "speedtest"):
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
             self.send_json(200, speed_test())
             return
         if path.startswith("/devices/"):
@@ -1951,7 +2017,9 @@ class Handler(BaseHTTPRequestHandler):
                 return
             item = (form.get("id") or [""])[0]
             if path == "/devices/approve":
-                pair_approve(item, (form.get("label") or [""])[0])
+                pair_approve(item, (form.get("label") or [""])[0], (form.get("role") or ["admin"])[0])
+            elif path == "/devices/role":
+                device_set_role(item, (form.get("role") or [""])[0])
             elif path == "/devices/reject":
                 pair_reject(item)
             elif path == "/devices/revoke":
