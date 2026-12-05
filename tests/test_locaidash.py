@@ -243,6 +243,19 @@ class T(unittest.TestCase):
         self.assertIn('id="excl"', src_remote)
         self.assertIn("disabled", src_remote)  # router fields still locked when not local
 
+    def test_ca_link_on_home_visible_to_family(self):
+        """Paired devices skip /pair, so the cert download must live on the dashboard for every role."""
+        for role, local, host in (("admin", True, "127.0.0.1"), ("family", False, "192.168.1.20")):
+            html = L.main_page("n", "csrf", local, host, role)
+            self.assertIn('href="/ca.crt"', html, role)
+            self.assertIn('id="caDl"', html, role)
+            self.assertIn("Zertifikat herunterladen", html, role)
+            self.assertIn("CA-Zertifikat", html, role)
+            # the cert block and its section are not admin-only; logs still are
+            self.assertNotIn('id="sec-logs" data-admin', html)
+            self.assertNotIn('id="caDl" data-admin', html)
+            self.assertIn('id="logBox" data-admin="1"', html)
+            self.assertIn('id="lastAction" data-admin="1"', html)
 
     def test_fullstop_button_is_muted(self):
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
@@ -1031,6 +1044,20 @@ class DeviceKeyAuth(unittest.TestCase):
         st, h, _d = c.req("GET", "/login")
         self.assertEqual((st, h["location"]), (303, "/pair"))
 
+    def test_home_shows_ca_link_for_family_after_pairing(self):
+        ph, _pc, _csrf = self.pair(self.PHONE, "family", "Familie")
+        self.pickup(ph)
+        st, h, _d = ph.req("GET", "/login")
+        self.assertEqual(st, 303)
+        st, _h, home = ph.req("GET", "/")
+        self.assertEqual(st, 200)
+        html = home.decode()
+        self.assertIn('href="/ca.crt"', html)
+        self.assertIn("Zertifikat herunterladen", html)
+        self.assertIn('id="caDl"', html)
+        self.assertNotIn('id="sec-logs" data-admin', html)
+        self.assertIn('id="logBox" data-admin="1"', html)
+
     def test_no_key_or_password_in_the_log(self):
         ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
         self.pickup(ph)
@@ -1177,7 +1204,6 @@ class CaDownload(unittest.TestCase):
         self.assertIn('href="/ca.crt"', html)
         self.assertIn("Download certificate", html)
         self.assertIn("Certificate Trust Settings", html)
-
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

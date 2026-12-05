@@ -118,6 +118,8 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .last{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line}
 .links{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 .links a{flex:1;min-width:120px;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:10px;border:1px solid rgba(143,184,180,.25);background:rgba(143,184,180,.1);font-weight:700;font-size:13px}
+.ca-dl{margin-top:12px;padding-top:12px;border-top:1px solid var(--line2)}
+.ca-dl p{font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.5}
 .busy{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
@@ -363,14 +365,18 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       </div>
     </details>
 
-    <details class="sec" id="sec-logs" data-admin="1">
+    <details class="sec" id="sec-logs">
       <summary><span data-i18n="logs">Protokoll &amp; Links</span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
-        <div class="last" id="lastAction"></div>
-        <div class="logbar"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div>
-        <div class="logs" id="logBox"></div>
-        <div class="links" id="links"></div>
+        <div class="last" id="lastAction" data-admin="1"></div>
+        <div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div>
+        <div class="logs" id="logBox" data-admin="1"></div>
+        <div class="links" id="links" data-admin="1"></div>
+        <div class="ca-dl" id="caDl">
+          <p data-i18n="ca_hint">Einmal auf jedem Gerät als CA-Zertifikat installieren. Die Datei ist öffentlich; der private Schlüssel bleibt auf dem PC. Android: Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat (die genaue Bezeichnung hängt vom Hersteller ab). iPhone: das Profil installieren und danach unter Allgemein → Info → Vertrauensstellungen für Zertifikate das volle Vertrauen aktivieren.</p>
+          <a class="btn" href="/ca.crt" data-i18n="ca_btn">Zertifikat herunterladen</a>
+        </div>
       </div>
     </details>
   </div>
@@ -402,6 +408,8 @@ const I18N = {
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",stale:"Keine Verbindung",
+  ca_btn:"Zertifikat herunterladen",
+  ca_hint:"Einmal auf jedem Gerät als CA-Zertifikat installieren. Die Datei ist öffentlich; der private Schlüssel bleibt auf dem PC. Android: Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat (die genaue Bezeichnung hängt vom Hersteller ab). iPhone: das Profil installieren und danach unter Allgemein → Info → Vertrauensstellungen für Zertifikate das volle Vertrauen aktivieren.",
   wol_t:"PC aus?",wol_txt:"locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.",wol_link:"{r} öffnen",
   lock_off:"Sperre ausgeschaltet: mehrere Engines dürfen gleichzeitig Modelle halten.",
   lock_chk:"Mehrere Engines gleichzeitig erlauben",
@@ -439,6 +447,8 @@ const I18N = {
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",stale:"No connection",
+  ca_btn:"Download certificate",
+  ca_hint:"Install it once on each device as a CA certificate. The certificate is public; the private key stays on the PC. Android: Settings → Security → install certificate → CA certificate (the exact wording depends on the vendor). iPhone: install the profile, then enable full trust under General → About → Certificate Trust Settings.",
   wol_t:"PC off?",wol_txt:"locAIdash runs on this PC and cannot wake it up itself. Use your router's Wake-on-LAN function.",wol_link:"Open {r}",
   lock_off:"Lock switched off: several engines may hold models at the same time.",
   lock_chk:"Allow several engines at the same time",
