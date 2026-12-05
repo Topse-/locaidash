@@ -4,6 +4,7 @@
 platform helpers are replaced with stubs and dry_run is on.
 Run:  python -m unittest discover -s tests -v"""
 import importlib
+import inspect
 import json
 import os
 import re
@@ -139,8 +140,8 @@ class T(unittest.TestCase):
 
     def test_basalt_env_path(self):
         seen = {}
-        sp, old_env = L.spawn_hidden, dict(os.environ)
-        L.spawn_hidden = lambda cmd, cwd, log, env=None: seen.update(env=env, cmd=cmd) or 1
+        sp, old_env = L.spawn_watched, dict(os.environ)
+        L.spawn_watched = lambda cmd, cwd, log, env=None: seen.update(env=env, cmd=cmd) or 1
         try:
             os.environ.pop("PATH", None)
             os.environ["Path"] = "C:\\Windows"          # how Windows names it
@@ -152,7 +153,7 @@ class T(unittest.TestCase):
             L.BASALT_CONFIG.unlink()
             self.assertIn("--model", cmd1)
         finally:
-            L.spawn_hidden = sp
+            L.spawn_watched = sp
             os.environ.clear(); os.environ.update(old_env)
         keys = [k for k in seen["env"] if k.upper() == "PATH"]
         self.assertEqual(len(keys), 1, keys)                  # one PATH key only
@@ -1425,6 +1426,128 @@ class OwuiTemplates(unittest.TestCase):
         self.assertIn("AGENTS.md", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
         for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md", *self.TPL.glob("*")):
             self.assertNotIn("Hand" + "y", self.text(p), p.name)
+
+class WindowsCore(unittest.TestCase):
+    """Windows core scope: WSL module off by default, fail-fast buttons, neutral templates and example config."""
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="core-", dir=TMP))
+        self.saved = {k: getattr(L, k) for k in ("OC_START", "OC_STOP", "SEARX_START", "SEARX_STOP", "STRATA_STOP", "listeners",
+                                                 "spawn_watched", "ps_file", "_script_cmd", "OWUI_POLL", "LOG_DIR")}
+        L.OC_START, L.OC_STOP = self.d / "OpenCode-Server-start.ps1", self.d / "OpenCode-Server-stop.ps1"
+        L.SEARX_START, L.SEARX_STOP = self.d / "SearXNG-start.ps1", self.d / "SearXNG-stop.ps1"
+        L.STRATA_STOP = self.d / "Strata-stop.ps1"
+        L.listeners = lambda: {}
+        L.OWUI_POLL = 0.05
+        L.LOG_DIR = self.d
+        L.spawn_watched = lambda *a, **k: self.fail("must not spawn without a script")
+        L.ps_file = lambda *a, **k: self.fail("must not run without a script")
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(L, k, v)
+
+    def text(self, p):
+        return Path(p).read_text(encoding="utf-8")
+
+    def test_wsl_is_off_by_default(self):
+        self.assertFalse(L.WSL_ENABLED)
+        self.assertEqual(L.wsl_related_status(), {})
+        self.assertEqual(L._wsl_run(["--list"]), (-2, ""))
+        self.assertIn("WSL_ENABLED", inspect.getsource(L.act_stop_all))
+        cfg = json.loads(self.text(self.ROOT / "config.example.json"))
+        self.assertIs(cfg["wsl"]["enabled"], False)
+        self.assertEqual(cfg["engines"], [])
+        self.assertEqual(cfg["tiles"], [])
+
+    def test_full_stop_confirm_text_only_mentions_wsl_when_enabled(self):
+        ui = self.text(self.ROOT / "ui" / "index.html")
+        self.assertIn("!BOOT.wsl", ui)
+        self.assertEqual(ui.count('class="st wslrow"'), 4)
+
+    def test_missing_scripts_fail_fast(self):
+        for r, tpl in ((L.act_opencode("start"), "opencode"), (L.act_opencode("stop"), "opencode"),
+                       (L.act_opencode_restart(), "opencode"), (L.act_searxng("restart"), "searxng"),
+                       (L.act_strata("stop"), "strata")):
+            self.assertFalse(r["ok"], r)
+            self.assertIn("nicht gefunden", r["message"])
+            self.assertIn(f"templates/{tpl}/", r["message"])
+            self.assertIn("AGENTS.md", r["message"])
+        L.listeners = lambda: {8888: [("127.0.0.1", 1)]}
+        r = L.act_searxng("stop")
+        self.assertFalse(r["ok"])
+        self.assertIn("templates/searxng/", r["message"])
+
+    def test_missing_script_message_is_translated(self):
+        en = L.tr(L.act_opencode("start")["message"], "en")
+        self.assertIn("script not found", en)
+
+    def test_early_exit_shows_code_and_log(self):
+        L.OC_START.write_text("# fake", encoding="utf-8")
+        L._script_cmd = lambda script: [sys.executable, "-c", "import sys; print('boom-detail'); sys.exit(7)"]
+        L.spawn_watched = self.saved["spawn_watched"]
+        t0 = time.time()
+        r = L.act_opencode("start")
+        self.assertLess(time.time() - t0, 15)
+        self.assertFalse(r["ok"])
+        self.assertIn("Code 7", r["message"])
+        self.assertIn("boom-detail", r["message"])
+
+    def test_success_when_port_opens(self):
+        L.SEARX_START.write_text("# fake", encoding="utf-8")
+        L._script_cmd = lambda script: [sys.executable, "-c", "import time; time.sleep(3)"]
+        L.spawn_watched = self.saved["spawn_watched"]
+        n = {"i": 0}
+
+        def lis():
+            n["i"] += 1
+            return {} if n["i"] < 3 else {8888: [("127.0.0.1", 1)]}
+        L.listeners = lis
+        r = L.act_searxng("restart")
+        self.assertTrue(r["ok"], r)
+
+    def test_basalt_preflight(self):
+        saved = L.BASALT_BIN, L.BASALT_HELPER, L.BASALT_MODELS, L.gpu_holders
+        L.BASALT_BIN, L.BASALT_HELPER, L.BASALT_MODELS = self.d / "nope.exe", self.d / "nope.py", self.d
+        L.gpu_holders = lambda: {"basalt_holds": False, "strata_holds": False, "strata_procs": []}
+        (self.d / "m.basalt").write_text("x")
+        try:
+            r = L.act_basalt("start", "m.basalt")
+        finally:
+            L.BASALT_BIN, L.BASALT_HELPER, L.BASALT_MODELS, L.gpu_holders = saved
+        self.assertFalse(r["ok"])
+        self.assertIn("basalt.exe nicht gefunden", r["message"])
+
+    def test_new_templates_are_neutral(self):
+        want = {"opencode": ["OpenCode-Server-start.ps1", "OpenCode-Server-stop.ps1", "opencode.config.example.json"],
+                "searxng": ["SearXNG-start.ps1", "SearXNG-stop.ps1", "searxng.config.example.json"],
+                "strata": ["Strata-stop.ps1"]}
+        for sub, names in want.items():
+            for n in names:
+                t = self.text(self.ROOT / "templates" / sub / n)
+                for bad in ("tobia", "192.168.178", "Write-" + "Host", "Read-" + "Host", "Hand" + "y"):
+                    self.assertNotIn(bad, t, f"{n}: {bad}")
+                if n.endswith(".json"):
+                    json.loads(t)
+                else:
+                    self.assertIn("exit", t)
+        st = self.text(self.ROOT / "templates" / "opencode" / "OpenCode-Server-start.ps1")
+        self.assertIn("STRATA_API_KEY", st)
+        self.assertIn("Mask", st)
+
+    def test_docs_mention_scope(self):
+        a = self.text(self.ROOT / "AGENTS.md")
+        for need in ("detect", "templates/opencode", "templates/searxng", "templates/strata", "wsl.enabled"):
+            self.assertIn(need, a, need)
+        for readme in ("README.md", "README.de.md"):
+            r = self.text(self.ROOT / readme)
+            self.assertIn("wsl", r.lower())
+            self.assertIn("templates/opencode", r)
+        self.assertIn("wsl.enabled", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
+        for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md"):
+            self.assertNotIn("Hand" + "y", self.text(p), p.name)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

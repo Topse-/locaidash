@@ -308,6 +308,15 @@ dann nur einmal pro Sitzung eine Warnung.
 `config.json`, `data/` (Gerätespeicher und TLS-Schlüssel) und `logs/` werden von
 Git ignoriert.
 
+## Umfang, WSL-Modul und Skript-Vorlagen
+
+Der Kern ist nur Windows: Basalt, Strata, Open WebUI, SearXNG und OpenCode Phone. WSL (Odysseus, WSL Ollama) ist ein optionales
+Modul und standardmäßig aus: Mit `"wsl": {"enabled": true}` in `config.json` erscheinen die WSL-Statuszeilen und WSL wird
+bei AI Full Stop mit gestoppt. Neutrale Start-/Stopp-Skripte liegen in `templates/opencode/` (mit automatischer Übernahme des
+Strata-API-Schlüssels, wird nie angezeigt), `templates/searxng/` und `templates/strata/`; sie werden nach `paths.tools_dir`
+kopiert. Ein Button, dessen Skript fehlt, meldet das sofort und verweist auf `templates/`. Wer ohne KI-Assistent einrichtet,
+bearbeitet `config.json` selbst (siehe `config.example.json`); der Assistent erkennt gängige Pfade zuerst und fragt nur den Rest.
+
 ## Installation mit KI-Assistent
 
 Du willst die Einrichtung nicht von Hand machen? Lass sie von einem KI-Coding-Assistenten (OpenCode,

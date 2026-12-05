@@ -4,6 +4,13 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Windows core scope, WSL as an optional module**: new `wsl.enabled` (default `false`). When off, there are no
+  `wsl.exe`/docker calls, the WSL status rows are hidden (the Status section only shows if custom tiles exist) and AI Full
+  Stop no longer runs `wsl --shutdown`. `config.example.json` now ships with empty `engines` and `tiles`.
+  New optional `searxng_resume_task` (name shown in the Full Stop hint).
+- **Templates** `templates/opencode/` (start/stop for the OpenCode Phone server with automatic Strata API key pick-up, key never
+  logged or shown), `templates/searxng/` (start/stop, 127.0.0.1 only) and `templates/strata/Strata-stop.ps1` (uses only Strata's
+  own CLI). AGENTS.md: detect common paths first, then ask, confirm before writing `config.json`.
 - **`AGENTS.md`**: install guide for AI coding agents (OpenCode, Claude Code, Codex, ...) that walks a
   non-technical user through installing locAIdash on Windows: prerequisites, `config.json`, password file,
   certificate and CA download for phones, Open WebUI scripts, first start, pairing (family devices get the
@@ -16,6 +23,10 @@ versioning: [SemVer](https://semver.org/).
   stop script that only stops the Open WebUI process.
 - The *Sources* page says where to get the Open WebUI start script when `start-owui.ps1` is missing.
 
+### Changed
+- Buttons for OpenCode Phone, SearXNG, Strata stop and Basalt start now fail fast: a missing script (or `basalt.exe` /
+  `basalt-model.py`) is reported at once with a pointer to `templates/` and AGENTS.md; an early exit shows the exit code and the
+  log tail (same watched start as Open WebUI).
 ### Fixed
 - The Open WebUI start button could wait three minutes and then report only a timeout when the start script
   died at once (interactive script without a console, empty log). The dashboard now reports a missing script

@@ -34,6 +34,7 @@
     "basalt_models_dir": ""
   },
   "wsl": {
+    "enabled": false,
     "distro_preferred": "Ubuntu-24.04",
     "odysseus_project": "odysseus"
   },
@@ -81,34 +82,8 @@
     ],
     "disabled": []
   },
+  "searxng_resume_task": "",
   "engine_exclusive": true,
-  "engines": [
-    {
-      "id": "ollama-1",
-      "type": "ollama",
-      "name": "WSL Ollama",
-      "base_url": "http://127.0.0.1:11434"
-    },
-    {
-      "id": "lmstudio-1",
-      "type": "lmstudio",
-      "name": "LM Studio",
-      "base_url": "http://127.0.0.1:1234",
-      "api_key_file": "C:\\Users\\YOUR_USER\\locaidash-secrets\\lmstudio-token.txt"
-    }
-  ],
-  "tiles": [
-    {
-      "id": "tile-1",
-      "type": "http",
-      "name": "Home Assistant",
-      "target": "http://127.0.0.1:8123/"
-    },
-    {
-      "id": "tile-2",
-      "type": "process",
-      "name": "Ollama",
-      "target": "ollama.exe"
-    }
-  ]
+  "engines": [],
+  "tiles": []
 }

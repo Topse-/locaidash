@@ -1,0 +1,6 @@
+{
+  "strata_cmd": "%LOCALAPPDATA%\\Strata\\terminal\\current\\bin\\strata.cmd",
+  "profile": "app-1",
+  "min_model_gb": 4,
+  "timeout_sec": 120
+}

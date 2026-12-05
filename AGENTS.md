@@ -79,6 +79,27 @@ Ask these questions in plain words and note the answers; never guess paths.
 4. Is the default port 8098 fine?
 5. Should family members get access later (they get the *Familie* role, see step 11)?
 
+## 3a. Detect paths first, then ask (minimal manual entry)
+
+Before you ask the user for any path, detect the common ones and show the result: Strata at the default
+`%LOCALAPPDATA%\Programs\Strata\strata-desktop.exe` (and `%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd`),
+a Basalt folder that contains `bin\basalt.exe`, an Open WebUI folder with its venv, `opencode.exe` (PATH or the usual install
+folders), Python, Git/openssl, and the tools folder for the templates. Ask only for what is not found or ambiguous. Show the
+found paths to the user and get a confirmation **before** you write `config.json`. The manual route (editing `config.json`
+by hand) stays documented in the README.
+
+## 3b. Core scope, templates and the WSL module
+
+The core is Windows-only: Basalt, Strata, Open WebUI, SearXNG and OpenCode Phone. WSL (Odysseus, WSL Ollama, ...) is an
+optional module and **off by default**: only set `"wsl": {"enabled": true}` (`wsl.enabled`) if the user asks for it. Without it there are no
+`wsl.exe`/docker calls, no WSL status rows and no `wsl --shutdown` in AI Full Stop. Copy the neutral scripts into the tools
+folder (`paths.tools_dir`) only for the sources the user has, and only if the user has no working script already:
+`templates/opencode/` (`OpenCode-Server-start.ps1`/`-stop.ps1`, picks up the Strata API key automatically; the key is never
+printed), `templates/searxng/` (`SearXNG-start.ps1`/`-stop.ps1`), `templates/strata/Strata-stop.ps1` (the Strata start stays the
+official exe). Copy the matching `*.config.example.json` to `*.config.json` if the defaults do not fit. Buttons report a missing
+script at once and point here. Firewall rules and autostart: only after asking (rules 4, steps 9 and 10).
+`basalt-model.py` (used by the Basalt buttons) is not part of locAIdash and must be in the Basalt folder.
+
 ## 4. Create `config.json`
 
 ```powershell

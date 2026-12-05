@@ -1,0 +1,5 @@
+{
+  "root": "searxng",
+  "port": 8888,
+  "timeout_sec": 60
+}

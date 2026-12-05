@@ -143,6 +143,10 @@ def _router_from_cfg(cfg: dict) -> dict | None:
 ROUTER = _router_from_cfg(CFG)
 CFG_WSL_DISTRO = str((CFG.get("wsl") or {}).get("distro_preferred", "Ubuntu-24.04"))
 CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odysseus"))
+# WSL is an optional module (off by default): without wsl.enabled there are no wsl.exe/docker calls,
+# no WSL status rows and no "wsl --shutdown" in AI Full Stop.
+WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
+SEARXNG_RESUME_TASK = str(CFG.get("searxng_resume_task", "") or "").strip()
 VRAM_WARN_MIB = int(CFG.get("vram_warn_mib", 2048))
 _TLS = CFG.get("tls") or {}
 TLS_ENABLED = bool(_TLS.get("enabled", False))
@@ -499,6 +503,8 @@ def _decode_wsl(raw: bytes) -> str:
 
 
 def _wsl_run(args: list[str], timeout: int = 15) -> tuple[int, str]:
+    if not WSL_ENABLED:
+        return -2, ""
     try:
         p = subprocess.run(["wsl.exe", *args], capture_output=True, timeout=timeout,
                            creationflags=NO_WINDOW)
@@ -646,6 +652,8 @@ def _svc_note(up: bool, label: str) -> str:
 
 
 def wsl_related_status() -> dict:
+    if not WSL_ENABLED:
+        return {}
     info = _cached_wsl_list()
     running = [d["name"] for d in info["distros"] if str(d.get("state", "")).lower() == "running"]
     if info.get("missing"):
@@ -1438,7 +1446,10 @@ def stop_basalt_tree() -> str:
     return "Basalt gestoppt (" + ", ".join(msgs) + ")."
 
 
-def start_basalt_server(model_path: str) -> int:
+BASALT_LAST_LOG = ["basalt-start.log"]
+
+
+def start_basalt_server(model_path: str) -> subprocess.Popen:
     env = dict(os.environ)
     # Windows names the variable "Path": update that key (a second "PATH" key makes the process
     # block ambiguous and basalt.exe then misses its CUDA DLLs and dies without any output)
@@ -1451,7 +1462,8 @@ def start_basalt_server(model_path: str) -> int:
     if BASALT_KEY.exists():
         args += ["--api-key-file", str(BASALT_KEY)]
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    return spawn_hidden(args, str(BASALT_ROOT), LOG_DIR / f"basalt-start-{stamp}.log", env=env)
+    BASALT_LAST_LOG[0] = f"basalt-start-{stamp}.log"
+    return spawn_watched(args, str(BASALT_ROOT), LOG_DIR / BASALT_LAST_LOG[0], env=env)
 
 
 def act_basalt(kind: str, model_file: str | None) -> dict:
@@ -1471,6 +1483,11 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
         who = ", ".join(holders["strata_procs"]) or "Port 18500"
         return {"ok": False, "message": f"Gesperrt: Strata laeuft ({who}). Basalt und Strata duerfen nicht gleichzeitig "
                                         "ein Modell halten (16 GB VRAM). Zuerst Strata stoppen."}
+    if not BASALT_BIN.is_file():
+        return {"ok": False, "message": f"Basalt: basalt.exe nicht gefunden: {BASALT_BIN}. basalt_root in config.json pruefen (siehe AGENTS.md)."}
+    if not BASALT_HELPER.is_file():
+        return {"ok": False, "message": f"Basalt: Hilfsskript basalt-model.py nicht gefunden: {BASALT_HELPER}. "
+                                        "Es gehoert nicht zu locAIdash und muss im basalt_root liegen (siehe AGENTS.md)."}
     code, sel, raw = basalt_helper("select", "--file", model_file, timeout=60)
     if code != 0 or not sel.get("ok"):
         return {"ok": False, "message": f"Modellauswahl fehlgeschlagen (Code {code})."}
@@ -1487,8 +1504,18 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
         stop_basalt_tree()
     if ENGINE_EXCLUSIVE and gpu_holders()["strata_holds"]:
         return {"ok": False, "message": "Gesperrt: Strata laeuft inzwischen. Basalt nicht gestartet."}
-    pid = start_basalt_server(model_path)
-    ok = wait_port(8080, True, 180)
+    proc = start_basalt_server(model_path)
+    pid = proc.pid
+    deadline = time.time() + 180
+    ok = False
+    while time.time() < deadline:
+        if 8080 in listeners():
+            ok = True
+            break
+        rc = proc.poll()
+        if rc is not None:
+            return _owui_fail(f"Basalt-Start abgebrochen: basalt.exe endete nach wenigen Sekunden mit Code {rc}.", LOG_DIR / BASALT_LAST_LOG[0])
+        time.sleep(1.0)
     if ok:
         code, w, raw = basalt_helper("wait", "--alias", alias, "--timeout", "240", timeout=300)
         if w.get("ok"):
@@ -2264,6 +2291,8 @@ def act_strata(kind: str) -> dict:
         prefix = f"Strata gestartet, Modell {waited['model']} geladen"
         note = refresh_after_strata(oc_was_up, owui_was_up)
         return {"ok": True, "message": prefix + "; " + note + "."}
+    if not STRATA_STOP.is_file():
+        return _missing_script("Strata", STRATA_STOP, "strata")
     code, out = ps_file(STRATA_STOP, timeout=200)
     tail = " ".join(out.strip().splitlines()[-3:])[:400]
     return {"ok": code == 0, "message": f"Strata-stop ausgefuehrt (Code {code}). {tail}"}
@@ -2281,6 +2310,9 @@ def _owui_cmd(script: Path) -> list[str]:
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script)]
 
 
+_script_cmd = _owui_cmd
+
+
 def _owui_log_tail(path: Path, n: int = 20) -> str:
     lines = [ln.replace("\x00", "").rstrip() for ln in tail_file(path, n)]
     lines = [ln for ln in lines if ln.strip()]
@@ -2291,28 +2323,48 @@ def _owui_fail(head: str, logp: Path) -> dict:
     return {"ok": False, "message": f"{head}\nLog: logs/{logp.name}\n{_owui_log_tail(logp)}"}
 
 
-def _owui_watch(proc: subprocess.Popen, logp: Path, word: str) -> dict:
-    """Wait for port 3000, but notice at once if the start script dies."""
+def _script_watch(proc: subprocess.Popen, logp: Path, name: str, port: int, word: str, timeout: float) -> dict:
+    """Wait for the port, but notice at once if the start script dies (exit code + log tail)."""
     t0 = time.time()
-    end = t0 + OWUI_START_TIMEOUT
+    end = t0 + timeout
     while True:
         rc = proc.poll()
-        up = 3000 in listeners()
+        up = port in listeners()
         if rc is not None:
-            if rc == 0 and (up or wait_port(3000, True, 5)):
-                return {"ok": True, "message": f"Open WebUI {word}."}
+            if rc == 0 and (up or wait_port(port, True, 5)):
+                return {"ok": True, "message": f"{name} {word}."}
             if rc == 0:
-                return _owui_fail("Open WebUI-Start unvollstaendig: Das Startskript endete mit Code 0, aber Port 3000 ist nicht offen.", logp)
-            return _owui_fail(f"Open WebUI-Start abgebrochen: Das Startskript endete nach {int(time.time() - t0)} s mit Code {rc}.", logp)
+                return _owui_fail(f"{name}-Start unvollstaendig: Das Startskript endete mit Code 0, aber Port {port} ist nicht offen.", logp)
+            return _owui_fail(f"{name}-Start abgebrochen: Das Startskript endete nach {int(time.time() - t0)} s mit Code {rc}.", logp)
         if up:
             time.sleep(min(2.0, OWUI_POLL * 2))   # short grace: a script that fails right after the port opened
             rc = proc.poll()
             if rc not in (None, 0):
-                return _owui_fail(f"Open WebUI-Start abgebrochen: Das Startskript endete nach {int(time.time() - t0)} s mit Code {rc}.", logp)
-            return {"ok": True, "message": f"Open WebUI {word}."}
+                return _owui_fail(f"{name}-Start abgebrochen: Das Startskript endete nach {int(time.time() - t0)} s mit Code {rc}.", logp)
+            return {"ok": True, "message": f"{name} {word}."}
         if time.time() >= end:
-            return _owui_fail(f"Open WebUI lauscht nach {OWUI_START_TIMEOUT} s nicht auf Port 3000.", logp)
+            return _owui_fail(f"{name} lauscht nach {int(timeout)} s nicht auf Port {port}.", logp)
         time.sleep(OWUI_POLL)
+
+
+def _owui_watch(proc: subprocess.Popen, logp: Path, word: str) -> dict:
+    return _script_watch(proc, logp, "Open WebUI", 3000, word, OWUI_START_TIMEOUT)
+
+
+def _missing_script(label: str, script: Path, tpl: str) -> dict:
+    return {"ok": False, "message": f"{label}: Skript nicht gefunden: {script.name} (erwartet in {script.parent}). "
+                                    f"Vorlage: templates/{tpl}/ aus dem locAIdash-Ordner dorthin kopieren (siehe AGENTS.md)."}
+
+
+def _start_script(label: str, script: Path, tpl: str, port: int, slug: str, word: str, timeout: float = 90) -> dict:
+    if not script.is_file():
+        return _missing_script(label, script, tpl)
+    logp = LOG_DIR / f"{slug}-start-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.log"
+    try:
+        proc = spawn_watched(_script_cmd(script), str(script.parent), logp, env=clean_py_env())
+    except OSError as e:
+        return {"ok": False, "message": f"{label}-Start fehlgeschlagen: {e}"}
+    return _script_watch(proc, logp, label, port, word, timeout)
 
 
 def act_owui(kind: str) -> dict:
@@ -2348,37 +2400,42 @@ def act_opencode(kind: str) -> dict:
     if kind == "start":
         if 4096 in listeners():
             return {"ok": True, "message": "OpenCode-Phone-Server laeuft bereits."}
-        code, out = ps_file(OC_START, timeout=120)
-        ok = 4096 in listeners()
-        return {"ok": ok, "message": "OpenCode-Phone-Server gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
+        return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "gestartet", 90)
+    if not OC_STOP.is_file():
+        return _missing_script("OpenCode-Phone-Server", OC_STOP, "opencode")
     code, out = ps_file(OC_STOP, timeout=60)
     ok = 4096 not in listeners()
     return {"ok": ok, "message": "OpenCode-Phone-Server gestoppt." if ok else f"Port 4096 lauscht noch (Code {code})."}
 
 
 def act_opencode_restart() -> dict:
+    if not OC_START.is_file():            # check first: never stop a server we cannot start again
+        return _missing_script("OpenCode-Phone-Server", OC_START, "opencode")
     if 4096 in listeners():
+        if not OC_STOP.is_file():
+            return _missing_script("OpenCode-Phone-Server", OC_STOP, "opencode")
         ps_file(OC_STOP, timeout=60)
         wait_port(4096, False, 30)
-    code, _out = ps_file(OC_START, timeout=120)
-    ok = 4096 in listeners()
-    return {"ok": ok, "message": "OpenCode-Phone-Server neu gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
+    return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "neu gestartet", 90)
 
 
 def act_searxng(kind: str = "restart") -> dict:
     if kind == "stop":
         if 8888 not in listeners():
             return {"ok": True, "message": "SearXNG laeuft nicht."}
+        if not SEARX_STOP.is_file():
+            return _missing_script("SearXNG", SEARX_STOP, "searxng")
         ps_file(SEARX_STOP, timeout=60)
         ok = wait_port(8888, False, 20)
         return {"ok": ok, "message": "SearXNG gestoppt." if ok else "SearXNG lauscht noch auf Port 8888."}
-    ps_file(SEARX_STOP, timeout=60)
-    wait_port(8888, False, 20)
-    stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-    spawn_hidden(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SEARX_START)],
-                 str(TOOLS), LOG_DIR / f"searxng-start-{stamp}.log")
-    ok = wait_port(8888, True, 90)
-    return {"ok": ok, "message": "SearXNG neu gestartet." if ok else "SearXNG antwortet nach 90 s nicht auf Port 8888."}
+    if not SEARX_START.is_file():         # check first: never stop a running SearXNG that we cannot start again
+        return _missing_script("SearXNG", SEARX_START, "searxng")
+    if 8888 in listeners():
+        if not SEARX_STOP.is_file():
+            return _missing_script("SearXNG", SEARX_STOP, "searxng")
+        ps_file(SEARX_STOP, timeout=60)
+        wait_port(8888, False, 20)
+    return _start_script("SearXNG", SEARX_START, "searxng", 8888, "searxng", "neu gestartet", 90)
 
 
 def act_power(kind: str) -> dict:
@@ -2456,8 +2513,10 @@ def act_stop_all() -> dict:
     else:
         lines.append("SearXNG: war bereits aus")
 
-    distros = wsl_running_distros()
-    if distros:
+    distros = wsl_running_distros() if WSL_ENABLED else []
+    if not WSL_ENABLED:
+        pass
+    elif distros:
         code, _out = _wsl_run(["--shutdown"], timeout=60)
         left = wsl_running_distros()
         wsl_cache_clear()
@@ -2472,7 +2531,8 @@ def act_stop_all() -> dict:
         lines.append("WSL: war bereits aus")
 
     lines.append("Das Dashboard bleibt an.")
-    lines.append('Hinweis: Die geplante Aufgabe "SearXNG nach Ruhemodus" startet SearXNG nach einem Standby wieder.')
+    if SEARXNG_RESUME_TASK:
+        lines.append(f'Hinweis: Die geplante Aufgabe "{SEARXNG_RESUME_TASK}" startet SearXNG nach einem Standby wieder.')
     return {"ok": ok, "message": "\n".join(lines)}
 
 
@@ -2655,8 +2715,22 @@ MSG_EN: list[tuple[str, str]] = [
     (r"unbekannt", "unknown"),
     (r": gestoppt", ": stopped"),
     (r"Das Dashboard bleibt an\.", "The dashboard stays on."),
-    (r'Hinweis: Die geplante Aufgabe "SearXNG nach Ruhemodus" startet SearXNG nach einem Standby wieder\.',
-     'Note: the scheduled task "SearXNG nach Ruhemodus" starts SearXNG again after sleep.'),
+    (r'Hinweis: Die geplante Aufgabe "(.+?)" startet SearXNG nach einem Standby wieder\.',
+     r'Note: the scheduled task "\1" starts SearXNG again after sleep.'),
+    (r"(.+?)-Start abgebrochen: Das Startskript endete nach (\d+) s mit Code (-?\d+)\.",
+     r"\1 start aborted: the start script ended after \2 s with code \3."),
+    (r"(.+?)-Start unvollstaendig: Das Startskript endete mit Code 0, aber Port (\d+) ist nicht offen\.",
+     r"\1 start incomplete: the start script ended with code 0, but port \2 is not open."),
+    (r"(.+?)-Start fehlgeschlagen: (.+)", r"\1 start failed: \2"),
+    (r"^(.+?): Skript nicht gefunden: (\S+) \(erwartet in (.+?)\)\. Vorlage: templates/(\w+)/ aus dem locAIdash-Ordner dorthin kopieren \(siehe AGENTS\.md\)\.",
+     r"\1: script not found: \2 (expected in \3). Template: copy templates/\4/ from the locAIdash folder there (see AGENTS.md)."),
+    (r"(\S+) lauscht nach (\d+) s nicht auf Port (\d+)\.", r"\1 is not listening on port \3 after \2 s."),
+    (r"Basalt: basalt\.exe nicht gefunden: (.+?)\. basalt_root in config\.json pruefen \(siehe AGENTS\.md\)\.",
+     r"Basalt: basalt.exe not found: \1. Check basalt_root in config.json (see AGENTS.md)."),
+    (r"Basalt: Hilfsskript basalt-model\.py nicht gefunden: (.+?)\. Es gehoert nicht zu locAIdash und muss im basalt_root liegen \(siehe AGENTS\.md\)\.",
+     r"Basalt: helper script basalt-model.py not found: \1. It is not part of locAIdash and must be in basalt_root (see AGENTS.md)."),
+    (r"Basalt-Start abgebrochen: basalt\.exe endete nach wenigen Sekunden mit Code (-?\d+)\.",
+     r"Basalt start aborted: basalt.exe ended after a few seconds with code \1."),
     (r"Sicherung gestartet \(PID (\d+)\)\. Das kann lange dauern\.", r"Backup started (PID \1). This can take a long time."),
     (r"Eine Sicherung laeuft bereits\.", "A backup is already running."),
     (r"Sicherungsskript nicht konfiguriert oder nicht gefunden\.", "Backup script not configured or not found."),
@@ -3749,7 +3823,7 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
     allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
-            "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER}
+            "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER, "wsl": WSL_ENABLED}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
 

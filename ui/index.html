@@ -317,10 +317,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
       <div class="body">
         <div class="status-grid" id="stGrid">
-          <div class="st"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
-          <div class="st"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
-          <div class="st"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
-          <div class="st"><i class="led" id="dOll"></i>WSL Ollama<span class="v" id="vOll">–</span></div>
+          <div class="st wslrow"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
+          <div class="st wslrow"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
+          <div class="st wslrow"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
+          <div class="st wslrow"><i class="led" id="dOll"></i>WSL Ollama<span class="v" id="vOll">–</span></div>
         </div>
         <div class="st-detail" id="stDetail"></div>
       </div>
@@ -399,7 +399,7 @@ const I18N = {
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
   vram_warn:"Noch {u} von {t} GB belegt. Prüfe, ob ein Prozess hängt, bevor du spielst.",
   pw_restart:"Neustart in {s} s",pw_shutdown:"Herunterfahren in {s} s",busy:"Aktion läuft …",working:"Läuft …",
-  c_stop_all:"AI Full Stop: alle AI-Dienste stoppen? Gestoppt werden, falls sie laufen: Basalt, Strata, OpenCode Phone, Open WebUI, SearXNG und ggf. WSL. locAIdash bleibt an.",
+  c_stop_all:"AI Full Stop: alle AI-Dienste stoppen? Gestoppt werden, falls sie laufen: Basalt, Strata, OpenCode Phone, Open WebUI und SearXNG (bei aktiviertem WSL-Modul auch WSL). locAIdash bleibt an.",
   c_basalt_stop:"Basalt wirklich stoppen?",c_strata_start:"Strata starten? Das kann einige Minuten dauern.",c_strata_stop:"Strata wirklich stoppen?",
   c_owui_restart:"Open WebUI neu starten? Laufende Chats werden kurz unterbrochen.",c_owui_stop:"Open WebUI wirklich stoppen?",
   c_sx_restart:"SearXNG neu starten? Die Websuche ist kurz weg.",c_sx_stop:"SearXNG wirklich stoppen? Die Websuche ist dann weg.",
@@ -438,7 +438,7 @@ const I18N = {
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
   vram_warn:"Still {u} of {t} GB in use. Check for a stuck process before gaming.",
   pw_restart:"Restart in {s} s",pw_shutdown:"Shutdown in {s} s",busy:"Action running …",working:"Working …",
-  c_stop_all:"AI Full Stop: stop all AI services? Stops, if running: Basalt, Strata, OpenCode Phone, Open WebUI, SearXNG and WSL. locAIdash stays on.",
+  c_stop_all:"AI Full Stop: stop all AI services? Stops, if running: Basalt, Strata, OpenCode Phone, Open WebUI and SearXNG (and WSL if the WSL module is enabled). locAIdash stays on.",
   c_basalt_stop:"Really stop Basalt?",c_strata_start:"Start Strata? This can take a few minutes.",c_strata_stop:"Really stop Strata?",
   c_owui_restart:"Restart Open WebUI? Running chats are briefly interrupted.",c_owui_stop:"Really stop Open WebUI?",
   c_sx_restart:"Restart SearXNG? Web search is briefly unavailable.",c_sx_stop:"Really stop SearXNG? Web search will be unavailable.",
@@ -577,10 +577,15 @@ function renderS(s){
   });
   $("hServices").textContent = t("n_running", {n});
   // status
-  const rows = [["dWsl","vWsl",sv.wsl],["dOdy","vOdy",sv.odysseus],["dWsx","vWsx",sv.wsl_searxng],["dOll","vOll",sv.wsl_ollama]];
-  rows.forEach(([d,v,o]) => { led(d, o && o.up); $(v).textContent = o && o.up ? t("running") : t("stopped"); });
-  $("hStatus").textContent = "WSL " + (sv.wsl && sv.wsl.up ? t("running") : t("stopped"));
+  document.querySelectorAll(".wslrow").forEach(x => x.hidden = !BOOT.wsl);   // WSL is an optional module (config wsl.enabled)
+  if (BOOT.wsl) {
+    const rows = [["dWsl","vWsl",sv.wsl],["dOdy","vOdy",sv.odysseus],["dWsx","vWsx",sv.wsl_searxng],["dOll","vOll",sv.wsl_ollama]];
+    rows.forEach(([d,v,o]) => { led(d, o && o.up); $(v).textContent = o && o.up ? t("running") : t("stopped"); });
+    $("hStatus").textContent = "WSL " + (sv.wsl && sv.wsl.up ? t("running") : t("stopped"));
+  }
   renderTiles(s.tiles);
+  $("sec-status").hidden = !BOOT.wsl && !(s.tiles && s.tiles.length);
+  if (!BOOT.wsl) $("hStatus").textContent = (s.tiles && s.tiles.length) ? String(s.tiles.length) : "";
   const det = [];
   if (lang === "de") rows.forEach(([d,v,o]) => { if (o && o.detail && o.up) det.push(o.detail); });
   (s.disks || []).forEach(dk => det.push(dk.drive + ": " + nf(dk.free_gib,0) + " GB " + t("disk")));

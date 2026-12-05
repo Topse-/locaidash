@@ -84,7 +84,9 @@ if ($target -eq 0) {
 }
 
 Say "Stopping Open WebUI (process $target and its children) ..."
+$prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'   # taskkill writes to stderr for children that already ended
 & taskkill.exe /PID $target /T /F 2>&1 | Out-Null
+$ErrorActionPreference = $prevEap
 $end = (Get-Date).AddSeconds(30)
 while ((Get-Date) -lt $end -and (Get-PortOwner $Port) -gt 0) { Start-Sleep -Milliseconds 500 }
 Remove-Item -LiteralPath $PidFile -ErrorAction SilentlyContinue

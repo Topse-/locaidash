@@ -1,0 +1,10 @@
+{
+  "port": 4096,
+  "bind": "127.0.0.1",
+  "project_dir": "",
+  "password_file": "opencode-server.pw",
+  "strata_pickup": true,
+  "strata_instances_dir": "%USERPROFILE%\\.strata\\data\\native-instances",
+  "opencode_exe": "",
+  "timeout_sec": 60
+}

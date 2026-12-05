@@ -1,0 +1,198 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (C) 2026 Topse-
+# This program is free software under the GNU Affero General Public License v3 (see LICENSE); WITHOUT ANY WARRANTY.
+#
+# Neutral start script for the OpenCode server used by the OpenCode Phone app, started by the locAIdash
+# dashboard (hidden, no console) or by hand. Copy it (and opencode.config.example.json as opencode.config.json)
+# into the folder that locAIdash calls paths.tools_dir.
+#
+# - NON-INTERACTIVE: no prompts, no console needed. Status lines go to stdout (the dashboard logs them).
+# - Starts   opencode serve --hostname <bind> --port <port>   hidden in the background (Start-Process -PassThru).
+#   Output goes to opencode-server.log / opencode-server.err.log, the process id to opencode-server.pid.
+# - Never binds to all interfaces (0.0.0.0): "bind" is 127.0.0.1 (default), a concrete IPv4 address, or
+#   "auto-lan" (the PC's private LAN address). Use your LAN address only inside your home network or VPN.
+# - Server password: read from a file (password_file; created with restricted rights if missing).
+#   It is passed to the server process through its environment and never printed or logged.
+# - Strata key pick-up (strata_pickup, default on): the newest Strata instance file (strata_instances_dir)
+#   holds the current port and API key. Strata creates a new key at every start, so run this script again
+#   (the dashboard does this after a Strata start) and the server gets STRATA_BASE_URL, STRATA_API_KEY and
+#   OPENCODE_MODEL (strata/<model id>). The key lives only in the server's environment: it is never written to a
+#   log, to stdout or to the dashboard. Your OpenCode config refers to it as {env:STRATA_API_KEY}.
+#
+# Exit codes: 0 = running (started now or already running)   2 = invalid settings or port used by another program
+#             3 = opencode not found                          4 = password file problem
+#             5 = server exited before it was ready           6 = timeout: not listening (process left running)
+[CmdletBinding()]
+param(
+    [string]$ToolsDir = '',
+    [string]$ConfigFile = '',
+    [int]$Port = 0,
+    [string]$Bind = '',
+    [string]$ProjectDir = ''
+)
+$ErrorActionPreference = 'Stop'
+if (-not $ToolsDir) { $ToolsDir = $PSScriptRoot }
+
+# ---------------------------------------------------------------- settings
+$cfg = $null
+if (-not $ConfigFile) { $ConfigFile = Join-Path $ToolsDir 'opencode.config.json' }
+if (Test-Path -LiteralPath $ConfigFile) {
+    try { $cfg = Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json }
+    catch { $cfg = $null; $cfgError = $_.Exception.Message }
+}
+function Pick($param, $name, $default) {
+    if ($param) { return $param }
+    if ($cfg -and $cfg.PSObject.Properties[$name] -and $null -ne $cfg.$name -and "$($cfg.$name)" -ne '') { return $cfg.$name }
+    return $default
+}
+function Rel([string]$p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $ToolsDir $p } }
+
+$Port = [int](Pick $Port 'port' 4096)
+$Bind = [string](Pick $Bind 'bind' '127.0.0.1')
+$ProjectDir = [string](Pick $ProjectDir 'project_dir' $env:USERPROFILE)
+$PwFile = Rel ([Environment]::ExpandEnvironmentVariables([string](Pick '' 'password_file' 'opencode-server.pw')))
+$InstanceDir = [Environment]::ExpandEnvironmentVariables([string](Pick '' 'strata_instances_dir' '%USERPROFILE%\.strata\data\native-instances'))
+$StrataPickup = [bool](Pick '' 'strata_pickup' $true)
+$TimeoutSec = [int](Pick 0 'timeout_sec' 60)
+$OcExe = [string](Pick '' 'opencode_exe' '')
+$PidFile = Join-Path $ToolsDir 'opencode-server.pid'
+$LogOut = Join-Path $ToolsDir 'opencode-server.log'
+$LogErr = Join-Path $ToolsDir 'opencode-server.err.log'
+$script:Secrets = @()
+
+# ---------------------------------------------------------------- helpers (stdout only, no console needed)
+function Mask([string]$m) {
+    foreach ($s in $script:Secrets) { if ($s -and $s.Length -ge 8) { $m = $m.Replace($s, '***') } }
+    return $m
+}
+function Say([string]$m) { Write-Output ('[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), (Mask $m)) }
+function Fail([int]$code, [string]$m) { Say "ERROR (exit $code): $m"; exit $code }
+function Get-Listeners([int]$p) { @(Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue) }
+function Get-Cmd([int]$procId) {
+    $w = Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue
+    if ($w) { return "$($w.CommandLine) $($w.ExecutablePath)" }
+    return ''
+}
+function Show-Tail([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $lines = @(Get-Content -LiteralPath $path -Tail 15 -ErrorAction SilentlyContinue)
+    if ($lines.Count -eq 0) { return }
+    Say "--- last lines of $(Split-Path $path -Leaf) ---"
+    foreach ($l in $lines) { Say $l }
+}
+function Get-LanIp {
+    $gw = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty InterfaceIndex -Unique)
+    $cand = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object {
+        $_.IPAddress -match '^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)' -and
+        $_.InterfaceAlias -notmatch 'vEthernet|VPN|Loopback|WSL|Hyper-V|VirtualBox|VMware|Bluetooth' })
+    $pick = $cand | Where-Object { $gw -contains $_.InterfaceIndex } | Select-Object -First 1
+    if (-not $pick) { $pick = $cand | Select-Object -First 1 }
+    if ($pick) { return $pick.IPAddress }
+    return ''
+}
+
+# ---------------------------------------------------------------- checks
+if ($cfgError) { Fail 2 "opencode.config.json is not valid JSON: $cfgError" }
+if ($Port -lt 1 -or $Port -gt 65535) { Fail 2 "invalid port: $Port" }
+if ($Bind -eq 'auto-lan') {
+    $Bind = Get-LanIp
+    if (-not $Bind) { Fail 2 "bind is 'auto-lan', but no private LAN address was found. Set an explicit IPv4 address in opencode.config.json." }
+    Say "auto-lan: using the PC's private LAN address."
+}
+if ($Bind -in @('0.0.0.0', '::', '[::]', '*')) { Fail 2 "binding to all interfaces is not allowed. Use 127.0.0.1, a concrete LAN address or auto-lan." }
+if ($Bind -ne 'localhost' -and $Bind -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { Fail 2 "invalid bind address (use 127.0.0.1, a concrete IPv4 address or auto-lan)." }
+
+$env:Path = [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+if ($OcExe) {
+    if (-not (Test-Path -LiteralPath $OcExe)) { Fail 3 "opencode_exe does not exist: $OcExe" }
+    $oc = $OcExe
+} else {
+    $found = @(Get-Command opencode -All -ErrorAction SilentlyContinue)
+    $pickOc = $found | Where-Object { $_.Source -match '\.(exe|cmd|bat)$' } | Select-Object -First 1
+    if (-not $pickOc) { $pickOc = $found | Select-Object -First 1 }
+    if (-not $pickOc) { Fail 3 "opencode was not found in PATH (install OpenCode, or set opencode_exe in opencode.config.json)." }
+    $oc = $pickOc.Source
+}
+
+$l = @(Get-Listeners $Port)
+if ($l.Count -gt 0) {
+    $owner = [int]$l[0].OwningProcess
+    $addr = $l[0].LocalAddress
+    if ((Get-Cmd $owner) -match 'opencode' -and ($addr -eq $Bind -or ($Bind -eq 'localhost' -and $addr -eq '127.0.0.1'))) {
+        Say "OpenCode server already runs on ${addr}:$Port."
+        exit 0
+    }
+    Fail 2 "port $Port is already used by another program or on another address (${addr}). Stop it (OpenCode-Server-stop.ps1) or choose another port."
+}
+
+# ---------------------------------------------------------------- password (never printed)
+if (-not (Test-Path -LiteralPath $PwFile)) {
+    try {
+        $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+        $bytes = New-Object byte[] 32
+        $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $rng.Dispose()
+        $gen = -join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] })
+        New-Item -ItemType Directory -Force -Path (Split-Path $PwFile) | Out-Null
+        [IO.File]::WriteAllText($PwFile, $gen, (New-Object Text.UTF8Encoding($false)))
+        & icacls.exe $PwFile /inheritance:r /grant:r "$($env:USERNAME):(F)" | Out-Null
+        Say "Created a new server password file (only your Windows account can read it): $PwFile"
+    } catch { Fail 4 "could not create the password file: $($_.Exception.Message)" }
+}
+$pw = ([IO.File]::ReadAllText($PwFile)).Trim()
+if ($pw.Length -lt 16) { Fail 4 "the password in $PwFile is shorter than 16 characters." }
+$script:Secrets += $pw
+
+# ---------------------------------------------------------------- Strata key pick-up (key never printed)
+$strataPort = $null; $key = $null; $modelId = $null
+if ($StrataPickup) {
+    try {
+        $file = Get-ChildItem -LiteralPath $InstanceDir -File -Filter *.json -ErrorAction Stop | Sort-Object LastWriteTime | Select-Object -Last 1
+        if (-not $file) { throw 'no Strata instance file found' }
+        $j = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        if (-not $j.port -or -not $j.api_key) { throw "port or API key missing in $($file.Name)" }
+        $strataPort = [int]$j.port
+        $key = [string]$j.api_key
+        $script:Secrets += $key
+        $r = Invoke-RestMethod -Uri "http://127.0.0.1:$strataPort/v1/models" -Headers @{ Authorization = "Bearer $key" } -TimeoutSec 10
+        $ids = @($r.data | ForEach-Object { $_.id })
+        if ($ids.Count -gt 0) { $modelId = [string]$ids[0] }
+        Say "Strata found on port $strataPort, loaded model: $modelId (key picked up, not shown)."
+    } catch {
+        Say "WARNING: Strata not reachable ($($_.Exception.Message)). The server starts anyway; model requests fail until Strata runs with a loaded model. Start this script again afterwards to pick up the new key."
+    }
+}
+
+if (-not (Test-Path -LiteralPath $ProjectDir)) { $ProjectDir = $env:USERPROFILE }
+
+# ---------------------------------------------------------------- start (environment only for the server process)
+$env:OPENCODE_PASSWORD = $pw
+$env:OPENCODE_SERVER_PASSWORD = $pw
+if ($strataPort) { $env:STRATA_BASE_URL = "http://127.0.0.1:$strataPort/v1" }
+if ($key) { $env:STRATA_API_KEY = $key }
+if ($modelId) { $env:OPENCODE_MODEL = "strata/$modelId" }
+Say "Starting OpenCode server on ${Bind}:$Port (project folder: $ProjectDir)"
+try {
+    $p = Start-Process -FilePath $oc -ArgumentList @('serve', '--hostname', $Bind, '--port', "$Port") `
+        -WorkingDirectory $ProjectDir -WindowStyle Hidden -PassThru -RedirectStandardOutput $LogOut -RedirectStandardError $LogErr
+} catch { Fail 5 "could not start the process: $(Mask $_.Exception.Message)" }
+finally {
+    foreach ($n in 'OPENCODE_PASSWORD', 'OPENCODE_SERVER_PASSWORD', 'STRATA_API_KEY') { Remove-Item -LiteralPath "Env:$n" -ErrorAction SilentlyContinue }
+}
+$null = $p.Handle   # keep the handle so ExitCode stays readable after the process ends
+Set-Content -LiteralPath $PidFile -Value $p.Id -Encoding ASCII
+
+$end = (Get-Date).AddSeconds($TimeoutSec)
+while ((Get-Date) -lt $end) {
+    if ($p.HasExited) {
+        Show-Tail $LogErr; Show-Tail $LogOut
+        Remove-Item -LiteralPath $PidFile -ErrorAction SilentlyContinue
+        Fail 5 "the OpenCode server exited early with code $($p.ExitCode)."
+    }
+    if (@(Get-Listeners $Port | Where-Object { $_.LocalAddress -eq $Bind -or ($Bind -eq 'localhost' -and $_.LocalAddress -eq '127.0.0.1') }).Count -gt 0) {
+        Say "OpenCode server is running: http://${Bind}:$Port (process $($p.Id)). User name: opencode; password: see $PwFile"
+        exit 0
+    }
+    Start-Sleep -Milliseconds 500
+}
+Show-Tail $LogErr; Show-Tail $LogOut
+Fail 6 "the server did not listen on ${Bind}:$Port within $TimeoutSec s (process $($p.Id) left running)."

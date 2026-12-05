@@ -290,6 +290,15 @@ a warning once per session.
 
 `config.json`, `data/` (device store and TLS keys), and `logs/` are git-ignored.
 
+## Scope, WSL module and script templates
+
+The core is Windows-only: Basalt, Strata, Open WebUI, SearXNG and OpenCode Phone. WSL (Odysseus, WSL Ollama) is an optional
+module, off by default: set `"wsl": {"enabled": true}` in `config.json` to show the WSL status rows and to include WSL in
+AI Full Stop. Neutral start/stop scripts live in `templates/opencode/` (with automatic pick-up of the Strata API key, never
+printed), `templates/searxng/` and `templates/strata/`; copy them into `paths.tools_dir`. A button whose script is missing
+reports it at once and points to `templates/`. If you set up by hand instead of with an AI assistant, edit `config.json`
+yourself (see `config.example.json`); the assistant detects common paths first and only asks for the rest.
+
 ## Install with an AI assistant
 
 Prefer not to do the setup by hand? Let an AI coding assistant (OpenCode, Claude Code, Codex and similar)
