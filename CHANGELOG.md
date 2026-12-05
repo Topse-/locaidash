@@ -4,7 +4,7 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.3.0-beta] - 2026-12-05 (branch `experimental`)
+## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL
   Ollama), llama-swap, LM Studio (REST API v1, 0.4.0+), llama.cpp server and
