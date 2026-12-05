@@ -134,6 +134,22 @@ class T(unittest.TestCase):
         self.assertFalse(L.invite_consume("nope"))
         self.assertEqual(L.pair_host(), "my-pc.lan")
 
+    def test_basalt_env_path(self):
+        seen = {}
+        sp, old_env = L.spawn_hidden, dict(os.environ)
+        L.spawn_hidden = lambda cmd, cwd, log, env=None: seen.update(env=env) or 1
+        try:
+            os.environ.pop("PATH", None)
+            os.environ["Path"] = "C:\\Windows"          # how Windows names it
+            L.start_basalt_server("m.basalt")
+        finally:
+            L.spawn_hidden = sp
+            os.environ.clear(); os.environ.update(old_env)
+        keys = [k for k in seen["env"] if k.upper() == "PATH"]
+        self.assertEqual(len(keys), 1, keys)                  # one PATH key only
+        self.assertTrue(seen["env"][keys[0]].endswith(";C:\\Windows"))
+        self.assertTrue(seen["env"][keys[0]].startswith(str(L.BASALT_CUDA)))
+
     def test_router(self):
         ok = ["http://192.168.1.1", "http://fritz.box", "https://fritz.box/", "http://10.0.0.1:8080/admin",
               "http://172.20.1.1", "http://router.lan", "http://gw.home", "http://box.local", "http://speedport.ip",

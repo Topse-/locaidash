@@ -1363,7 +1363,10 @@ def stop_basalt_tree() -> str:
 
 def start_basalt_server(model_path: str) -> int:
     env = dict(os.environ)
-    env["PATH"] = str(BASALT_CUDA) + ";" + env.get("PATH", "")
+    # Windows names the variable "Path": update that key (a second "PATH" key makes the process
+    # block ambiguous and basalt.exe then misses its CUDA DLLs and dies without any output)
+    key = next((k for k in env if k.upper() == "PATH"), "Path")
+    env[key] = str(BASALT_CUDA) + ";" + env.get(key, "")
     args = [str(BASALT_BIN), "serve", "--config", str(BASALT_CONFIG), "--host", "127.0.0.1", "--port", "8080",
             "--model", model_path]
     if BASALT_KEY.exists():
