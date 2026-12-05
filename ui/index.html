@@ -303,7 +303,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
             <button class="btn sm" type="button" data-act="searxng_restart" data-confirm="c_sx_restart" data-i18n="restart">Neustart</button>
             <button class="btn sm btn-red" type="button" data-act="searxng_stop" data-confirm="c_sx_stop" data-i18n="stop">Stoppen</button>
           </div></div>
-        <div class="svc-row" id="rowOc"><i class="led" id="dOc"></i><div class="name">OpenCode Handy<small id="tOc"></small></div>
+        <div class="svc-row" id="rowOc"><i class="led" id="dOc"></i><div class="name">OpenCode Phone<small id="tOc"></small></div>
           <div class="acts">
             <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
             <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
@@ -399,11 +399,11 @@ const I18N = {
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
   vram_warn:"Noch {u} von {t} GB belegt. Prüfe, ob ein Prozess hängt, bevor du spielst.",
   pw_restart:"Neustart in {s} s",pw_shutdown:"Herunterfahren in {s} s",busy:"Aktion läuft …",working:"Läuft …",
-  c_stop_all:"AI Full Stop: alle AI-Dienste stoppen? Gestoppt werden, falls sie laufen: Basalt, Strata, OpenCode Handy, Open WebUI, SearXNG und ggf. WSL. locAIdash bleibt an.",
+  c_stop_all:"AI Full Stop: alle AI-Dienste stoppen? Gestoppt werden, falls sie laufen: Basalt, Strata, OpenCode Phone, Open WebUI, SearXNG und ggf. WSL. locAIdash bleibt an.",
   c_basalt_stop:"Basalt wirklich stoppen?",c_strata_start:"Strata starten? Das kann einige Minuten dauern.",c_strata_stop:"Strata wirklich stoppen?",
   c_owui_restart:"Open WebUI neu starten? Laufende Chats werden kurz unterbrochen.",c_owui_stop:"Open WebUI wirklich stoppen?",
   c_sx_restart:"SearXNG neu starten? Die Websuche ist kurz weg.",c_sx_stop:"SearXNG wirklich stoppen? Die Websuche ist dann weg.",
-  c_oc_stop:"OpenCode-Handy-Server stoppen?",c_oc_restart:"OpenCode-Handy-Server neu starten?",
+  c_oc_stop:"OpenCode-Phone-Server stoppen?",c_oc_restart:"OpenCode-Phone-Server neu starten?",
   l_green:"läuft · antwortet",l_amber:"Port offen · antwortet nicht",c_standby:"PC jetzt in den Standby schicken?",c_restart:"PC neu starten? (30 s Vorlauf)",
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
@@ -438,11 +438,11 @@ const I18N = {
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
   vram_warn:"Still {u} of {t} GB in use. Check for a stuck process before gaming.",
   pw_restart:"Restart in {s} s",pw_shutdown:"Shutdown in {s} s",busy:"Action running …",working:"Working …",
-  c_stop_all:"AI Full Stop: stop all AI services? Stops, if running: Basalt, Strata, OpenCode Handy, Open WebUI, SearXNG and WSL. locAIdash stays on.",
+  c_stop_all:"AI Full Stop: stop all AI services? Stops, if running: Basalt, Strata, OpenCode Phone, Open WebUI, SearXNG and WSL. locAIdash stays on.",
   c_basalt_stop:"Really stop Basalt?",c_strata_start:"Start Strata? This can take a few minutes.",c_strata_stop:"Really stop Strata?",
   c_owui_restart:"Restart Open WebUI? Running chats are briefly interrupted.",c_owui_stop:"Really stop Open WebUI?",
   c_sx_restart:"Restart SearXNG? Web search is briefly unavailable.",c_sx_stop:"Really stop SearXNG? Web search will be unavailable.",
-  c_oc_stop:"Stop the OpenCode Handy server?",c_oc_restart:"Restart the OpenCode Handy server?",
+  c_oc_stop:"Stop the OpenCode Phone server?",c_oc_restart:"Restart the OpenCode Phone server?",
   l_green:"running · responding",l_amber:"port open · not responding",c_standby:"Put the PC to sleep now?",c_restart:"Restart the PC? (30 s delay)",
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",

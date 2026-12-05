@@ -738,7 +738,7 @@ def logs_payload() -> dict:
         ("Basalt (Server)", BASALT_ROOT / "basalt-server.log"),
         ("Basalt (Engine)", engine),
         ("Open WebUI", newest(OWUI_DIR / "logs", "*.log")),
-        ("OpenCode Handy", TOOLS / "opencode-server.log"),
+        ("OpenCode Phone", TOOLS / "opencode-server.log"),
         ("SearXNG", newest(TOOLS / "searxng" / "logs", "searxng-*.err.log")),
         ("SearXNG nach Ruhemodus", TOOLS / "searxng" / "logs" / "resume-restart.log"),
         ("Strata", newest(STRATA_LOG_DIR, "*.log")),
@@ -2195,16 +2195,16 @@ def refresh_after_strata(restart_oc: bool, restart_owui: bool) -> str:
     if restart_owui:
         owui_ok = bool(act_owui("restart").get("ok"))
     if restart_oc and restart_owui and oc_ok and owui_ok:
-        return "OpenCode Handy und Open WebUI mit neuem Key neu gestartet"
+        return "OpenCode Phone und Open WebUI mit neuem Key neu gestartet"
     bits = []
     if restart_oc:
-        bits.append("OpenCode Handy mit neuem Key neu gestartet" if oc_ok else
-                    "OpenCode Handy konnte nicht neu gestartet werden")
+        bits.append("OpenCode Phone mit neuem Key neu gestartet" if oc_ok else
+                    "OpenCode Phone konnte nicht neu gestartet werden")
     if restart_owui:
         bits.append("Open WebUI mit neuem Key neu gestartet" if owui_ok else
                     "Open WebUI konnte nicht neu gestartet werden")
     if not bits:
-        return "OpenCode Handy und Open WebUI liefen nicht, nichts neu gestartet"
+        return "OpenCode Phone und Open WebUI liefen nicht, nichts neu gestartet"
     return "; ".join(bits)
 
 
@@ -2224,13 +2224,13 @@ def act_strata(kind: str) -> dict:
         if already.get("model") and already.get("http") == 200:
             subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
             return {"ok": True, "message": f"Strata laeuft bereits mit {already['model']}. "
-                                           "OpenCode Handy und Open WebUI bleiben unveraendert."}
+                                           "OpenCode Phone und Open WebUI bleiben unveraendert."}
         subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
         waited = wait_strata_api(timeout=720)
         if not waited["ok"]:
             return {"ok": True, "message": "Strata-App gestartet, aber die API hat innerhalb von 12 Minuten nicht "
                                            "mit einem geladenen Modell geantwortet. Modell in der Strata-App laden, "
-                                           "dann OpenCode Handy und Open WebUI bei Bedarf selbst neu starten."}
+                                           "dann OpenCode Phone und Open WebUI bei Bedarf selbst neu starten."}
         prefix = f"Strata gestartet, Modell {waited['model']} geladen"
         note = refresh_after_strata(oc_was_up, owui_was_up)
         return {"ok": True, "message": prefix + "; " + note + "."}
@@ -2262,13 +2262,13 @@ def act_owui(kind: str) -> dict:
 def act_opencode(kind: str) -> dict:
     if kind == "start":
         if 4096 in listeners():
-            return {"ok": True, "message": "OpenCode-Handy-Server laeuft bereits."}
+            return {"ok": True, "message": "OpenCode-Phone-Server laeuft bereits."}
         code, out = ps_file(OC_START, timeout=120)
         ok = 4096 in listeners()
-        return {"ok": ok, "message": "OpenCode-Handy-Server gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
+        return {"ok": ok, "message": "OpenCode-Phone-Server gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
     code, out = ps_file(OC_STOP, timeout=60)
     ok = 4096 not in listeners()
-    return {"ok": ok, "message": "OpenCode-Handy-Server gestoppt." if ok else f"Port 4096 lauscht noch (Code {code})."}
+    return {"ok": ok, "message": "OpenCode-Phone-Server gestoppt." if ok else f"Port 4096 lauscht noch (Code {code})."}
 
 
 def act_opencode_restart() -> dict:
@@ -2277,7 +2277,7 @@ def act_opencode_restart() -> dict:
         wait_port(4096, False, 30)
     code, _out = ps_file(OC_START, timeout=120)
     ok = 4096 in listeners()
-    return {"ok": ok, "message": "OpenCode-Handy-Server neu gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
+    return {"ok": ok, "message": "OpenCode-Phone-Server neu gestartet." if ok else f"Start fehlgeschlagen (Code {code})."}
 
 
 def act_searxng(kind: str = "restart") -> dict:
@@ -2344,12 +2344,12 @@ def act_stop_all() -> dict:
     if 4096 in listeners():
         r = act_opencode("stop")
         if r.get("ok"):
-            lines.append("OpenCode Handy: gestoppt")
+            lines.append("OpenCode Phone: gestoppt")
         else:
             ok = False
-            lines.append("OpenCode Handy: Stopp fehlgeschlagen. " + (r.get("message") or ""))
+            lines.append("OpenCode Phone: Stopp fehlgeschlagen. " + (r.get("message") or ""))
     else:
-        lines.append("OpenCode Handy: war bereits aus")
+        lines.append("OpenCode Phone: war bereits aus")
 
     if 3000 in listeners():
         r = act_owui("stop")
@@ -2512,19 +2512,19 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Basalt gestoppt \(", "Basalt stopped ("),
     (r"PID (\d+): beendet", r"PID \1: terminated"),
     (r"PID (\d+): Fehler", r"PID \1: error"),
-    (r"OpenCode Handy und Open WebUI mit neuem Key neu gestartet", "OpenCode Handy and Open WebUI restarted with the new key"),
-    (r"OpenCode Handy mit neuem Key neu gestartet", "OpenCode Handy restarted with the new key"),
-    (r"OpenCode Handy konnte nicht neu gestartet werden", "OpenCode Handy could not be restarted"),
+    (r"OpenCode Phone und Open WebUI mit neuem Key neu gestartet", "OpenCode Phone and Open WebUI restarted with the new key"),
+    (r"OpenCode Phone mit neuem Key neu gestartet", "OpenCode Phone restarted with the new key"),
+    (r"OpenCode Phone konnte nicht neu gestartet werden", "OpenCode Phone could not be restarted"),
     (r"Open WebUI mit neuem Key neu gestartet", "Open WebUI restarted with the new key"),
     (r"Open WebUI konnte nicht neu gestartet werden", "Open WebUI could not be restarted"),
-    (r"OpenCode Handy und Open WebUI liefen nicht, nichts neu gestartet", "OpenCode Handy and Open WebUI were not running, nothing restarted"),
+    (r"OpenCode Phone und Open WebUI liefen nicht, nichts neu gestartet", "OpenCode Phone and Open WebUI were not running, nothing restarted"),
     (r"Nicht gefunden: ", "Not found: "),
-    (r"Strata laeuft bereits mit (.+?)\. OpenCode Handy und Open WebUI bleiben unveraendert\.",
-     r"Strata is already running with \1. OpenCode Handy and Open WebUI stay unchanged."),
+    (r"Strata laeuft bereits mit (.+?)\. OpenCode Phone und Open WebUI bleiben unveraendert\.",
+     r"Strata is already running with \1. OpenCode Phone and Open WebUI stay unchanged."),
     (r"Strata-App gestartet, aber die API hat innerhalb von 12 Minuten nicht mit einem geladenen Modell geantwortet\. "
-     r"Modell in der Strata-App laden, dann OpenCode Handy und Open WebUI bei Bedarf selbst neu starten\.",
+     r"Modell in der Strata-App laden, dann OpenCode Phone und Open WebUI bei Bedarf selbst neu starten\.",
      "Strata app started, but the API did not answer with a loaded model within 12 minutes. Load a model in the "
-     "Strata app, then restart OpenCode Handy and Open WebUI yourself if needed."),
+     "Strata app, then restart OpenCode Phone and Open WebUI yourself if needed."),
     (r"Strata gestartet, Modell (.+?) geladen", r"Strata started, model \1 loaded"),
     (r"Strata-stop ausgefuehrt \(Code (-?\d+)\)\.", r"Strata stop script ran (code \1)."),
     (r"Strata-App gestartet\. Das Modell waehlt die Strata-App selbst \(zuletzt: (.+?)\)\.",
@@ -2536,10 +2536,10 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Open WebUI neu gestartet\.", "Open WebUI restarted."),
     (r"Open WebUI gestartet\.", "Open WebUI started."),
     (r"Open WebUI lauscht nach 180 s nicht auf Port 3000\.", "Open WebUI is not listening on port 3000 after 180 s."),
-    (r"OpenCode-Handy-Server laeuft bereits\.", "OpenCode Handy server is already running."),
-    (r"OpenCode-Handy-Server neu gestartet\.", "OpenCode Handy server restarted."),
-    (r"OpenCode-Handy-Server gestartet\.", "OpenCode Handy server started."),
-    (r"OpenCode-Handy-Server gestoppt\.", "OpenCode Handy server stopped."),
+    (r"OpenCode-Phone-Server laeuft bereits\.", "OpenCode Phone server is already running."),
+    (r"OpenCode-Phone-Server neu gestartet\.", "OpenCode Phone server restarted."),
+    (r"OpenCode-Phone-Server gestartet\.", "OpenCode Phone server started."),
+    (r"OpenCode-Phone-Server gestoppt\.", "OpenCode Phone server stopped."),
     (r"Start fehlgeschlagen \(Code (-?\d+)\)\.", r"Start failed (code \1)."),
     (r"Port 4096 lauscht noch \(Code (-?\d+)\)\.", r"Port 4096 is still listening (code \1)."),
     (r"SearXNG laeuft nicht\.", "SearXNG is not running."),
@@ -3293,10 +3293,10 @@ T = {
         "set_rt_t": "Router-Knopf (Wake-on-LAN)", "set_rt_label": "Name (z. B. Fritzbox)", "set_rt_url": "Adresse (z. B. http://192.168.1.1)",
         "set_rt_hint": "Nur private LAN-Adressen (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Leer = nur allgemeiner Wake-on-LAN-Hinweis ohne Link. Ändern nur direkt am PC.",
         "set_ex_t": "Nur eine Engine hält ein Modell", "set_ex_on": "Sperre an (empfohlen)",
-        "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Handy umschalten.",
+        "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Phone umschalten.",
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
-        "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
+        "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
         "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
         "ca_btn": "Zertifikat herunterladen",

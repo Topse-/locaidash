@@ -19,7 +19,7 @@
 
 Ein kleines, selbst gehostetes Steuerungs-Panel für einen Windows-PC, der lokale
 AI-Engines (Basalt, Strata) und Dienste (Open WebUI, SearXNG, OpenCode) ausführt.
-Für Handy und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
+Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 
 > **Nur fürs Heimnetz.** locAIdash kann Dienste starten und stoppen und den PC
 > herunterfahren. Niemals ins Internet stellen und niemals den Port am Router
@@ -84,7 +84,7 @@ Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](
 
 ## Screenshots
 
-Desktop (Englisch) und Handy (Deutsch). Die Bilder sind eine Demo der Oberfläche
+Desktop (Englisch) und Phone (Deutsch). Die Bilder sind eine Demo der Oberfläche
 mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 
 <p align="center">
@@ -92,9 +92,9 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/phone.png" alt="locAIdash auf dem Handy" width="360">
+  <img src="docs/screenshots/phone.png" alt="locAIdash auf dem Phone" width="360">
   &nbsp;
-  <img src="docs/screenshots/pair.png" alt="Koppel-Code auf dem Handy" width="360">
+  <img src="docs/screenshots/pair.png" alt="Koppel-Code auf dem Phone" width="360">
 </p>
 
 <p align="center">
@@ -142,9 +142,9 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 - Nur-Lese-Status von WSL, Odysseus, WSL SearXNG und WSL Ollama (locAIdash startet
   WSL niemals selbst).
 - Protokollansicht (Geheimnisse werden maskiert) und Schnell-Links.
-- Handy: kompakte Übersicht mit aufklappbaren Abschnitten. Desktop: alles auf
+- Phone: kompakte Übersicht mit aufklappbaren Abschnitten. Desktop: alles auf
   einem Bildschirm.
-- **Als App installieren (PWA)** auf dem Startbildschirm des Handys. Der Service
+- **Als App installieren (PWA)** auf dem Startbildschirm des Phones. Der Service
   Worker speichert nur die Icons, das Manifest und eine statische Offline-Seite;
   Seiten und API-Antworten hinter der Anmeldung werden nie zwischengespeichert.
 - **Rollen**: Jedes gekoppelte Gerät ist *Admin* oder *Familie* (siehe [Rollen](#rollen)).
@@ -172,7 +172,7 @@ das öffentliche Internet.
 1. **Netzfilter** — nur Clients aus `allowed_networks` (Loopback plus dein
    LAN- oder VPN-Subnetz) werden angenommen. `allowed_hosts` lehnt unbekannte
    `Host`-Header ab (Schutz gegen DNS-Rebinding).
-2. **Geräte-Kopplung** — ein neues Gerät (Handy, Laptop) muss **einmalig direkt
+2. **Geräte-Kopplung** — ein neues Gerät (Phone, Laptop) muss **einmalig direkt
    am PC** freigegeben werden: Das Gerät zeigt einen 6-stelligen Code, du öffnest
    am PC selbst `https://127.0.0.1:<Port>/devices`, meldest dich an und gibst den
    passenden Code frei. Erst dann erzeugt der Server einen **zufälligen Schlüssel
@@ -198,7 +198,7 @@ das öffentliche Internet.
    danach meldet sich das Gerät mit seinem Schlüssel neu an. *Abmelden* beendet
    die Sitzung und schaltet die automatische Anmeldung aus, bis du dich wieder
    anmeldest. Abwägung: Wer das Schlüssel-Cookie eines Geräts kopiert (zum
-   Beispiel von einem entsperrten, unverschlüsselten Handy), ist dieses Gerät,
+   Beispiel von einem entsperrten, unverschlüsselten Phone), ist dieses Gerät,
    bis du es sperrst. Geräte also gesperrt halten und verlorene sofort sperren.
 4. **CSRF** — jeder POST braucht ein CSRF-Token der Sitzung; Anmeldung und
    Kopplung nutzen ein Double-Submit-Token; POSTs von anderen Origins werden
@@ -217,7 +217,7 @@ Schlüssel liegen in `data\tls\` (von Git ignoriert, nur für dein Windows-Konto
 lesbar). Cookies werden als `Secure` markiert. Unverschlüsselte `http://`-Anfragen
 an den Port werden nicht beantwortet.
 
-Serverzertifikat etwa alle zwei Jahre erneuern (Handys bleiben dabei gültig):
+Serverzertifikat etwa alle zwei Jahre erneuern (Phones bleiben dabei gültig):
 
 ```powershell
 .\make-cert.ps1 -Renew
@@ -225,7 +225,7 @@ Serverzertifikat etwa alle zwei Jahre erneuern (Handys bleiben dabei gültig):
 
 Anschließend locAIdash neu starten.
 
-### Zertifikat auf dem Handy installieren (entfernt die Browser-Warnung)
+### Zertifikat auf dem Phone installieren (entfernt die Browser-Warnung)
 
 Auf der Kopplungsseite, auf `/devices` und in der Sektion *Protokoll & Links*
 auf dem Dashboard gibt es den Knopf *Zertifikat herunterladen*. Er liefert nur
@@ -241,7 +241,7 @@ bestätigen, danach kannst du die Datei herunterladen und installieren.
 (USB, Cloud-Speicher oder eine E-Mail an dich selbst — das öffentliche Zertifikat
 ist kein Geheimnis).
 
-Den von `make-cert.ps1` ausgegebenen SHA-256-Fingerabdruck mit dem auf dem Handy
+Den von `make-cert.ps1` ausgegebenen SHA-256-Fingerabdruck mit dem auf dem Phone
 angezeigten vergleichen, wenn du sichergehen willst, dass du die richtige Datei
 installiert hast.
 
@@ -297,7 +297,7 @@ dann nur einmal pro Sitzung eine Warnung.
    powershell -ExecutionPolicy Bypass -File .\start-locaidash.ps1 -Browser
    ```
 
-6. Das Handy koppeln (siehe [Geräte koppeln](#geräte-koppeln)). Das Handy erhält
+6. Das Phone koppeln (siehe [Geräte koppeln](#geräte-koppeln)). Das Phone erhält
    einen eigenen Schlüssel und meldet sich ohne Passwort an.
 7. Optional: locAIdash bei der Anmeldung automatisch starten:
 
@@ -332,19 +332,19 @@ das Profil Öffentlich umstellen.
 
 ## Geräte koppeln
 
-1. Am Handy (im selben WLAN oder über das eigene VPN, zum Beispiel ein
+1. Am Phone (im selben WLAN oder über das eigene VPN, zum Beispiel ein
    Fritzbox-VPN) `https://<PC-IP>:<Port>/` öffnen. Der Standard-Port ist `8098`.
-2. *Zugang anfragen* tippen. Das Handy zeigt einen 6-stelligen Code.
+2. *Zugang anfragen* tippen. Das Phone zeigt einen 6-stelligen Code.
 3. Am PC `https://127.0.0.1:<Port>/devices` öffnen, anmelden und denselben Code
    freigeben. Du kannst dem Gerät einen Namen geben; später lässt es sich wieder
    sperren.
-4. Nach der Freigabe holt das Handy seinen eigenen zufälligen Schlüssel ab (nur
+4. Nach der Freigabe holt das Phone seinen eigenen zufälligen Schlüssel ab (nur
    einmal) und ist automatisch angemeldet. Das gemeinsame Passwort tippst du am
-   Handy nie.
+   Phone nie.
 
 Die Freigabe funktioniert nur von einer Loopback-Verbindung am PC, ein Gerät im
 LAN kann sich also nicht selbst freigeben. Sperrst du ein Gerät auf `/devices`,
-ist sein Schlüssel sofort wertlos. Werden die Browserdaten des Handys gelöscht,
+ist sein Schlüssel sofort wertlos. Werden die Browserdaten des Phones gelöscht,
 ist der Schlüssel weg und das Gerät muss neu gekoppelt werden (Admin-Geräte können
 das Passwort als Ersatz nur nutzen, solange das Schlüssel-Cookie noch existiert).
 Öffnest du die Kopplungsseite über
@@ -352,13 +352,13 @@ eine der eigenen LAN-Adressen des PCs statt über `127.0.0.1`, erscheint ein
 Hinweis auf `https://127.0.0.1:<Port>/` (konfigurierter Port), wo du keinen Code
 brauchst.
 
-**Mit QR-Code:** Die Seite `/devices` zeigt einen QR-Code. Mit der Handykamera
-scannen; das Handy öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nutzbar)
+**Mit QR-Code:** Die Seite `/devices` zeigt einen QR-Code. Mit der Phone-Kamera
+scannen; das Phone öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nutzbar)
 und die Anfrage erscheint am PC mit dem Hinweis *via QR*. Freigeben musst du sie
 weiterhin dort. Der Link nutzt `pair_host` aus `config.json` oder den ersten
 nicht-lokalen Eintrag in `allowed_hosts`. Die Kopplungsseite, `/devices` und
 *Protokoll & Links* auf dem Dashboard bieten außerdem *Zertifikat herunterladen*
-an, damit du die öffentliche CA auf dem Handy installieren kannst (siehe
+an, damit du die öffentliche CA auf dem Phone installieren kannst (siehe
 [HTTPS](#https)).
 
 ## Rollen
@@ -389,7 +389,7 @@ Die Seite *Quellen* (`/settings`, nur Admins) erkennt, welche Quellen installier
 sind — Basalt, Strata, Open WebUI, SearXNG und OpenCode — anhand ihrer bekannten
 Dateien und Ports (nur lesend).
 
-- **Von jedem Admin-Gerät (auch vom Handy):** Quellen an- und ausschalten und die
+- **Von jedem Admin-Gerät (auch vom Phone):** Quellen an- und ausschalten und die
   Reihenfolge ändern. Eine ausgeschaltete Quelle verschwindet aus dem Dashboard,
   und der Server lehnt ihre Aktionen ab.
 - **Nur direkt am PC (`127.0.0.1`):** Pfade, Ports und den Basalt-Modellordner
@@ -446,7 +446,7 @@ Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
   VRAM: Haken unter der Sperre auf dem Hauptbildschirm, oder Seite *Quellen* →
   *Nur eine Engine hält ein Modell*, mit Sicherung von `config.json` (Schlüssel
   `engine_exclusive`, Standard `true`). Admins können das von jedem Gerät aus
-  umschalten, auch am Handy (mit derselben Rückfrage); für die Familie ist der
+  umschalten, auch am Phone (mit derselben Rückfrage); für die Familie ist der
   Haken nur sichtbar, nicht schaltbar. Ist die Sperre aus, stoppt oder entlädt
   locAIdash vor dem Laden keine andere Engine, und Basalt und Strata dürfen
   gleichzeitig laufen. Die VRAM-Prüfung läuft weiter: Übersteigen belegter VRAM
@@ -482,14 +482,14 @@ Befehlsfelder.
 Bis zu 20 Kacheln. Jeder Wert wird streng geprüft, Befehle werden mit einer
 Argumentliste gestartet (keine Shell), und vor jedem Schreiben in `config.json`
 (Schlüssel `tiles`) wird eine Sicherung angelegt. Admins können Kacheln auf jedem
-Gerät (auch vom Handy) an- und ausschalten und sortieren; Familien-Geräte sehen die
+Gerät (auch vom Phone) an- und ausschalten und sortieren; Familien-Geräte sehen die
 Kacheln wie den übrigen Status nur lesend.
 
 ## Als App installieren
 
-locAIdash am Handy öffnen und *Zum Startbildschirm hinzufügen* wählen (Android:
+locAIdash am Phone öffnen und *Zum Startbildschirm hinzufügen* wählen (Android:
 Browsermenü → *App installieren*; iPhone: Teilen → *Zum Home-Bildschirm*). Das
-Handy muss dem locAIdash-Zertifikat vertrauen (siehe [HTTPS](#https)), sonst
+Phone muss dem locAIdash-Zertifikat vertrauen (siehe [HTTPS](#https)), sonst
 erlaubt der Browser den Service Worker nicht.
 
 ## Testmodus (Trockenlauf)
@@ -556,7 +556,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
 | `router` | Router-Knopf: `label` und `url` (nur private LAN-Adresse); leer = allgemeiner Wake-on-LAN-Hinweis. Ersetzt `links.fritzbox` |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
-| `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Handy) |
+| `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
 
 ## Lizenz

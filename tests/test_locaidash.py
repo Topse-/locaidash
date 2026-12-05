@@ -858,7 +858,7 @@ class DeviceKeyAuth(unittest.TestCase):
 
     # ---- tests
     def test_pairing_key_pickup_once_and_cookie_flags(self):
-        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
         st, h, d = self.pickup(ph)
         self.assertEqual((st, json.loads(d)["status"]), (200, "approved"))
         key = ph.jar["aib_device"]
@@ -882,7 +882,7 @@ class DeviceKeyAuth(unittest.TestCase):
             self.assertNotEqual(json.loads(d)["status"], "approved")
 
     def test_pickup_is_bound_to_the_request_secret(self):
-        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
         pid = [k for k, v in L.PENDING.items() if v["status"] == "approved"][-1]
         thief = self.client(self.TABLET)
         for forged in (f"{pid}.wrong-secret-value", f"{pid}.", "nodot", f"{'0' * 16}.{'a' * 43}"):
@@ -926,7 +926,7 @@ class DeviceKeyAuth(unittest.TestCase):
             self.assertEqual(st, 403)
 
     def test_revoke_kills_access_immediately(self):
-        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
         self.pickup(ph)
         ph.req("GET", "/login")
         self.assertEqual(self.role_of(ph)["role"], "admin")
@@ -942,7 +942,7 @@ class DeviceKeyAuth(unittest.TestCase):
         self.assertNotIn("aib_session", [k for k, v in ph.set_cookies()] )
 
     def test_wrong_or_forged_keys_are_rejected(self):
-        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
         self.pickup(ph)
         key = ph.jar["aib_device"]
         stored = L.devices_load()["devices"][0]["hash"]
@@ -1030,7 +1030,7 @@ class DeviceKeyAuth(unittest.TestCase):
 
     def test_old_devices_keep_working(self):
         old_key = secrets.token_urlsafe(32)                          # how v0.1/v0.2 issued keys
-        L.devices_save({"devices": [{"id": "abc123", "label": "Altes Handy", "hash": L._sha(old_key), "created": "x",
+        L.devices_save({"devices": [{"id": "abc123", "label": "Altes Phone", "hash": L._sha(old_key), "created": "x",
                                      "created_ip": self.PHONE, "last_seen": "", "last_seen_ts": 0, "last_ip": self.PHONE}]})
         ph = self.client(self.PHONE)
         ph.jar["aib_device"] = old_key
@@ -1059,7 +1059,7 @@ class DeviceKeyAuth(unittest.TestCase):
         self.assertIn('id="logBox" data-admin="1"', html)
 
     def test_no_key_or_password_in_the_log(self):
-        ph, pc, csrf = self.pair(self.PHONE, "admin", "Handy")
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
         self.pickup(ph)
         ph.req("GET", "/login")
         ph.post_form("/login", {"lcsrf": ph.jar["aib_lcsrf"], "password": "wrong-" + self.pw})
