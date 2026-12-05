@@ -64,6 +64,7 @@ If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://
 - [Roles](#roles)
 - [Sources (settings page)](#sources-settings-page)
 - [Added AI engines (experimental)](#added-ai-engines-experimental)
+- [Custom status tiles (experimental)](#custom-status-tiles-experimental)
 - [Install as an app](#install-as-an-app)
 - [Test mode (dry run)](#test-mode-dry-run)
 - [Password and lockout](#password-and-lockout)
@@ -101,6 +102,9 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
   inline SVG (no chart library, nothing loaded from the internet).
 - AI engines: Basalt (start / switch model / stop) and Strata (start / stop) with
   a hard lock — only one engine may hold a model in VRAM.
+- **Custom status tiles (experimental, new in 0.3.0)**: show the state of your own
+  local services in the *Status* section (display only). See
+  [Custom status tiles](#custom-status-tiles-experimental).
 - **Added AI engines (experimental, new in 0.3.0)**: add Ollama (also WSL Ollama),
   llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible server on the
   *Sources* page. The hard lock covers all engines. See
@@ -307,9 +311,9 @@ Devices paired before v0.2.0 are admins. The PC itself (localhost) is always adm
 ## Sources (settings page)
 
 > [!WARNING]
-> **Experimental:** adding further sources and AI engines (Ollama,
-> llama.cpp / llama-swap, LM Studio, generic OpenAI-compatible servers and other
-> custom sources) on the *Sources* page is **not yet sufficiently tested**. Use it
+> **Experimental:** adding further sources, AI engines (Ollama,
+> llama.cpp / llama-swap, LM Studio, generic OpenAI-compatible servers) and custom
+> status tiles on the *Sources* page is **not yet sufficiently tested**. Use it
 > with care and check the result on the dashboard.
 
 The *Sources* page (`/settings`, admins only) detects which sources are installed
@@ -383,6 +387,29 @@ reorder them like other sources.
 - In test mode (`dry_run`), load and unload only show the exact requests that
   would be sent.
 
+## Custom status tiles (experimental)
+
+> [!WARNING]
+> **Experimental, not yet sufficiently tested.**
+
+On the *Sources* page, **directly on the PC (`127.0.0.1`)**, you can add status
+tiles from four fixed check types. They appear in the *Status* section with a
+traffic light and the response time. Tiles are **display only**: there are no
+restart buttons and no command fields.
+
+| Type | Target | Check (read-only, with timeout) |
+| --- | --- | --- |
+| HTTP | `http://127.0.0.1:<port>/path` or `http://localhost:<port>/path`, optional expected status code | `GET`, no redirects, 3 s; green = expected code (or 2xx/3xx), amber = other answer |
+| TCP port | `127.0.0.1:<port>`, `localhost:<port>` or just the port | TCP connect, 2 s |
+| Windows service | service name (letters, digits, `_ . -`) | `sc.exe query <name>`, 5 s |
+| Process | program name such as `ollama.exe` (letters, digits, `_ . -`) | `tasklist.exe` filter by image name, 5 s |
+
+Up to 20 tiles. Every value is strictly validated, commands are started with an
+argument list (no shell), and each write to `config.json` (key `tiles`) makes a
+timestamped backup first. Admins can turn tiles on or off and reorder them on any
+device (also the phone); family devices see the tiles read-only like the rest of
+the status.
+
 ## Install as an app
 
 Open locAIdash on the phone and choose *Add to Home screen* (Android: browser menu
@@ -449,6 +476,7 @@ See `config.example.json` for a complete template. Important keys:
 | `dry_run` | `true` = test mode, nothing is started or stopped |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
+| `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the *Sources* page at the PC |
 | `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |
 

@@ -19,6 +19,11 @@ versioning: [SemVer](https://semver.org/).
 - Model picker across Basalt and all added engines that can load models, with VRAM
   estimate; status blocks with an unload button for added engines.
 - Speed test for added engines that serve `/v1/chat/completions`.
+- **Custom status tiles** (display only): HTTP check, TCP port, Windows service and
+  process, created on the *Sources* page at the PC only, with traffic light and
+  response time; strict validation, timeouts, no commands, `config.json` backup.
+  Admins can turn them on/off and reorder them; family sees them read-only.
+  Experimental, not yet sufficiently tested.
 - Experimental hint on the *Sources* page (EN/DE).
 - The one-engine lock can be switched off (`engine_exclusive`, default `true`) on the
   *Sources* page, only at the PC, with a `config.json` backup. When off, no other

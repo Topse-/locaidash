@@ -92,5 +92,19 @@
       "base_url": "http://127.0.0.1:1234",
       "api_key_file": "C:\\Users\\YOUR_USER\\locaidash-secrets\\lmstudio-token.txt"
     }
+  ],
+  "tiles": [
+    {
+      "id": "tile-1",
+      "type": "http",
+      "name": "Home Assistant",
+      "target": "http://127.0.0.1:8123/"
+    },
+    {
+      "id": "tile-2",
+      "type": "process",
+      "name": "Ollama",
+      "target": "ollama.exe"
+    }
   ]
 }

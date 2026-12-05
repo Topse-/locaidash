@@ -65,6 +65,7 @@ Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](
 - [Rollen](#rollen)
 - [Quellen (Einstellungsseite)](#quellen-einstellungsseite)
 - [Hinzugefügte KI-Engines (experimentell)](#hinzugefügte-ki-engines-experimentell)
+- [Eigene Status-Kacheln (experimentell)](#eigene-status-kacheln-experimentell)
 - [Als App installieren](#als-app-installieren)
 - [Testmodus (Trockenlauf)](#testmodus-trockenlauf)
 - [Passwort und Sperre](#passwort-und-sperre)
@@ -102,6 +103,9 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
   als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts aus dem Internet).
 - AI-Engines: Basalt (Start / Modell wechseln / Stopp) und Strata (Start / Stopp)
   mit einer harten Sperre — nur eine Engine darf ein Modell im VRAM halten.
+- **Eigene Status-Kacheln (experimentell, neu in 0.3.0)**: zeigen den Zustand
+  eigener lokaler Dienste im Bereich *Status* (nur Anzeige). Siehe
+  [Eigene Status-Kacheln](#eigene-status-kacheln-experimentell).
 - **Hinzugefügte KI-Engines (experimentell, neu in 0.3.0)**: Ollama (auch WSL
   Ollama), llama.cpp-Server, llama-swap, LM Studio oder einen beliebigen
   OpenAI-kompatiblen Server auf der Seite *Quellen* hinzufügen. Die harte Sperre
@@ -324,9 +328,9 @@ Komfort. Geräte, die vor v0.2.0 gekoppelt wurden, sind Admins. Der PC selbst
 ## Quellen (Einstellungsseite)
 
 > [!WARNING]
-> **Experimentell:** Das Hinzufügen weiterer Quellen und KI-Engines (Ollama,
-> llama.cpp / llama-swap, LM Studio, allgemeine OpenAI-kompatible Server und
-> andere eigene Quellen) auf der Seite *Quellen* ist **noch nicht ausreichend
+> **Experimentell:** Das Hinzufügen weiterer Quellen, KI-Engines (Ollama,
+> llama.cpp / llama-swap, LM Studio, allgemeine OpenAI-kompatible Server) und
+> eigener Status-Kacheln auf der Seite *Quellen* ist **noch nicht ausreichend
 > getestet**. Bitte mit Vorsicht nutzen und das Ergebnis im Dashboard prüfen.
 
 Die Seite *Quellen* (`/settings`, nur Admins) erkennt, welche Quellen installiert
@@ -403,6 +407,29 @@ Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
 - Im Testmodus (`dry_run`) zeigen Laden und Entladen nur die genauen Anfragen, die
   gesendet würden.
 
+## Eigene Status-Kacheln (experimentell)
+
+> [!WARNING]
+> **Experimentell, noch nicht ausreichend getestet.**
+
+Auf der Seite *Quellen* kannst du **direkt am PC (`127.0.0.1`)** Status-Kacheln aus
+vier festen Prüf-Typen anlegen. Sie erscheinen im Bereich *Status* mit Ampel und
+Antwortzeit. Kacheln sind **nur Anzeige**: Es gibt keine Neustart-Knöpfe und keine
+Befehlsfelder.
+
+| Typ | Ziel | Prüfung (nur lesend, mit Zeitlimit) |
+| --- | --- | --- |
+| HTTP | `http://127.0.0.1:<Port>/Pfad` oder `http://localhost:<Port>/Pfad`, optional erwarteter Statuscode | `GET`, keine Weiterleitungen, 3 s; grün = erwarteter Code (oder 2xx/3xx), gelb = andere Antwort |
+| TCP-Port | `127.0.0.1:<Port>`, `localhost:<Port>` oder nur der Port | TCP-Verbindung, 2 s |
+| Windows-Dienst | Dienstname (Buchstaben, Ziffern, `_ . -`) | `sc.exe query <Name>`, 5 s |
+| Programm | Programmname wie `ollama.exe` (Buchstaben, Ziffern, `_ . -`) | `tasklist.exe` mit Filter auf den Namen, 5 s |
+
+Bis zu 20 Kacheln. Jeder Wert wird streng geprüft, Befehle werden mit einer
+Argumentliste gestartet (keine Shell), und vor jedem Schreiben in `config.json`
+(Schlüssel `tiles`) wird eine Sicherung angelegt. Admins können Kacheln auf jedem
+Gerät (auch vom Handy) an- und ausschalten und sortieren; Familien-Geräte sehen die
+Kacheln wie den übrigen Status nur lesend.
+
 ## Als App installieren
 
 locAIdash am Handy öffnen und *Zum Startbildschirm hinzufügen* wählen (Android:
@@ -470,6 +497,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf der Seite *Quellen* am PC |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
 
