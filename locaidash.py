@@ -1428,7 +1428,7 @@ def models_payload() -> dict:
 
 def engines_models() -> list[dict]:
     out = []
-    for e in ENGINES:
+    for e in engines_ordered():
         if not source_enabled(e["id"]):
             continue
         pr = engine_probe(e, full=True)
@@ -1440,6 +1440,17 @@ def engines_models() -> list[dict]:
         out.append({"id": e["id"], "name": e["name"], "type": e["type"], "up": pr["up"], "loaded": pr["loaded"],
                     "vram_mib": pr["vram_mib"], "caps": pr["caps"], "models": models})
     return out
+
+
+def vram_block(model: str, size_bytes: int) -> str | None:
+    """Refuse a load whose estimate exceeds the whole GPU memory (all other engines are freed first)."""
+    if not size_bytes and model not in VRAM_ESTIMATES:
+        return None
+    est, _ = vram_estimate(model, size_bytes)
+    total = (metrics().get("gpu") or {}).get("total_mib")
+    if est and total and est > total:
+        return f"Zu gross: {model} braucht etwa {est} MiB VRAM, die GPU hat {total} MiB."
+    return None
 
 
 def act_model_start(body: dict) -> dict:
@@ -1454,6 +1465,9 @@ def act_model_start(body: dict) -> dict:
     names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
     if model not in names:
         return {"ok": False, "message": "Unbekanntes Modell."}
+    blk = vram_block(model, (BASALT_MODELS / model).stat().st_size)
+    if blk:
+        return {"ok": False, "message": blk}
     kind = "switch" if gpu_holders()["basalt_holds"] else "start"
     return load_exclusive("basalt", "Basalt", bool(body.get("unload_other")),
                           [f"Basalt wuerde gestartet: Modell {model} ({kind})"],
@@ -1512,7 +1526,7 @@ def engine_http(e: dict, method: str, path: str, body: dict | None = None, timeo
     url = e["base_url"] + path
     if not _BASE_URL_RE.match(e["base_url"] + "/"):
         return 0, None
-    data = json.dumps(body).encode("utf-8") if body is not None else None
+    data = json.dumps(body).encode("utf-8") if body is not None else (b"" if method == "POST" else None)
     req = urllib.request.Request(url, data=data, headers=_engine_headers(e), method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -1647,8 +1661,13 @@ def act_engine_unload(body: dict) -> dict:
     return engine_unload(e)
 
 
+def engines_ordered() -> list[dict]:
+    order = SOURCES_STATE["order"] if "SOURCES_STATE" in globals() else []
+    return sorted(ENGINES, key=lambda e: order.index(e["id"]) if e["id"] in order else 999)
+
+
 def engines_status() -> list[dict]:
-    return [engine_probe(e) for e in ENGINES if source_enabled(e["id"])]
+    return [engine_probe(e) for e in engines_ordered() if source_enabled(e["id"])]
 
 
 # ---------------------------------------------------------------- exclusivity across all engines
@@ -1729,6 +1748,9 @@ def act_engine_load(body: dict) -> dict:
         return {"ok": False, "message": f"{e['name']} ist nicht erreichbar."}
     if model not in {m["id"] for m in pr["models"]}:
         return {"ok": False, "message": "Unbekanntes Modell."}
+    blk = vram_block(model, next((m["size"] for m in pr["models"] if m["id"] == model), 0))
+    if blk:
+        return {"ok": False, "message": blk}
     if model in pr["loaded"] and len(pr["loaded"]) == 1:
         return {"ok": True, "message": f"{e['name']}: Modell {model} ist bereits geladen."}
     steps = [f"{e['name']} wuerde Modell {model} laden"] + ["> " + x for x in plan_text(e, engine_plan(e, "load", model=model))]
@@ -2301,6 +2323,12 @@ MSG_EN: list[tuple[str, str]] = [
     (r"^(.+?) wuerde entladen$", r"\1 would be unloaded"),
     (r"(.+?) ist nicht erreichbar\.", r"\1 is not reachable."),
     (r"Unbekannte Engine\.", "Unknown engine."),
+    (r"Unbekannter Engine-Typ\.", "Unknown engine type."),
+    (r"Zu gross: (.+?) braucht etwa (\d+) MiB VRAM, die GPU hat (\d+) MiB\.", r"Too large: \1 needs about \2 MiB VRAM, the GPU has \3 MiB."),
+    (r"Zu viele Engines\.", "Too many engines."),
+    (r"Ungueltiger Name\.", "Invalid name."),
+    (r"Adresse muss http://127\.0\.0\.1:<Port> oder http://localhost:<Port> sein\.", "Address must be http://127.0.0.1:<port> or http://localhost:<port>."),
+    (r"Diese Adresse ist schon eingetragen\.", "This address is already configured."),
     (r"Basalt wuerde gestartet: Modell (.+?) \((start|switch)\)", r"Basalt would be started: model \1 (\2)"),
     (r"(\w+): Stopp fehlgeschlagen\.", r"\1: stop failed."),
     (r"Zuerst ", "First "),
@@ -2337,13 +2365,24 @@ SOURCE_TYPES = {
     "opencode": {"name": "OpenCode", "port": "opencode", "fields": {"tools_dir": "dir"}},
 }
 _SRC_CFG = CFG.get("sources") or {}
+def source_ids() -> list[str]:
+    return list(SOURCE_TYPES) + [e["id"] for e in ENGINES]
+
+
 SOURCES_STATE = {
-    "order": [s for s in (_SRC_CFG.get("order") or []) if s in SOURCE_TYPES],
-    "disabled": {s for s in (_SRC_CFG.get("disabled") or []) if s in SOURCE_TYPES},
+    "order": [s for s in (_SRC_CFG.get("order") or []) if s in source_ids()],
+    "disabled": {s for s in (_SRC_CFG.get("disabled") or []) if s in source_ids()},
 }
-for _s in SOURCE_TYPES:
-    if _s not in SOURCES_STATE["order"]:
-        SOURCES_STATE["order"].append(_s)
+
+
+def _order_fix() -> None:
+    ids = source_ids()
+    SOURCES_STATE["order"] = [s for s in SOURCES_STATE["order"] if s in ids] + \
+        [s for s in ids if s not in SOURCES_STATE["order"]]
+    SOURCES_STATE["disabled"] = {s for s in SOURCES_STATE["disabled"] if s in ids}
+
+
+_order_fix()
 _CFG_WRITE_LOCK = threading.Lock()
 ACTION_SOURCE = {"basalt": "basalt", "model": "basalt", "strata": "strata", "owui": "owui",
                  "searxng": "searxng", "opencode": "opencode"}
@@ -2367,6 +2406,17 @@ def sources_payload(local: bool) -> dict:
     lis = listeners()
     out = []
     for sid in SOURCES_STATE["order"]:
+        e = engine_by_id(sid)
+        if e:
+            pr = engine_probe(e)
+            port = int(_BASE_URL_RE.match(e["base_url"] + "/").group(2))
+            item = {"id": sid, "name": e["name"], "custom": True, "type": e["type"],
+                    "type_name": ENGINE_TYPES[e["type"]]["name"], "enabled": sid not in SOURCES_STATE["disabled"],
+                    "installed": pr["up"], "port": port, "port_up": pr["up"], "loaded": pr["loaded"]}
+            if local:
+                item["fields"] = {"name": e["name"], "base_url": e["base_url"], "api_key_file": e["api_key_file"]}
+            out.append(item)
+            continue
         st = SOURCE_TYPES[sid]
         mk = _source_marker(sid)
         port = PORTS[st["port"]]
@@ -2376,7 +2426,104 @@ def sources_payload(local: bool) -> dict:
             item["fields"] = {k: str(_P.get(k) or "") for k in st["fields"]}
             item["field_kinds"] = st["fields"]
         out.append(item)
-    return {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"])}
+    res = {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"])}
+    if local:
+        res["engine_types"] = [{"type": k, "name": v["name"], "default_port": v["default_port"],
+                                "can_load": v["can_load"]} for k, v in ENGINE_TYPES.items()]
+        res["suggestions"] = engine_suggestions()
+    return res
+
+
+def engine_suggestions() -> list[dict]:
+    """Auto-detect engines on their default ports (read-only GET requests on 127.0.0.1)."""
+    used = {e["base_url"] for e in ENGINES}
+    out = []
+    for typ, path, port in (("ollama", "/api/tags", 11434), ("lmstudio", "/api/v1/models", 1234)):
+        url = f"http://127.0.0.1:{port}"
+        if url in used or port == PORT:
+            continue
+        code, _ = engine_http({"base_url": url, "api_key_file": ""}, "GET", path, timeout=2)
+        if code == 200:
+            out.append({"type": typ, "name": ENGINE_TYPES[typ]["name"], "base_url": url})
+    return out
+
+
+_NAME_RE = re.compile(r'^[^\x00-\x1f<>"&]{1,40}$')
+
+
+def validate_engine(body: dict, current_id: str | None = None) -> tuple[dict | None, str | None]:
+    name = str(body.get("name") or "").strip()
+    url = str(body.get("base_url") or "").strip().rstrip("/")
+    if not _NAME_RE.match(name):
+        return None, "Ungueltiger Name."
+    m = _BASE_URL_RE.match(url + "/")
+    if not m:
+        return None, "Adresse muss http://127.0.0.1:<Port> oder http://localhost:<Port> sein."
+    port, err = validate_port(m.group(2))
+    if err:
+        return None, err
+    if any(_BASE_URL_RE.match(e["base_url"] + "/").group(2) == m.group(2) and e["id"] != current_id for e in ENGINES):
+        return None, "Diese Adresse ist schon eingetragen."
+    key, err = validate_path(body.get("api_key_file") or "", "file")
+    if err:
+        return None, err
+    return {"name": name, "base_url": url, "api_key_file": key or ""}, None
+
+
+def sources_engine(body: dict) -> dict:
+    """Localhost only: add, edit or delete a user-added engine. Fixed types, no commands."""
+    op = body.get("op")
+    if op == "add":
+        typ = body.get("type")
+        if typ not in ENGINE_TYPES:
+            return {"ok": False, "message": "Unbekannter Engine-Typ."}
+        if len(ENGINES) >= ENGINE_MAX:
+            return {"ok": False, "message": "Zu viele Engines."}
+        v, err = validate_engine(body)
+        if err:
+            return {"ok": False, "message": err}
+        n = 1
+        while engine_by_id(f"{typ}-{n}"):
+            n += 1
+        new = {"id": f"{typ}-{n}", "type": typ, **v}
+    elif op in ("edit", "delete"):
+        cur = engine_by_id(str(body.get("id") or ""))
+        if not cur:
+            return {"ok": False, "message": "Unbekannte Engine."}
+        if op == "edit":
+            v, err = validate_engine(body, cur["id"])
+            if err:
+                return {"ok": False, "message": err}
+            new = {**cur, **v}
+    else:
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+
+    def mut(d):
+        lst = [x for x in (d.get("engines") or []) if isinstance(x, dict)]
+        if op == "add":
+            lst.append({k: new[k] for k in ("id", "type", "name", "base_url", "api_key_file") if new[k] or k != "api_key_file"})
+        elif op == "edit":
+            for x in lst:
+                if x.get("id") == new["id"]:
+                    x.update({k: new[k] for k in ("name", "base_url")})
+                    if new["api_key_file"]:
+                        x["api_key_file"] = new["api_key_file"]
+                    else:
+                        x.pop("api_key_file", None)
+        else:
+            lst = [x for x in lst if x.get("id") != cur["id"]]
+            src = d.get("sources") or {}
+            if src:
+                src["order"] = [s for s in src.get("order") or [] if s != cur["id"]]
+                src["disabled"] = [s for s in src.get("disabled") or [] if s != cur["id"]]
+        d["engines"] = lst
+    bak = config_write(mut)
+    ENGINES[:] = _engines_from_cfg(json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig")))
+    _order_fix()
+    status_invalidate()
+    eid = new["id"] if op != "delete" else cur["id"]
+    log_action(f"Engine {op}: {eid}")
+    return {"ok": True, "id": eid, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
 _SRC_RESTART = {"needed": False}
@@ -2436,11 +2583,12 @@ def sources_set_state(body: dict) -> dict:
     """Admin (also from the phone): enable/disable and order. Nothing else."""
     order = body.get("order")
     enabled = body.get("enabled")
-    if not isinstance(order, list) or sorted(order) != sorted(SOURCE_TYPES) or not isinstance(enabled, dict):
+    ids = source_ids()
+    if not isinstance(order, list) or sorted(map(str, order)) != sorted(ids) or not isinstance(enabled, dict):
         return {"ok": False, "message": "Ungueltige Eingabe."}
-    if any(k not in SOURCE_TYPES or not isinstance(v, bool) for k, v in enabled.items()):
+    if any(k not in ids or not isinstance(v, bool) for k, v in enabled.items()):
         return {"ok": False, "message": "Ungueltige Eingabe."}
-    disabled = sorted(k for k in SOURCE_TYPES if enabled.get(k) is False)
+    disabled = sorted(k for k in ids if enabled.get(k) is False)
 
     def mut(d):
         d["sources"] = {**(d.get("sources") or {}), "order": list(order), "disabled": disabled}
@@ -2733,6 +2881,11 @@ T = {
         "set_on": "anzeigen", "set_up": "nach oben", "set_down": "nach unten", "set_save": "Speichern", "set_edit": "Pfade und Port (nur am PC)",
         "set_local_only": "Pfade und Ports bearbeiten: locAIdash direkt am PC unter 127.0.0.1 öffnen.", "set_restart": "Geänderte Pfade/Ports werden nach einem Neustart von locAIdash aktiv.",
         "set_empty": "leer = Standard", "set_shared": "gemeinsam für SearXNG, OpenCode und Strata-Stopp",
+        "set_exp": "Experimentell: Das Hinzufügen weiterer Quellen und KI-Engines (Ollama, llama.cpp/llama-swap, LM Studio, OpenAI-kompatibel, eigene Quellen) ist noch nicht ausreichend getestet.",
+        "set_eng_t": "KI-Engine hinzufügen (nur am PC)", "set_type": "Typ", "set_name": "Name", "set_url": "Adresse (http://127.0.0.1:<Port>)",
+        "set_key": "API-Key-Datei (optional, absoluter Pfad)", "set_add": "Hinzufügen", "set_del": "Entfernen", "set_del_c": "Engine „{n}“ entfernen?",
+        "set_sugg": "Automatisch gefunden:", "set_take": "Übernehmen", "set_eng_edit": "Name, Adresse, Key-Datei (nur am PC)", "set_engine": "KI-Engine",
+        "set_reach": "erreichbar", "set_unreach": "nicht erreichbar", "set_noload": "nur Status, Modell und Geschwindigkeitstest",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Handykamera scannen (Handy im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
         "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
@@ -2759,6 +2912,11 @@ T = {
         "set_on": "show", "set_up": "up", "set_down": "down", "set_save": "Save", "set_edit": "Paths and port (PC only)",
         "set_local_only": "To edit paths and ports, open locAIdash directly on the PC at 127.0.0.1.", "set_restart": "Changed paths/ports take effect after restarting locAIdash.",
         "set_empty": "empty = default", "set_shared": "shared by SearXNG, OpenCode and Strata stop",
+        "set_exp": "Experimental: adding further sources and AI engines (Ollama, llama.cpp/llama-swap, LM Studio, OpenAI-compatible, custom sources) is not yet sufficiently tested.",
+        "set_eng_t": "Add AI engine (PC only)", "set_type": "Type", "set_name": "Name", "set_url": "Address (http://127.0.0.1:<port>)",
+        "set_key": "API key file (optional, absolute path)", "set_add": "Add", "set_del": "Remove", "set_del_c": "Remove engine “{n}”?",
+        "set_sugg": "Detected automatically:", "set_take": "Use", "set_eng_edit": "Name, address, key file (PC only)", "set_engine": "AI engine",
+        "set_reach": "reachable", "set_unreach": "not reachable", "set_noload": "status, model and speed test only",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
         "qr_nohost": "The QR code needs a host name: set pair_host or allowed_hosts in the config.",
@@ -2799,6 +2957,7 @@ border:1px solid rgba(143,184,180,.28);padding:4px 8px;border-radius:999px}
 .chk{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:#8b97a8}.chk input{width:20px;min-height:20px;margin:0}
 .edit{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;padding:0 0 14px;width:100%}.edit small{width:100%;color:#8b97a8;font-size:12px}
 .edit label{display:flex;flex-direction:column;font-size:12px;color:#8b97a8;flex:1;min-width:200px}.edit input{margin-top:4px;min-height:40px;font-size:14px}
+.edit select{margin-top:4px;min-height:40px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0b0f14;color:#e8eef7;padding:0 10px;font:inherit}
 .mono{font-family:ui-monospace,Consolas,monospace;font-weight:800;color:#8fb8b4;letter-spacing:.12em;font-size:20px}
 a{color:#8fb8b4}button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(143,184,180,.45);outline-offset:2px}"""
 
@@ -2902,26 +3061,51 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
 def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
     t = T[lang]
     keys = ("set_found", "set_missing", "set_port_up", "set_port_down", "set_on", "set_up", "set_down",
-            "set_save", "set_edit", "set_restart", "set_empty", "set_shared")
+            "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
+            "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
+            "set_reach", "set_unreach", "set_noload")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
+            f'<p id="exp" style="border:1px solid #b98a1e;border-radius:10px;padding:8px 10px;color:#f0c35a">⚠ {t["set_exp"]}</p>'
             f'<div class="card"><div id="list"></div><button class="primary" id="save" type="button">{t["set_save"]}</button>'
             f'<div class="err" id="msg"></div></div>'
-            + ('' if local else f'<p>{t["set_local_only"]}</p>')
+            + (f'<div class="card" id="addcard"><h2 style="margin-top:0">{t["set_eng_t"]}</h2><div id="sugg"></div>'
+               f'<form class="edit" id="addf"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
               "function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}"
               "function fm(s,o){for(var k in o)s=s.replace('{'+k+'}',o[k]);return s;}"
               "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';}"
               "async function post(u,b){var r=await fetch(u,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
+              "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();return j;});}"
+              "function inp(f,name,label,val,ph){var w=el('label',null,label);var i=el('input');i.name=name;i.value=val||'';if(ph)i.placeholder=ph;i.maxLength=260;w.appendChild(i);f.appendChild(w);return i;}"
+              "function engForm(s){var f=el('form','edit');f.appendChild(el('small',null,M.set_eng_edit));"
+              "inp(f,'name',M.set_name,s.fields.name);inp(f,'base_url',M.set_url,s.fields.base_url);inp(f,'api_key_file',M.set_key,s.fields.api_key_file,M.set_empty);"
+              "var sb=el('button','green',M.set_save);sb.type='submit';f.appendChild(sb);"
+              "var db=el('button','red',M.set_del);db.type='button';f.appendChild(db);"
+              "db.addEventListener('click',async function(){if(!confirm(fm(M.set_del_c,{n:s.name})))return;try{var j=await post('/api/sources/engine',{op:'delete',id:s.id});msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}});"
+              "f.addEventListener('submit',async function(ev){ev.preventDefault();var b={op:'edit',id:s.id};Array.prototype.forEach.call(f.querySelectorAll('input'),function(x){b[x.name]=x.value;});"
+              "try{var j=await post('/api/sources/engine',b);msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}});return f;}"
+              "function renderAdd(){var f=document.getElementById('addf');if(!f||!D.engine_types)return;f.innerHTML='';"
+              "var tw=el('label',null,M.set_type);var ts=el('select');ts.name='type';D.engine_types.forEach(function(x){var o=el('option',null,x.name+(x.can_load?'':' ('+M.set_noload+')'));o.value=x.type;ts.appendChild(o);});tw.appendChild(ts);f.appendChild(tw);"
+              "var ni=inp(f,'name',M.set_name,'');var ui=inp(f,'base_url',M.set_url,'');inp(f,'api_key_file',M.set_key,'',M.set_empty);"
+              "function dflt(){var x=D.engine_types.filter(function(y){return y.type===ts.value;})[0];ui.placeholder='http://127.0.0.1:'+x.default_port;ni.placeholder=x.name;}ts.addEventListener('change',dflt);dflt();"
+              "var sb=el('button','green',M.set_add);sb.type='submit';f.appendChild(sb);"
+              "f.onsubmit=async function(ev){ev.preventDefault();var b={op:'add'};Array.prototype.forEach.call(f.querySelectorAll('input,select'),function(x){b[x.name]=x.value;});"
+              "if(!b.name)b.name=ni.placeholder;if(!b.base_url)b.base_url=ui.placeholder;"
+              "try{var j=await post('/api/sources/engine',b);msg(j.message,j.ok);if(j.ok)load();}catch(e){msg('error');}};"
+              "var S=document.getElementById('sugg');S.innerHTML='';if(D.suggestions&&D.suggestions.length){S.appendChild(el('small',null,M.set_sugg));"
+              "D.suggestions.forEach(function(g){var r=el('div','row');r.appendChild(el('div','grow',g.name+' · '+g.base_url));var b=el('button',null,M.set_take);b.type='button';"
+              "b.addEventListener('click',function(){ts.value=g.type;dflt();ni.value=g.name;ui.value=g.base_url;});r.appendChild(b);S.appendChild(r);});}}"
               "function render(){var L=document.getElementById('list');L.innerHTML='';"
               "D.sources.forEach(function(s,i){var r=el('div','row');var g=el('div','grow',s.name);"
-              "g.appendChild(el('small',null,(s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port})));"
+              "g.appendChild(el('small',null,s.custom?(M.set_engine+' · '+s.type_name+' · '+(s.port_up?M.set_reach:M.set_unreach)+' · '+s.port):((s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port}))));"
               "var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=s.enabled;cb.addEventListener('change',function(){s.enabled=cb.checked;});"
               "lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+M.set_on));"
               "var up=el('button',null,'↑');up.type='button';up.title=M.set_up;up.disabled=i===0;up.addEventListener('click',function(){D.sources.splice(i-1,0,D.sources.splice(i,1)[0]);render();});"
               "var dn=el('button',null,'↓');dn.type='button';dn.title=M.set_down;dn.disabled=i===D.sources.length-1;dn.addEventListener('click',function(){D.sources.splice(i+1,0,D.sources.splice(i,1)[0]);render();});"
               "r.appendChild(g);r.appendChild(lab);r.appendChild(up);r.appendChild(dn);L.appendChild(r);"
+              "if(s.fields&&s.custom){L.appendChild(engForm(s));return;}"
               "if(s.fields){var f=el('form','edit');f.appendChild(el('small',null,M.set_edit));"
               "Object.keys(s.fields).forEach(function(k){var w=el('label',null,k+(k==='tools_dir'?' ('+M.set_shared+')':''));var inp=el('input');inp.name=k;inp.value=s.fields[k];inp.placeholder=M.set_empty;inp.maxLength=260;w.appendChild(inp);f.appendChild(w);});"
               "var pw=el('label',null,'port');var pi=el('input');pi.name='port';pi.inputMode='numeric';pi.value=s.port;pi.maxLength=5;pw.appendChild(pi);f.appendChild(pw);"
@@ -2931,7 +3115,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "L.appendChild(f);}});}"
               "document.getElementById('save').addEventListener('click',async function(){var en={};D.sources.forEach(function(s){en[s.id]=!!s.enabled;});"
               "try{var j=await post('/api/sources/state',{order:D.sources.map(function(s){return s.id;}),enabled:en});msg(j.message,j.ok);}catch(e){msg('error');}});"
-              "fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();if(j.restart_needed)msg(M.set_restart,true);});")
+              "load().then(function(j){if(j.restart_needed)msg(M.set_restart,true);});")
     return page_shell(lang, t["set_title"], body, nonce, script, wide=True)
 
 
@@ -3314,7 +3498,7 @@ class Handler(BaseHTTPRequestHandler):
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)
             return
-        if path in ("/api/sources/state", "/api/sources/edit"):
+        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine"):
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
@@ -3324,12 +3508,12 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             if not isinstance(body, dict):
                 body = {}
-            if path == "/api/sources/edit":
+            if path in ("/api/sources/edit", "/api/sources/engine"):
                 if not (ctx["local"] and s["local"]):
                     log_action(f"Abgelehnt: Quellen bearbeiten von {ctx['ip']} (nicht localhost)")
                     self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
                     return
-                res = sources_edit(body)
+                res = sources_edit(body) if path == "/api/sources/edit" else sources_engine(body)
             else:
                 res = sources_set_state(body)
             res["message"] = tr(res.get("message", ""), lang)
