@@ -116,6 +116,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .busy{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
+.wol{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5}.wol strong{color:var(--text)}
 .bk{margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)}.bk .btn{width:100%}
 .bk-txt{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line;font-variant-numeric:tabular-nums}
 .picker{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line2)}.picker .btn{width:100%}
@@ -326,6 +327,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
           </div>
           <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
         </div>
+        <div class="wol" id="wol"><strong data-i18n="wol_t">PC aus?</strong> <span data-i18n="wol_txt">locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Wake-on-LAN geht über den Router, z. B. in der Fritzbox unter Heimnetz → Netzwerk → Gerät → „Computer starten“.</span> <a id="wolLink" hidden target="_blank" rel="noopener noreferrer"></a></div>
         <div class="bk">
           <div class="engine-h"><h3 data-i18n="bk_t">Sicherung</h3><span class="pill" id="bkPill">–</span></div>
           <div class="bk-txt" id="bkTxt"></div>
@@ -390,6 +392,7 @@ const I18N = {
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
   last:"Letzte Aktion",uptime:"Laufzeit",disk:"frei",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"Keine Verbindung",
+  wol_t:"PC aus?",wol_txt:"locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Wake-on-LAN geht über den Router, z. B. in der Fritzbox unter Heimnetz → Netzwerk → Gerät → „Computer starten“.",wol_link:"Fritzbox öffnen",
   bk_t:"Sicherung",bk_btn:"Sicherung starten",bk_running:"läuft",bk_ok:"OK",bk_err:"{n} Fehler",bk_none:"keine",
   bk_last:"Letzte Sicherung: {a} · {r}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
   bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
@@ -420,6 +423,7 @@ const I18N = {
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
   last:"Last action",uptime:"Uptime",disk:"free",links_owui:"Open WebUI",links_fritz:"Fritzbox",stale:"No connection",
+  wol_t:"PC off?",wol_txt:"locAIdash runs on this PC and cannot wake it up itself. Use Wake-on-LAN on your router, e.g. in the Fritzbox under Home Network → Network → device → “Start computer”.",wol_link:"Open Fritzbox",
   bk_t:"Backup",bk_btn:"Start backup",bk_running:"running",bk_ok:"OK",bk_err:"{n} errors",bk_none:"none",
   bk_last:"Last backup: {a} · {r}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
   bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
@@ -552,6 +556,7 @@ function renderLinks(){
   const add = (href, label) => { if (!href) return; const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = label + " ↗"; box.appendChild(a); };
   add((L.openwebui || "").replace("{host}", location.hostname), t("links_owui"));
   add(L.fritzbox, t("links_fritz"));
+  const w = $("wolLink"); if (L.fritzbox) { w.href = L.fritzbox; w.textContent = t("wol_link") + " ↗"; w.hidden = false; }
 }
 function renderLogs(){
   const sel = $("logSel"), cur = sel.value, items = (logsData && logsData.logs) || [];
