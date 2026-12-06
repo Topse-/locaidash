@@ -142,8 +142,11 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 - Nur-Lese-Status von WSL, Odysseus, WSL SearXNG und WSL Ollama (locAIdash startet
   WSL niemals selbst).
 - Protokollansicht (Geheimnisse werden maskiert) und Schnell-Links.
-- Phone: kompakte Übersicht mit aufklappbaren Abschnitten. Desktop: alles auf
-  einem Bildschirm.
+- **Tabs**: Übersicht · Engines · Dienste · Verlauf · Protokoll — ein Bereich
+  nach dem anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar; der
+  zuletzt benutzte Tab bleibt gemerkt. Das Hero (Leistung, aktuelles Modell,
+  AI Full Stop) bleibt über der Tab-Leiste sichtbar. Bereiche lassen sich per
+  `config.json` ausblenden (Schlüssel `ui.hide`).
 - **Als App installieren (PWA)** auf dem Startbildschirm des Phones. Der Service
   Worker speichert nur die Icons, das Manifest und eine statische Offline-Seite;
   Seiten und API-Antworten hinter der Anmeldung werden nie zwischengespeichert.
@@ -227,8 +230,8 @@ Anschließend locAIdash neu starten.
 
 ### Zertifikat auf dem Phone installieren (entfernt die Browser-Warnung)
 
-Auf der Kopplungsseite, auf `/devices` und in der Sektion *Protokoll & Links*
-auf dem Dashboard gibt es den Knopf *Zertifikat herunterladen*. Er liefert nur
+Auf der Kopplungsseite, auf `/devices` und im Tab *Protokoll* auf dem Dashboard
+gibt es den Knopf *Zertifikat herunterladen*. Er liefert nur
 das öffentliche CA-Zertifikat unter `/ca.crt` (`data/tls/locaidash-ca.crt`, oder
 `tls.ca`, falls gesetzt). Der private Schlüssel bleibt auf dem PC und wird nie
 ausgeliefert. Auf dem Dashboard sehen den Knopf alle angemeldeten Rollen,
@@ -388,7 +391,7 @@ scannen; das Phone öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nut
 und die Anfrage erscheint am PC mit dem Hinweis *via QR*. Freigeben musst du sie
 weiterhin dort. Der Link nutzt `pair_host` aus `config.json` oder den ersten
 nicht-lokalen Eintrag in `allowed_hosts`. Die Kopplungsseite, `/devices` und
-*Protokoll & Links* auf dem Dashboard bieten außerdem *Zertifikat herunterladen*
+der Tab *Protokoll* auf dem Dashboard bieten außerdem *Zertifikat herunterladen*
 an, damit du die öffentliche CA auf dem Phone installieren kannst (siehe
 [HTTPS](#https)).
 
@@ -589,6 +592,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
+| `ui.hide` | Auszublendende Dashboard-Bereiche: `overview`, `engines`, `services`, `history`, `logs`; leer (Standard) = alles sichtbar. Normalerweise über die Seite *Quellen* (Karte *Bereiche*) durch einen Admin gesetzt; Hero und Meldungsleiste bleiben immer sichtbar |
 
 ## Lizenz
 

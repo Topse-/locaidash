@@ -35,6 +35,10 @@ versioning: [SemVer](https://semver.org/).
   bar with five areas — Übersicht/Overview · Engines · Dienste/Services · Verlauf/History · Protokoll/Logs. Each tab
   is a normally scrolling page that scales with the window width and with more engines; the phone accordion and the
   fixed desktop grid are gone. The last used tab is remembered. Message banners and the status card behave as before.
+- **Hide dashboard areas**: new `ui.hide` in `config.json` (list of `overview`, `engines`, `services`, `history`,
+  `logs`; empty = all visible). Managed server-wide on the *Sources* page (card *Areas*, admin only, strictly
+  validated, `config.json` backup). A hidden area disappears from the tab bar; if all are hidden, only the hero
+  remains. The home page reads the list from the server, so it applies to every device.
 ### Fixed
 - The Open WebUI start button could wait three minutes and then report only a timeout when the start script
   died at once (interactive script without a console, empty log). The dashboard now reports a missing script

@@ -138,7 +138,10 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
 - Read-only status of WSL, Odysseus, WSL SearXNG, and WSL Ollama (locAIdash never
   starts WSL).
 - Log viewer (secrets are masked) and quick links.
-- Phone: compact overview with collapsible sections. Desktop: everything on one screen.
+- **Tabs**: Übersicht · Engines · Services · History · Logs — one area at a time,
+  usable at any window size and with more engines; the last used tab is
+  remembered. The hero (performance rings, active model, AI Full Stop) stays
+  above the tab bar. Areas can be hidden via `config.json` (key `ui.hide`).
 - **Install as an app (PWA)** on the phone's home screen. The service worker caches
   only the icons, the manifest and a static offline page; pages and API answers
   behind the login are never cached.
@@ -214,8 +217,8 @@ Then restart locAIdash.
 
 ### Install the certificate on your phone (removes the browser warning)
 
-The pairing page, `/devices` and the *Logs & links* section on the dashboard
-(*Protokoll & Links*) have a *Download certificate* button. It serves only the
+The pairing page, `/devices` and the *Logs* tab on the dashboard (*Protokoll*)
+have a *Download certificate* button. It serves only the
 public CA certificate from `/ca.crt` (`data/tls/locaidash-ca.crt`, or `tls.ca`
 if you set that path). The private key stays on the PC and is never offered.
 The button on the dashboard is visible to every signed-in role, including
@@ -362,7 +365,7 @@ addresses instead of `127.0.0.1`, a hint points you to
 camera; the phone opens a one-time link (valid 10 minutes, usable once) and the
 request appears on the PC, marked *via QR*. It still has to be approved there.
 The link uses `pair_host` from `config.json`, or the first non-local entry in
-`allowed_hosts`. The pairing page, `/devices` and *Logs & links* on the
+`allowed_hosts`. The pairing page, `/devices` and the *Logs* tab on the
 dashboard also offer *Download certificate* so you can install the public CA on
 the phone (see [HTTPS](#https)).
 
@@ -556,6 +559,7 @@ See `config.example.json` for a complete template. Important keys:
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |
 | `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |
+| `ui.hide` | Dashboard areas to hide: any of `overview`, `engines`, `services`, `history`, `logs`; empty (default) = all visible. Normally managed by an admin on the *Sources* page (card *Areas*); the hero and message banners always stay visible |
 
 ## License
 
