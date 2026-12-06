@@ -39,6 +39,9 @@ versioning: [SemVer](https://semver.org/).
 - The "VRAM still occupied after Full Stop" banner no longer flashes during an intentional model start: the warning
   window closes at the start click instead of after loading finished, so a freshly loaded model is no longer mistaken
   for leftover VRAM.
+- The model picker no longer keeps a stale "· geladen" label: the dashboard now reloads the picker as soon as the
+  held-model state changes (AI Full Stop, engine buttons, or a load/unload done outside the dashboard), instead of
+  only on page load and after picker actions.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL

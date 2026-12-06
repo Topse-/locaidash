@@ -539,6 +539,11 @@ function pushHist(v){
 function renderS(s){
   lastS = s;
   const sv = s.services || {}, lk = s.lock || {};
+  // keep the model picker labels ("· loaded") in sync: reload the picker as soon as
+  // the held-model state changes (Full Stop, engine buttons, or changes outside the dashboard)
+  const holdKey = JSON.stringify([(sv.basalt || {}).model || null, (sv.strata || {}).model || null,
+                                  (s.engines || []).map(e => (e.loaded || []).join("|"))]);
+  if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; if (mdl) loadModels(); }
   // model card
   const mc = $("modelCard");
   if (s.model && s.model.name) {
@@ -681,6 +686,7 @@ function renderHist(){
 }
 // ---- model picker
 let mdl = null;
+let mdlHoldKey = null; // held-model state last seen by renderS; a change reloads the picker
 function pickItems(){
   const out = [];
   if (!mdl) return out;

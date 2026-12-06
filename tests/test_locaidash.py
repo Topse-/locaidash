@@ -302,6 +302,16 @@ class T(unittest.TestCase):
         # text #f0d0d4 on #4a242c is WCAG AA (contrast ~9.3:1)
         self.assertIn(".fullstop:hover:not(:disabled)", css)
 
+    def test_picker_reloads_when_held_model_changes(self):
+        """The dropdown label '· geladen' must not go stale: renderS remembers which model is
+        held (Basalt, Strata, other engines) and reloads /api/models when that changes."""
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        html = ui.read_text(encoding="utf-8")
+        self.assertIn("let mdlHoldKey = null;", html)
+        self.assertIn("const holdKey = JSON.stringify([(sv.basalt || {}).model || null,", html)
+        self.assertIn("(s.engines || []).map(e => (e.loaded || []).join(\"|\"))", html)
+        self.assertIn("if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; if (mdl) loadModels(); }", html)
+
 
 
 # ---- mock engines (standard library HTTP server on 127.0.0.1, random port). They answer the documented
