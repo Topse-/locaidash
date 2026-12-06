@@ -480,8 +480,15 @@ def strata_model() -> dict:
     return {"serving": True, "app_running": True, "model": model, "http": code}
 
 
+# Last successfully read Basalt model list: a helper timeout/crash must not silently turn
+# into "no models" (picker and Basalt dropdown would empty until the page is reloaded).
+_BM_LAST_OK: dict = {"list": []}
+
+
 def basalt_models_list() -> list[dict]:
     code, st, _ = basalt_helper("status", timeout=30)
+    if not st:  # helper delivered no parseable JSON (timeout/crash): keep the last known list
+        return _BM_LAST_OK["list"]
     files = st.get("files") or []
     aliases = {}
     try:
@@ -492,7 +499,8 @@ def basalt_models_list() -> list[dict]:
                 aliases[rel.split("/")[-1]] = e.get("alias")
     except Exception:
         pass
-    return [{"file": f, "alias": aliases.get(f) or f} for f in files]
+    _BM_LAST_OK["list"] = [{"file": f, "alias": aliases.get(f) or f} for f in files]
+    return _BM_LAST_OK["list"]
 
 
 

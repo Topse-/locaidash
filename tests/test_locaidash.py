@@ -304,13 +304,15 @@ class T(unittest.TestCase):
 
     def test_picker_reloads_when_held_model_changes(self):
         """The dropdown label '· geladen' must not go stale: renderS remembers which model is
-        held (Basalt, Strata, other engines) and reloads /api/models when that changes."""
+        held (Basalt, Strata, other engines) and reloads /api/models when that changes. The key
+        is only consumed after a successful load, so a failed fetch retries on the next poll."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
         self.assertIn("let mdlHoldKey = null;", html)
         self.assertIn("const holdKey = JSON.stringify([(sv.basalt || {}).model || null,", html)
         self.assertIn("(s.engines || []).map(e => (e.loaded || []).join(\"|\"))", html)
-        self.assertIn("if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; mdlUserPick = null; if (mdl) loadModels(); }", html)
+        self.assertIn("if (holdKey !== mdlHoldKey) { mdlUserPick = null; loadModels(holdKey); }", html)
+        self.assertIn("async function loadModels(holdKey){ try { mdl = await api(\"/api/models\"); renderPicker(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }", html)
 
     def test_picker_shows_loaded_model_first(self):
         """The loaded model must be visible without opening the picker: loaded entries sort to
@@ -330,6 +332,27 @@ class T(unittest.TestCase):
         self.assertIn("const L = items.find(x => x.loaded); if (L) want = L.key;", html)
         # with nothing loaded the previous selection stays
         self.assertIn("else if (keys.has(prev)) want = prev;", html)
+
+    def test_basalt_models_keep_last_known_on_helper_failure(self):
+        """A helper timeout/crash must not silently empty the model list: basalt_models_list keeps
+        the last successfully read list; only a valid answer without files is really empty."""
+        orig = L.basalt_helper
+        try:
+            L.basalt_helper = lambda *a, **kw: (0, {"files": ["qwen.basalt", "gemma.basalt"]}, "")
+            self.assertEqual([m["file"] for m in L.basalt_models_list()], ["qwen.basalt", "gemma.basalt"])
+            L.basalt_helper = lambda *a, **kw: (-1, {}, "Zeitueberschreitung")  # timeout: no JSON
+            self.assertEqual([m["file"] for m in L.basalt_models_list()], ["qwen.basalt", "gemma.basalt"])
+            L.basalt_helper = lambda *a, **kw: (-2, {}, "boom")                 # crash: no JSON
+            self.assertEqual([m["file"] for m in L.basalt_models_list()], ["qwen.basalt", "gemma.basalt"])
+            L.basalt_helper = lambda *a, **kw: (0, {"files": []}, "")           # valid: really empty
+            self.assertEqual(L.basalt_models_list(), [])
+            L.basalt_helper = lambda *a, **kw: (-1, {}, "Zeitueberschreitung")
+            self.assertEqual(L.basalt_models_list(), [])                        # empty stays empty
+            L.basalt_helper = lambda *a, **kw: (0, {"files": ["new.basalt"]}, "")
+            self.assertEqual([m["file"] for m in L.basalt_models_list()], ["new.basalt"])
+        finally:
+            L._BM_LAST_OK["list"] = []
+            L.basalt_helper = orig
 
 
 

@@ -540,10 +540,12 @@ function renderS(s){
   lastS = s;
   const sv = s.services || {}, lk = s.lock || {};
   // keep the model picker labels ("· loaded") in sync: reload the picker as soon as
-  // the held-model state changes (Full Stop, engine buttons, or changes outside the dashboard)
+  // the held-model state changes (Full Stop, engine buttons, or changes outside the dashboard).
+  // The key is passed to loadModels and only consumed there after a successful load, so a failed
+  // fetch retries on the next poll (~10 s) instead of leaving the picker stale until a reload.
   const holdKey = JSON.stringify([(sv.basalt || {}).model || null, (sv.strata || {}).model || null,
                                   (s.engines || []).map(e => (e.loaded || []).join("|"))]);
-  if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; mdlUserPick = null; if (mdl) loadModels(); }
+  if (holdKey !== mdlHoldKey) { mdlUserPick = null; loadModels(holdKey); }
   // model card
   const mc = $("modelCard");
   if (s.model && s.model.name) {
@@ -686,7 +688,7 @@ function renderHist(){
 }
 // ---- model picker
 let mdl = null;
-let mdlHoldKey = null; // held-model state last seen by renderS; a change reloads the picker
+let mdlHoldKey = null; // held-model state the picker was last loaded for; consumed only on success
 let mdlUserPick = null; // manually picked entry (stable key); cleared when the held-model state changes
 function pickItems(){
   const out = [];
@@ -736,7 +738,7 @@ function renderEst(){
   need.classList.toggle("bad", !!bad);
   $("pickSrc").textContent = e ? (it.src === "config" ? t("est_cfg") : t("est_size", {o: nf((mdl.overhead_mib||0)/1024,1)})) : "";
 }
-async function loadModels(){ try { mdl = await api("/api/models"); renderPicker(); } catch(e) {} }
+async function loadModels(holdKey){ try { mdl = await api("/api/models"); renderPicker(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }
 $("pickSel").addEventListener("change", () => { mdlUserPick = $("pickSel").value; renderEst(); });
 $("pickBtn").addEventListener("click", async () => {
   const it = pickItems().find(x => x.key === $("pickSel").value); if (!it) return;

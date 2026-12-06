@@ -46,6 +46,11 @@ versioning: [SemVer](https://semver.org/).
 - The model picker no longer keeps a stale "· geladen" label: the dashboard now reloads the picker as soon as the
   held-model state changes (AI Full Stop, engine buttons, or a load/unload done outside the dashboard), instead of
   only on page load and after picker actions.
+- The Basalt model list no longer empties after AI Full Stop: if `basalt-model.py` times out or crashes and delivers
+  no parseable answer, the server keeps the last successfully read list instead of reporting "no models" (a valid
+  answer without files is still treated as really empty). The dashboard also no longer gives up after a single
+  failed picker reload: a failed fetch retries on the next status poll (~10 s), so the picker recovers by itself
+  instead of staying empty until the page is reloaded.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL
