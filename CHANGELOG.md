@@ -36,6 +36,9 @@ versioning: [SemVer](https://semver.org/).
   and a restart no longer stops a running Open WebUI if it cannot be started again.
 - Clicks that are rejected because another action is still running ("Es laeuft bereits eine Aktion") are now written
   to the action log: before, such rejected clicks left no trace at all.
+- The "VRAM still occupied after Full Stop" banner no longer flashes during an intentional model start: the warning
+  window closes at the start click instead of after loading finished, so a freshly loaded model is no longer mistaken
+  for leftover VRAM.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL

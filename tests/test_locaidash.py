@@ -87,6 +87,17 @@ class T(unittest.TestCase):
         new_lines = after[len(before):].splitlines()
         self.assertTrue(any("abgelehnt: es laeuft bereits eine Aktion" in ln for ln in new_lines), new_lines)
 
+    def test_model_start_closes_vram_warn_window(self):
+        L.STATE["stop_all_at"] = time.time()
+        L._MET["t"] = 999.0
+        L.run_action_ex("basalt_start", {"model": None}, "test")
+        self.assertEqual(L.STATE["stop_all_at"], 0.0)
+        self.assertEqual(L._MET["t"], 0.0)  # metrics cache invalidated, banner gone on next poll
+        L._MET["t"] = 999.0
+        L.run_action_ex("stop_all", {}, "test")
+        self.assertGreater(L.STATE["stop_all_at"], 0.0)
+        self.assertEqual(L._MET["t"], 0.0)
+
     def test_model_start_needs_confirm_and_dry_run(self):
         (L.BASALT_MODELS / "m.basalt").write_bytes(b"x" * 1024)
         r = L.act_model_start({"engine": "basalt", "model": "m.basalt"})

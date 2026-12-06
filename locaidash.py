@@ -1154,13 +1154,18 @@ def speed_test() -> dict:
 
 def run_action_ex(name: str, body: dict, client: str) -> dict:
     """Wraps the original run_action() and keeps the extra UI state (VRAM warning, power countdown)."""
+    if name in ("basalt_start", "basalt_switch", "strata_start"):
+        # Ein absichtlich gestartetes Modell fuellt den VRAM mit: das Warnfenster
+        # fuer "VRAM nach Full Stop noch belegt" hier schon schliessen. Schliesst
+        # es erst nach dem Laden, blendet das Banner waehrend des Ladens faelschlich.
+        STATE["stop_all_at"] = 0.0
+        with _MET_LOCK:
+            _MET["t"] = 0.0
     res = run_action(name, body, client)
     if name == "stop_all":
         STATE["stop_all_at"] = time.time()
         with _MET_LOCK:
             _MET["t"] = 0.0
-    elif name in ("basalt_start", "basalt_switch", "strata_start"):
-        STATE["stop_all_at"] = 0.0
     elif name in ("power_restart", "power_shutdown") and res.get("ok"):
         STATE["power"] = {"kind": name.split("_")[1], "until": time.time() + 30}
     elif name == "power_cancel" and res.get("ok"):
