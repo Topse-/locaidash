@@ -841,10 +841,17 @@ $("speedBtn").addEventListener("click", async () => {
   } catch(e) { msg(t("err_conn"), false); } finally { b.disabled = false; }
 });
 $("logoutBtn").addEventListener("click", async () => { try { await api("/logout", {}); } catch(e) {} location.href = "/login"; });
-// tabs: one area at a time; the last used tab is remembered (localStorage aib_tab)
+// tabs: one area at a time; the last used tab is remembered (localStorage aib_tab).
+// Areas hidden via config.json ("ui": {"hide"}) disappear here; if all are hidden, only the hero remains.
 const TABS = ["overview", "engines", "services", "history", "logs"];
+const HIDDEN = new Set(BOOT.ui_hide || []);
+const VISIBLE = TABS.filter(t => !HIDDEN.has(t));
+document.querySelectorAll(".tab").forEach(b => { if (HIDDEN.has(b.dataset.tab)) b.hidden = true; });
+$("tabs").hidden = VISIBLE.length === 0;
+if (!VISIBLE.length) document.querySelectorAll(".pane").forEach(p => p.hidden = true);
 function showTab(id){
-  if (TABS.indexOf(id) < 0) id = "overview";
+  if (VISIBLE.indexOf(id) < 0) id = VISIBLE[0];
+  if (!id) return;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === id));
   document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== "pane-" + id);
   try { localStorage.setItem("aib_tab", id); } catch(e) {}

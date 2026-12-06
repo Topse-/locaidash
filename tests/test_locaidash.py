@@ -236,6 +236,32 @@ class T(unittest.TestCase):
         self.assertEqual((cfg["paths"]["owui_dir"], cfg["ports"]["owui"]), (str(TMP), 3001))
         self.assertEqual(cfg["password_file"], CFG["password_file"])   # rest of the file untouched
 
+    def test_ui_hide(self):
+        # strict validation against the fixed tab list
+        self.assertFalse(L.ui_set_hide({"hide": ["evil"]})["ok"])
+        self.assertFalse(L.ui_set_hide({"hide": "logs"})["ok"])
+        self.assertFalse(L.ui_set_hide({})["ok"])
+        # valid: normalized to the fixed order, written to config.json, state and BOOT updated
+        r = L.ui_set_hide({"hide": ["logs", "overview", "logs"]})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(L.UI_HIDE, ["overview", "logs"])
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["ui"]["hide"], ["overview", "logs"])
+        self.assertIn('"ui_hide": ["overview", "logs"]', L.main_page("n", "c", True, "127.0.0.1"))
+        self.assertIn('"ui_hide": ["overview", "logs"]', json.dumps(L.sources_payload(False)))
+        # the settings page has the "Bereiche" card with all five areas
+        s = L.settings_page("de", "n", "c", True)
+        self.assertIn('id="hidebox"', s)
+        for k in ("set_hide_overview", "set_hide_engines", "set_hide_services", "set_hide_history", "set_hide_logs"):
+            self.assertIn(k, s)
+        # the home page hides hidden tabs via BOOT.ui_hide; all hidden -> only the hero
+        home = L.main_page("n", "c", True, "127.0.0.1")
+        self.assertIn("new Set(BOOT.ui_hide", home)
+        self.assertIn('if (!VISIBLE.length) document.querySelectorAll(".pane").forEach(p => p.hidden = true);', home)
+        # empty list clears everything again
+        self.assertTrue(L.ui_set_hide({"hide": []})["ok"])
+        self.assertEqual(L.UI_HIDE, [])
+
 
 
 

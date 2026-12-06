@@ -160,6 +160,10 @@ CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odyss
 # WSL is an optional module (off by default): without wsl.enabled there are no wsl.exe/docker calls,
 # no WSL status rows and no "wsl --shutdown" in AI Full Stop.
 WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
+# Dashboard areas (home tabs) that can be hidden via "ui": {"hide": [...]} in config.json.
+# Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
+UI_TABS = ("overview", "engines", "services", "history", "logs")
+UI_HIDE = [t for t in UI_TABS if t in set((CFG.get("ui") or {}).get("hide") or [])]
 SEARXNG_RESUME_TASK = str(CFG.get("searxng_resume_task", "") or "").strip()
 VRAM_WARN_MIB = int(CFG.get("vram_warn_mib", 2048))
 _TLS = CFG.get("tls") or {}
@@ -2923,7 +2927,7 @@ def sources_payload(local: bool) -> dict:
             item["field_kinds"] = st["fields"]
         out.append(item)
     res = {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"]), "exclusive": ENGINE_EXCLUSIVE,
-           "router": ROUTER}
+           "router": ROUTER, "ui_hide": list(UI_HIDE)}
     if local:
         res["engine_types"] = [{"type": k, "name": v["name"], "default_port": v["default_port"],
                                 "can_load": v["can_load"]} for k, v in ENGINE_TYPES.items()]
@@ -3204,6 +3208,21 @@ def sources_set_state(body: dict) -> dict:
     SOURCES_STATE["order"] = list(order)
     SOURCES_STATE["disabled"] = set(disabled)
     log_action(f"Quellen geaendert: Reihenfolge {order}, aus {disabled}")
+    return {"ok": True, "message": f"Gespeichert. Sicherung: {bak}"}
+
+
+def ui_set_hide(body: dict) -> dict:
+    """Admin: which dashboard areas (tabs) are hidden on the home page. Strictly validated against UI_TABS."""
+    hide = body.get("hide")
+    if not isinstance(hide, list) or any(h not in UI_TABS for h in hide):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    hide = [t for t in UI_TABS if t in set(hide)]
+
+    def mut(d):
+        d["ui"] = {**(d.get("ui") or {}), "hide": hide}
+    bak = config_write(mut)
+    UI_HIDE[:] = hide
+    log_action(f"Bereiche geaendert: ausgeblendet {hide if hide else 'nichts'}")
     return {"ok": True, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
@@ -3507,6 +3526,9 @@ T = {
         "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Phone umschalten.",
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
+        "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Das Hero mit Leistung, aktuellem Modell und AI Full Stop sowie Meldungen bleiben immer sichtbar.",
+        "set_hide_overview": "Übersicht", "set_hide_engines": "Engines", "set_hide_services": "Dienste",
+        "set_hide_history": "Verlauf", "set_hide_logs": "Protokoll",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
         "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
@@ -3554,6 +3576,9 @@ T = {
         "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Admins can also switch the lock on the home screen and from a phone.",
         "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
+        "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The hero with performance, active model and AI Full Stop, and messages, always stay visible.",
+        "set_hide_overview": "Overview", "set_hide_engines": "Engines", "set_hide_services": "Services",
+        "set_hide_history": "History", "set_hide_logs": "Logs",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
         "qr_nohost": "The QR code needs a host name: set pair_host or allowed_hosts in the config.",
@@ -3754,7 +3779,8 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
-            "tt_http", "tt_tcp", "tt_service", "tt_process")
+            "set_hide_t", "set_hide_hint", "set_hide_overview", "set_hide_engines", "set_hide_services",
+            "set_hide_history", "set_hide_logs", "tt_http", "tt_tcp", "tt_service", "tt_process")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
             f'<p id="exp" style="border:1px solid #b98a1e;border-radius:10px;padding:8px 10px;color:#f0c35a">⚠ {t["set_exp"]}</p>'
@@ -3770,6 +3796,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             + (f'<button class="green" type="submit">{t["set_save"]}</button>' if local else '') + f'</form><p>{t["set_rt_hint"]}</p></div>'
             + f'<div class="card"><h2 style="margin-top:0">{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl">'
             + f' {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
+            + f'<div class="card"><h2 style="margin-top:0">{t["set_hide_t"]}</h2><p>{t["set_hide_hint"]}</p><div id="hidebox"></div></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
               "function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}"
@@ -3777,12 +3804,18 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';}"
               "async function post(u,b){var r=await fetch(u,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
               "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();document.getElementById('excl').checked=j.exclusive!==false;"
-              "var R=j.router||{};document.getElementById('rtl').value=R.label||'';document.getElementById('rtu').value=R.url||'';return j;});}"
+              "var R=j.router||{};document.getElementById('rtl').value=R.label||'';document.getElementById('rtu').value=R.url||'';renderHide(j.ui_hide||[]);return j;});}"
               "document.getElementById('rtf').addEventListener('submit',async function(ev){ev.preventDefault();"
               "try{var j=await post('/api/sources/router',{label:document.getElementById('rtl').value,url:document.getElementById('rtu').value});msg(j.message,j.ok);}catch(e){msg('error');}});"
               "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
               "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
               "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
+              "var HT=[['overview','set_hide_overview'],['engines','set_hide_engines'],['services','set_hide_services'],['history','set_hide_history'],['logs','set_hide_logs']];"
+              "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
+              "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
+              "cb.addEventListener('change',async function(){var hs=[];Array.prototype.forEach.call(HB.querySelectorAll('input'),function(x){if(x.checked)hs.push(x.dataset.tab);});"
+              "try{var r=await post('/api/ui/hide',{hide:hs});msg(r.message,r.ok);}catch(e){msg('error');}});"
+              "lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+M[p[1]]));HB.appendChild(lab);});}"
               "function inp(f,name,label,val,ph){var w=el('label',null,label);var i=el('input');i.name=name;i.value=val||'';if(ph)i.placeholder=ph;i.maxLength=260;w.appendChild(i);f.appendChild(w);return i;}"
               "function engForm(s){var f=el('form','edit');f.appendChild(el('small',null,M.set_eng_edit));"
               "inp(f,'name',M.set_name,s.fields.name);inp(f,'base_url',M.set_url,s.fields.base_url);inp(f,'api_key_file',M.set_key,s.fields.api_key_file,M.set_empty);"
@@ -3861,7 +3894,8 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
     allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
-            "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER, "wsl": WSL_ENABLED}
+            "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER, "wsl": WSL_ENABLED,
+            "ui_hide": list(UI_HIDE)}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
 
@@ -4274,6 +4308,20 @@ class Handler(BaseHTTPRequestHandler):
                 res = sources_exclusive(body, who)
             else:
                 res = sources_set_state(body)
+            res["message"] = tr(res.get("message", ""), lang)
+            self.send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/ui/hide":
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            res = ui_set_hide(body)
             res["message"] = tr(res.get("message", ""), lang)
             self.send_json(200 if res.get("ok") else 400, res)
             return

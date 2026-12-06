@@ -82,6 +82,9 @@
     ],
     "disabled": []
   },
+  "ui": {
+    "hide": []
+  },
   "searxng_resume_task": "",
   "engine_exclusive": true,
   "engines": [],
