@@ -596,7 +596,7 @@ function renderS(s){
   $("sec-status").hidden = !BOOT.wsl && !(s.tiles && s.tiles.length);
   if (!BOOT.wsl) $("hStatus").textContent = (s.tiles && s.tiles.length) ? String(s.tiles.length) : "";
   const det = [];
-  if (lang === "de") rows.forEach(([d,v,o]) => { if (o && o.detail && o.up) det.push(o.detail); });
+  if (lang === "de" && BOOT.wsl) rows.forEach(([d,v,o]) => { if (o && o.detail && o.up) det.push(o.detail); });
   (s.disks || []).forEach(dk => det.push(dk.drive + ": " + nf(dk.free_gib,0) + " GB " + t("disk")));
   if (s.uptime) det.push(t("uptime") + ": " + s.uptime);
   $("stDetail").textContent = det.join(" · ");

@@ -55,6 +55,9 @@ versioning: [SemVer](https://semver.org/).
   it is only as tall as its own fields, so the large empty area inside it is gone and it no longer grows whenever
   something elsewhere reloads (e.g. the "last action" line in the log card after a model-window action). The phone
   layout is unchanged.
+- With `wsl.enabled` off and the interface in German, the status detail line (free disk space, uptime) silently
+  stopped updating on every poll: the German branch referenced the WSL row list that only exists when WSL is on.
+  The branch is now guarded, so disk and uptime keep updating with WSL off.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL
