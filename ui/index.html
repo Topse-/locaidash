@@ -71,14 +71,13 @@ header.top .grow{flex:1;min-width:0}
 .fullstop:disabled{opacity:.45;cursor:not-allowed}
 .stop-hint{text-align:center;font-size:11px;color:var(--muted);margin:4px 0 8px}
 #msg{white-space:pre-line}
-.acc{display:flex;flex-direction:column;gap:5px}
-details.sec{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:14px;overflow:hidden}
-details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;min-height:48px;padding:0 12px;font-weight:700;font-size:14px}
-details.sec>summary::-webkit-details-marker{display:none}
-details.sec>summary .chev{width:16px;height:16px;flex:none;margin-left:auto;color:var(--muted);transition:transform .2s}
-details.sec[open]>summary .chev{transform:rotate(180deg)}
-details.sec>summary .hint{font-weight:550;font-size:11px;color:var(--muted);margin-left:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-details.sec .body{padding:0 12px 12px}
+.tabs{display:flex;gap:4px;margin:10px 0;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:1;min-width:max-content;min-height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font-size:13px;font-weight:650;white-space:nowrap}
+.tab.on{background:rgba(143,184,180,.12);border-color:rgba(143,184,180,.4);color:var(--text)}
+.pane{display:flex;flex-direction:column;gap:10px}
+.sec-h{display:flex;align-items:baseline;gap:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+.sec-h .hint{font-weight:550;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lock{font-size:12px;color:#d7c4a0;background:rgba(255,176,32,.1);border:1px solid rgba(255,176,32,.25);border-radius:10px;padding:8px 10px;margin-bottom:8px}
 .lock strong{color:var(--amber)}
 .chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#d7c4a0;margin:0 0 10px;padding:0 2px}
@@ -142,45 +141,18 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid var(--line2)}.sp-list div:first-child{border-top:0}
 .sp-list .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-list b{color:var(--cyan)}
 .ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
-.col-left{display:contents}
 @media (min-width:1100px){
- body{overflow:hidden}
- .app{max-width:none;height:100vh;padding:14px 22px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;gap:10px 14px}
- header.top,.banners,#msgWrap{grid-column:1/-1;margin:0}
- header.top{grid-row:1}.banners{grid-row:2}.hero{grid-row:3}
- #msgWrap{grid-row:4;overflow:auto}
- #msgWrap:has(.banner:not([hidden])){height:90px}
- .banners .banner:last-child{margin-bottom:0}
+ .app{max-width:1080px}
  header.top h1{font-size:24px}
- .hero{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,.85fr);gap:14px}
+ .hero{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,.85fr);gap:14px}
  .perf{margin:0;padding:12px 16px 10px}.rings{gap:16px}
  .dual{flex-direction:row;gap:14px}.legend{flex:1;gap:8px}.leg{font-size:13px}.leg i{width:10px;height:10px}
  .dual .center b{font-size:22px}
  .mini{grid-template-columns:1fr 1fr 1.4fr}.spark{display:block}
  .model-col{display:flex;flex-direction:column;gap:10px;min-width:0}.model{flex:1;margin:0}
  .fullstop{min-height:56px;font-size:18px}.stop-hint{margin:0}
- .acc{display:contents}
- details.sec{display:flex;flex-direction:column;border-radius:16px;min-height:0}
- details.sec>summary{min-height:34px;cursor:default;pointer-events:none;padding:10px 14px 4px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
- details.sec>summary .hint,details.sec>summary .chev{display:none}
- details.sec .body{padding:0 14px 12px;flex:1;min-height:0;overflow:auto}
- .col-left{grid-column:1;grid-row:5/7;display:flex;flex-direction:column;gap:10px;min-height:0}
- #sec-engines{flex:1}#sec-status{flex:none}
- #sec-services{grid-column:2;grid-row:5}
- #sec-power{grid-column:2;grid-row:6}#sec-graphs{grid-column:3;grid-row:5}#sec-logs{grid-column:3;grid-row:6}
- #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
- #sec-engines .lock,#sec-engines .picker{grid-column:1/-1;margin:0}
-#sec-engines .chk{grid-column:1/-1;margin:2px 0 10px}
- #sec-engines .eng-list{display:contents}#sec-engines .engine{margin:0}
- #sec-logs .body{display:flex;flex-direction:column;overflow:hidden}#sec-logs .logs{flex:none;height:120px;max-height:none}
- .chart svg{height:54px}
- #sec-engines .body>*{min-width:0}#sec-engines .btn-row{gap:6px}#sec-engines .btn{flex:1 1 0;min-width:0;padding:0 6px;font-size:13px;min-height:40px}
- #sec-engines select.model-sel,#sec-engines .emodel{min-height:40px}#sec-engines .engine-h{margin-bottom:6px}
+ .tab{flex:none}
  .foot{display:none}
-}
-@media (min-width:1100px) and (max-height:780px){
- body{overflow:auto}
- .app{height:auto;min-height:100vh}
 }
 </style>
 </head>
@@ -263,135 +235,131 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 
   <div id="msgWrap"><div class="banner b-info" id="msg" hidden></div></div>
 
-  <div class="acc">
-    <div class="col-left">
-    <details class="sec" id="sec-engines">
-      <summary><span data-i18n="engines">AI-Engines</span> <span class="hint" id="hEngines"></span>
-        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
-      <div class="body">
-        <div class="picker" id="picker">
-          <div class="engine-h"><h3 data-i18n="pick_t">Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
-          <select class="model-sel" id="pickSel" aria-label="Model"></select>
-          <div class="est" id="pickEst"></div>
-          <div class="vbar"><i id="pickUsed"></i><i id="pickNeed"></i></div>
-          <button class="btn btn-green" id="pickBtn" type="button" data-perm="model_start" data-i18n="pick_start">Ausgewähltes Modell starten</button>
-        </div>
-        <div class="lock"><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
-        <label class="chk" id="exRow"><input type="checkbox" id="exLock"> <span data-i18n="lock_chk">Mehrere Engines gleichzeitig erlauben</span></label>
-        <div class="engine" id="engBasalt">
-          <div class="engine-h"><h3>Basalt</h3><span class="pill" id="pBasalt">–</span></div>
-          <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
-          <div class="btn-row">
-            <button class="btn btn-green" type="button" data-act="basalt_start" data-model="1" data-i18n="start">Starten</button>
-            <button class="btn btn-cyan" type="button" data-act="basalt_switch" data-model="1" data-i18n="switch">Wechseln</button>
-            <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
-          </div>
-        </div>
-        <div id="engList" class="eng-list"></div>
-        <div class="engine" id="engStrata">
-          <div class="engine-h"><h3>Strata</h3><span class="pill" id="pStrata">–</span></div>
-          <div class="emodel" id="sModel">–</div>
-          <div class="btn-row">
-            <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-i18n="start">Starten</button>
-            <button class="btn btn-red" type="button" data-act="strata_stop" data-confirm="c_strata_stop" data-i18n="stop">Stoppen</button>
-          </div>
-        </div>
-      </div>
-    </details>
+  <nav class="tabs" id="tabs" aria-label="Bereiche">
+    <button class="tab" type="button" data-tab="overview" data-i18n="tab_overview">Übersicht</button>
+    <button class="tab" type="button" data-tab="engines" data-i18n="tab_engines">Engines</button>
+    <button class="tab" type="button" data-tab="services" data-i18n="tab_services">Dienste</button>
+    <button class="tab" type="button" data-tab="history" data-i18n="tab_history">Verlauf</button>
+    <button class="tab" type="button" data-tab="logs" data-i18n="tab_logs">Protokoll</button>
+  </nav>
 
-    <details class="sec" id="sec-status">
-      <summary><span data-i18n="status">Status</span> <span class="hint" id="hStatus"></span>
-        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
-      <div class="body">
-        <div class="status-grid" id="stGrid">
-          <div class="st wslrow"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
-          <div class="st wslrow"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
-          <div class="st wslrow"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
-          <div class="st wslrow"><i class="led" id="dOll"></i>WSL Ollama<span class="v" id="vOll">–</span></div>
-        </div>
-        <div class="st-detail" id="stDetail"></div>
+  <section class="pane" id="pane-overview">
+    <div class="card" id="sec-status">
+      <div class="sec-h"><span data-i18n="status">Status</span> <span class="hint" id="hStatus"></span></div>
+      <div class="status-grid" id="stGrid">
+        <div class="st wslrow"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
+        <div class="st wslrow"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
+        <div class="st wslrow"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
+        <div class="st wslrow"><i class="led" id="dOll"></i>WSL Ollama<span class="v" id="vOll">–</span></div>
       </div>
-    </details>
+      <div class="st-detail" id="stDetail"></div>
+    </div>
+    <div class="lock"><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
+    <div class="last" id="lastAction" data-admin="1"></div>
+    <div class="links" id="links" data-admin="1"></div>
+  </section>
+
+  <section class="pane" id="pane-engines">
+    <div class="card">
+      <div class="sec-h"><span data-i18n="engines">AI-Engines</span> <span class="hint" id="hEngines"></span></div>
+      <div class="picker" id="picker">
+        <div class="engine-h"><h3 data-i18n="pick_t">Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
+        <select class="model-sel" id="pickSel" aria-label="Model"></select>
+        <div class="est" id="pickEst"></div>
+        <div class="vbar"><i id="pickUsed"></i><i id="pickNeed"></i></div>
+        <button class="btn btn-green" id="pickBtn" type="button" data-perm="model_start" data-i18n="pick_start">Ausgewähltes Modell starten</button>
+      </div>
+      <label class="chk" id="exRow"><input type="checkbox" id="exLock"> <span data-i18n="lock_chk">Mehrere Engines gleichzeitig erlauben</span></label>
+      <div class="engine" id="engBasalt">
+        <div class="engine-h"><h3>Basalt</h3><span class="pill" id="pBasalt">–</span></div>
+        <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
+        <div class="btn-row">
+          <button class="btn btn-green" type="button" data-act="basalt_start" data-model="1" data-i18n="start">Starten</button>
+          <button class="btn btn-cyan" type="button" data-act="basalt_switch" data-model="1" data-i18n="switch">Wechseln</button>
+          <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
+        </div>
+      </div>
+      <div id="engList" class="eng-list"></div>
+      <div class="engine" id="engStrata">
+        <div class="engine-h"><h3>Strata</h3><span class="pill" id="pStrata">–</span></div>
+        <div class="emodel" id="sModel">–</div>
+        <div class="btn-row">
+          <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-i18n="start">Starten</button>
+          <button class="btn btn-red" type="button" data-act="strata_stop" data-confirm="c_strata_stop" data-i18n="stop">Stoppen</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-services">
+    <div class="card">
+      <div class="sec-h"><span data-i18n="services">Dienste</span> <span class="hint" id="hServices"></span></div>
+      <div class="svc-row" id="rowOwui"><i class="led" id="dOwui"></i><div class="name">Open WebUI<small id="tOwui"></small></div>
+        <div class="acts">
+          <button class="btn sm btn-green" type="button" data-act="owui_start" data-i18n="start">Starten</button>
+          <button class="btn sm" type="button" data-act="owui_restart" data-confirm="c_owui_restart" data-i18n="restart">Neustart</button>
+          <button class="btn sm btn-red" type="button" data-act="owui_stop" data-confirm="c_owui_stop" data-i18n="stop">Stoppen</button>
+        </div></div>
+      <div class="svc-row" id="rowSx"><i class="led" id="dSx"></i><div class="name">SearXNG<small id="tSx"></small></div>
+        <div class="acts">
+          <button class="btn sm" type="button" data-act="searxng_restart" data-confirm="c_sx_restart" data-i18n="restart">Neustart</button>
+          <button class="btn sm btn-red" type="button" data-act="searxng_stop" data-confirm="c_sx_stop" data-i18n="stop">Stoppen</button>
+        </div></div>
+      <div class="svc-row" id="rowOc"><i class="led" id="dOc"></i><div class="name">OpenCode Phone<small id="tOc"></small></div>
+        <div class="acts">
+          <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
+          <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
+          <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
+        </div></div>
     </div>
 
-    <details class="sec" id="sec-services">
-      <summary><span data-i18n="services">Dienste</span> <span class="hint" id="hServices"></span>
-        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
-      <div class="body">
-        <div class="svc-row" id="rowOwui"><i class="led" id="dOwui"></i><div class="name">Open WebUI<small id="tOwui"></small></div>
-          <div class="acts">
-            <button class="btn sm btn-green" type="button" data-act="owui_start" data-i18n="start">Starten</button>
-            <button class="btn sm" type="button" data-act="owui_restart" data-confirm="c_owui_restart" data-i18n="restart">Neustart</button>
-            <button class="btn sm btn-red" type="button" data-act="owui_stop" data-confirm="c_owui_stop" data-i18n="stop">Stoppen</button>
-          </div></div>
-        <div class="svc-row" id="rowSx"><i class="led" id="dSx"></i><div class="name">SearXNG<small id="tSx"></small></div>
-          <div class="acts">
-            <button class="btn sm" type="button" data-act="searxng_restart" data-confirm="c_sx_restart" data-i18n="restart">Neustart</button>
-            <button class="btn sm btn-red" type="button" data-act="searxng_stop" data-confirm="c_sx_stop" data-i18n="stop">Stoppen</button>
-          </div></div>
-        <div class="svc-row" id="rowOc"><i class="led" id="dOc"></i><div class="name">OpenCode Phone<small id="tOc"></small></div>
-          <div class="acts">
-            <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
-            <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
-            <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
-          </div></div>
+    <div class="card" data-admin="1">
+      <div class="sec-h"><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span></div>
+      <div class="power-zone">
+        <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
+        <div class="power-btns">
+          <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="now">sofort</small></button>
+          <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
+          <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
+        </div>
+        <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
       </div>
-    </details>
+      <div class="wol" id="wol"><strong data-i18n="wol_t">PC aus?</strong> <span data-i18n="wol_txt">locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.</span> <a id="wolLink" hidden target="_blank" rel="noopener noreferrer"></a></div>
+      <div class="bk">
+        <div class="engine-h"><h3 data-i18n="bk_t">Sicherung</h3><span class="pill" id="bkPill">–</span></div>
+        <div class="bk-txt" id="bkTxt"></div>
+        <button class="btn btn-cyan" type="button" id="bkBtn" data-act="backup" data-confirm="c_backup" data-i18n="bk_btn">Sicherung starten</button>
+      </div>
+    </div>
+  </section>
 
-    <details class="sec" id="sec-power" data-admin="1">
-      <summary><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span>
-        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
-      <div class="body">
-        <div class="power-zone">
-          <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
-          <div class="power-btns">
-            <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="now">sofort</small></button>
-            <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
-            <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
-          </div>
-          <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
-        </div>
-        <div class="wol" id="wol"><strong data-i18n="wol_t">PC aus?</strong> <span data-i18n="wol_txt">locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.</span> <a id="wolLink" hidden target="_blank" rel="noopener noreferrer"></a></div>
-        <div class="bk">
-          <div class="engine-h"><h3 data-i18n="bk_t">Sicherung</h3><span class="pill" id="bkPill">–</span></div>
-          <div class="bk-txt" id="bkTxt"></div>
-          <button class="btn btn-cyan" type="button" id="bkBtn" data-act="backup" data-confirm="c_backup" data-i18n="bk_btn">Sicherung starten</button>
-        </div>
+  <section class="pane" id="pane-history">
+    <div class="card">
+      <div class="sec-h"><span data-i18n="history">Verlauf</span> <span class="hint" id="hGraphs"></span></div>
+      <div class="rng" id="rng"><button type="button" class="btn sm" data-h="1">1 h</button><button type="button" class="btn sm" data-h="3">3 h</button><button type="button" class="btn sm" data-h="6">6 h</button></div>
+      <div class="charts">
+        <div class="chart"><div class="ch-h"><span data-i18n="temp">Temperatur</span><b id="gTempV">–</b></div><svg id="gTemp" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="chart"><div class="ch-h"><span data-i18n="power">Aufnahme</span><b id="gPowV">–</b></div><svg id="gPow" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="chart"><div class="ch-h"><span data-i18n="gpu_load">GPU-Last</span><b id="gUtilV">–</b></div><svg id="gUtil" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="chart"><div class="ch-h"><span>RAM · VRAM</span><b id="gMemV">–</b></div><svg id="gMem" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       </div>
-    </details>
+      <div class="ch-x"><span id="gFrom"></span><span id="gTo"></span></div>
+      <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+      <div class="sp-list" id="spList"></div>
+    </div>
+  </section>
 
-    <details class="sec" id="sec-graphs">
-      <summary><span data-i18n="history">Verlauf</span> <span class="hint" id="hGraphs"></span>
-        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
-      <div class="body">
-        <div class="rng" id="rng"><button type="button" class="btn sm" data-h="1">1 h</button><button type="button" class="btn sm" data-h="3">3 h</button><button type="button" class="btn sm" data-h="6">6 h</button></div>
-        <div class="charts">
-          <div class="chart"><div class="ch-h"><span data-i18n="temp">Temperatur</span><b id="gTempV">–</b></div><svg id="gTemp" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-          <div class="chart"><div class="ch-h"><span data-i18n="power">Aufnahme</span><b id="gPowV">–</b></div><svg id="gPow" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-          <div class="chart"><div class="ch-h"><span data-i18n="gpu_load">GPU-Last</span><b id="gUtilV">–</b></div><svg id="gUtil" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-          <div class="chart"><div class="ch-h"><span>RAM · VRAM</span><b id="gMemV">–</b></div><svg id="gMem" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-        </div>
-        <div class="ch-x"><span id="gFrom"></span><span id="gTo"></span></div>
-        <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-        <div class="sp-list" id="spList"></div>
-      </div>
-    </details>
-
-    <details class="sec" id="sec-logs">
-      <summary><span data-i18n="logs">Protokoll &amp; Links</span>
-        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
-      <div class="body">
-        <div class="last" id="lastAction" data-admin="1"></div>
-        <div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div>
-        <div class="logs" id="logBox" data-admin="1"></div>
-        <div class="links" id="links" data-admin="1"></div>
-        <div class="ca-dl" id="caDl">
-          <p data-i18n="ca_hint">Einmal auf jedem Gerät als CA-Zertifikat installieren. Die Datei ist öffentlich; der private Schlüssel bleibt auf dem PC. Android: Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat (die genaue Bezeichnung hängt vom Hersteller ab). iPhone: das Profil installieren und danach unter Allgemein → Info → Vertrauensstellungen für Zertifikate das volle Vertrauen aktivieren.</p>
-          <a class="btn" href="/ca.crt" data-i18n="ca_btn">Zertifikat herunterladen</a>
-        </div>
-      </div>
-    </details>
-  </div>
+  <section class="pane" id="pane-logs">
+    <div class="card">
+      <div class="sec-h"><span data-i18n="logs">Protokoll</span></div>
+      <div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div>
+      <div class="logs" id="logBox" data-admin="1"></div>
+    </div>
+    <div class="ca-dl" id="caDl">
+      <p data-i18n="ca_hint">Einmal auf jedem Gerät als CA-Zertifikat installieren. Die Datei ist öffentlich; der private Schlüssel bleibt auf dem PC. Android: Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat (die genaue Bezeichnung hängt vom Hersteller ab). iPhone: das Profil installieren und danach unter Allgemein → Info → Vertrauensstellungen für Zertifikate das volle Vertrauen aktivieren.</p>
+      <a class="btn" href="/ca.crt" data-i18n="ca_btn">Zertifikat herunterladen</a>
+    </div>
+  </section>
   <div class="foot" id="foot"></div>
 </div>
 <script nonce="__NONCE__">
@@ -405,7 +373,7 @@ const I18N = {
   lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
   services:"Dienste",status:"Status",system:"System",confirm_needed:"Bestätigung nötig",
   power_txt:"Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.",
-  standby:"Standby",now:"sofort",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll & Links",load:"Laden",
+  standby:"Standby",now:"sofort",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll",load:"Laden",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
   no_model:"Kein Modell geladen",server_idle:"Server läuft, kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
@@ -437,14 +405,15 @@ const I18N = {
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
-  history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen."},
+  history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen.",
+  tab_overview:"Übersicht",tab_engines:"Engines",tab_services:"Dienste",tab_history:"Verlauf",tab_logs:"Protokoll"},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
   lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
   services:"Services",status:"Status",system:"System",confirm_needed:"Confirmation required",
   power_txt:"Every action asks first. Restart and shutdown have a 30-second delay and can be cancelled.",
-  standby:"Sleep",now:"now",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs & links",load:"Load",
+  standby:"Sleep",now:"now",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs",load:"Load",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
   no_model:"No model loaded",server_idle:"Server running, no model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
@@ -476,7 +445,8 @@ const I18N = {
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
-  history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired."}
+  history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired.",
+  tab_overview:"Overview",tab_engines:"Engines",tab_services:"Services",tab_history:"History",tab_logs:"Logs"}
 };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -871,19 +841,16 @@ $("speedBtn").addEventListener("click", async () => {
   } catch(e) { msg(t("err_conn"), false); } finally { b.disabled = false; }
 });
 $("logoutBtn").addEventListener("click", async () => { try { await api("/logout", {}); } catch(e) {} location.href = "/login"; });
-$("sec-logs").addEventListener("toggle", e => { if (e.target.open && !logsData) loadLogs(); });
-
-// desktop: all sections open; phone: collapsed (state remembered per section)
-const desk = window.matchMedia("(min-width: 1100px)");
-function layout(){
-  document.querySelectorAll("details.sec").forEach(d => {
-    if (desk.matches) d.open = true;
-    else { let o = false; try { o = sessionStorage.getItem("aib_open_" + d.id) === "1"; } catch(e) {} d.open = o; }
-  });
-  if (desk.matches && !logsData) loadLogs();
+// tabs: one area at a time; the last used tab is remembered (localStorage aib_tab)
+const TABS = ["overview", "engines", "services", "history", "logs"];
+function showTab(id){
+  if (TABS.indexOf(id) < 0) id = "overview";
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === id));
+  document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== "pane-" + id);
+  try { localStorage.setItem("aib_tab", id); } catch(e) {}
+  if (id === "logs" && !logsData) loadLogs();
 }
-document.querySelectorAll("details.sec").forEach(d => d.addEventListener("toggle", () => { if (!desk.matches) try { sessionStorage.setItem("aib_open_" + d.id, d.open ? "1" : "0"); } catch(e) {} }));
-desk.addEventListener("change", layout);
+document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 if (BOOT.local) $("devLink").hidden = false;
 // role: hide controls the server would refuse anyway (the server checks every request)
 const ALLOWED = new Set(BOOT.allowed || []);
@@ -913,7 +880,8 @@ $("exLock").addEventListener("change", async function(){
   if (eo[0] === "strata") { const b = $("engBasalt"), s = $("engStrata"); b.parentNode.insertBefore(s, b); }
 })();
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
-layout(); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
+let t0 = "overview"; try { t0 = localStorage.getItem("aib_tab") || "overview"; } catch(e) {}
+showTab(t0); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {});
 })();

@@ -285,6 +285,28 @@ class T(unittest.TestCase):
             self.assertIn('id="logBox" data-admin="1"', html)
             self.assertIn('id="lastAction" data-admin="1"', html)
 
+    def test_home_uses_tabs_with_five_panes(self):
+        """Variant B: the hero stays above a tab bar; five panes replace the old accordion."""
+        html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
+        self.assertIn('class="tabs"', html)
+        for tab in ("overview", "engines", "services", "history", "logs"):
+            self.assertIn('data-tab="%s"' % tab, html, tab)
+            self.assertIn('id="pane-%s"' % tab, html, tab)
+        # the last used tab is remembered; logs load lazily the first time the pane opens
+        self.assertIn('localStorage.setItem("aib_tab", id)', html)
+        self.assertIn('if (id === "logs" && !logsData) loadLogs();', html)
+        # no accordion leftovers
+        self.assertNotIn("details.sec", html)
+        self.assertNotIn("aib_open_", html)
+        # placement: lock state + last action in Übersicht, log box + certificate in Protokoll
+        overview = html[html.index('id="pane-overview"'):html.index('id="pane-engines"')]
+        self.assertIn('id="lockState"', overview)
+        self.assertIn('id="lastAction" data-admin="1"', overview)
+        self.assertIn('id="stGrid"', overview)
+        logs_pane = html[html.index('id="pane-logs"'):]
+        self.assertIn('id="logBox" data-admin="1"', logs_pane)
+        self.assertIn('id="caDl"', logs_pane)
+
     def test_fullstop_button_is_muted(self):
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         css = ui.read_text(encoding="utf-8")

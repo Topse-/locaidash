@@ -31,6 +31,10 @@ versioning: [SemVer](https://semver.org/).
   automatically, so the closed picker displays the loaded model ("· geladen"). A manual pick is kept until the
   held-model state changes (load, unload or AI Full Stop). Entries are addressed by a stable key (engine + model)
   instead of the list position, so the selection can no longer shift when the list order changes.
+- **Dashboard home is now a tab layout**: the hero (performance rings, active model, AI Full Stop) stays above a tab
+  bar with five areas — Übersicht/Overview · Engines · Dienste/Services · Verlauf/History · Protokoll/Logs. Each tab
+  is a normally scrolling page that scales with the window width and with more engines; the phone accordion and the
+  fixed desktop grid are gone. The last used tab is remembered. Message banners and the status card behave as before.
 ### Fixed
 - The Open WebUI start button could wait three minutes and then report only a timeout when the start script
   died at once (interactive script without a console, empty log). The dashboard now reports a missing script
