@@ -34,6 +34,8 @@ versioning: [SemVer](https://semver.org/).
   and returns its exit code plus the last log lines as soon as it ends early. The log always gets a header
   line, the dashboard's own Python variables (`PYTHONHOME`, `PYTHONPATH`, `VIRTUAL_ENV`) are not passed on,
   and a restart no longer stops a running Open WebUI if it cannot be started again.
+- Clicks that are rejected because another action is still running ("Es laeuft bereits eine Aktion") are now written
+  to the action log: before, such rejected clicks left no trace at all.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL

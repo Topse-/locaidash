@@ -73,6 +73,20 @@ class T(unittest.TestCase):
         self.assertEqual(len(r["plan"]), 2)
         self.assertIn("-File", r["plan"][1])
 
+    def test_busy_action_is_logged(self):
+        before = L.ACTION_LOG.read_text(encoding="utf-8") if L.ACTION_LOG.exists() else ""
+        self.assertTrue(L.ACTION_LOCK.acquire(blocking=False))
+        try:
+            r = L.run_action("stop_all", {}, "test")
+            self.assertFalse(r["ok"])
+            self.assertIn("laeuft bereits", r["message"])
+        finally:
+            L.ACTION_LOCK.release()
+        after = L.ACTION_LOG.read_text(encoding="utf-8")
+        self.assertTrue(after.startswith(before))
+        new_lines = after[len(before):].splitlines()
+        self.assertTrue(any("abgelehnt: es laeuft bereits eine Aktion" in ln for ln in new_lines), new_lines)
+
     def test_model_start_needs_confirm_and_dry_run(self):
         (L.BASALT_MODELS / "m.basalt").write_bytes(b"x" * 1024)
         r = L.act_model_start({"engine": "basalt", "model": "m.basalt"})

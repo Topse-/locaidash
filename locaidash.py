@@ -2614,6 +2614,9 @@ DRY_AWARE: set[str] = {"model_start", "backup", "engine_load", "engine_unload"}
 
 def run_action(name: str, body: dict, client: str) -> dict:
     if not ACTION_LOCK.acquire(blocking=False):
+        # Ablehnungen werden mitgeloggt: sonst hinterlaesst ein Klick, der
+        # abgelehnt wurde (weil schon eine Aktion laeuft), keine Spur im Log.
+        log_action(f"Aktion {name} von {client} abgelehnt: es laeuft bereits eine Aktion")
         return {"ok": False, "message": "Es laeuft bereits eine Aktion. Bitte warten."}
     try:
         log_action(f"Aktion {name} von {client} model={body.get('model') or '-'}{' (DRY-RUN)' if DRY_RUN else ''}")
