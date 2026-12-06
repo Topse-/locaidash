@@ -51,10 +51,10 @@ versioning: [SemVer](https://semver.org/).
   answer without files is still treated as really empty). The dashboard also no longer gives up after a single
   failed picker reload: a failed fetch retries on the next status poll (~10 s), so the picker recovers by itself
   instead of staying empty until the page is reloaded.
-- On desktop the status card no longer stretches to the height of the taller cards next to it (System, Protokoll):
-  it is only as tall as its own fields, so the large empty area inside it is gone and it no longer grows whenever
-  something elsewhere reloads (e.g. the "last action" line in the log card after a model-window action). The phone
-  layout is unchanged.
+- Desktop layout of the left column: the AI-Engines card now grows to fill the whole column and the Status card
+  sits pinned at its bottom edge, so there is no large empty gap between them and the status card no longer
+  pushes the engines window around when its content changes. The status card is only as tall as its own fields.
+  On the phone everything stays stacked (the status card now sits directly below the engines card).
 - With `wsl.enabled` off and the interface in German, the status detail line (free disk space, uptime) silently
   stopped updating on every poll: the German branch referenced the WSL row list that only exists when WSL is on.
   The branch is now guarded, so disk and uptime keep updating with WSL off.

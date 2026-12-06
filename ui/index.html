@@ -142,6 +142,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid var(--line2)}.sp-list div:first-child{border-top:0}
 .sp-list .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-list b{color:var(--cyan)}
 .ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
+.col-left{display:contents}
 @media (min-width:1100px){
  body{overflow:hidden}
  .app{max-width:none;height:100vh;padding:14px 22px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;gap:10px 14px}
@@ -160,8 +161,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
  details.sec>summary{min-height:34px;cursor:default;pointer-events:none;padding:10px 14px 4px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
  details.sec>summary .hint,details.sec>summary .chev{display:none}
  details.sec .body{padding:0 14px 12px;flex:1;min-height:0;overflow:auto}
- #sec-engines{grid-column:1;grid-row:4}#sec-services{grid-column:2;grid-row:4}
- #sec-status{grid-column:1;grid-row:5;align-self:start}#sec-power{grid-column:2;grid-row:5}#sec-graphs{grid-column:3;grid-row:4}#sec-logs{grid-column:3;grid-row:5}
+ .col-left{grid-column:1;grid-row:4/6;display:flex;flex-direction:column;gap:10px;min-height:0}
+ #sec-engines{flex:1}#sec-status{flex:none}
+ #sec-services{grid-column:2;grid-row:4}
+ #sec-power{grid-column:2;grid-row:5}#sec-graphs{grid-column:3;grid-row:4}#sec-logs{grid-column:3;grid-row:5}
  #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
  #sec-engines .lock,#sec-engines .picker{grid-column:1/-1;margin:0}
 #sec-engines .chk{grid-column:1/-1;margin:2px 0 10px}
@@ -254,6 +257,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
   <div id="msgWrap"><div class="banner b-info" id="msg" hidden></div></div>
 
   <div class="acc">
+    <div class="col-left">
     <details class="sec" id="sec-engines">
       <summary><span data-i18n="engines">AI-Engines</span> <span class="hint" id="hEngines"></span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
@@ -288,6 +292,21 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       </div>
     </details>
 
+    <details class="sec" id="sec-status">
+      <summary><span data-i18n="status">Status</span> <span class="hint" id="hStatus"></span>
+        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
+      <div class="body">
+        <div class="status-grid" id="stGrid">
+          <div class="st wslrow"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
+          <div class="st wslrow"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
+          <div class="st wslrow"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
+          <div class="st wslrow"><i class="led" id="dOll"></i>WSL Ollama<span class="v" id="vOll">–</span></div>
+        </div>
+        <div class="st-detail" id="stDetail"></div>
+      </div>
+    </details>
+    </div>
+
     <details class="sec" id="sec-services">
       <summary><span data-i18n="services">Dienste</span> <span class="hint" id="hServices"></span>
         <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
@@ -309,20 +328,6 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
             <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
             <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
           </div></div>
-      </div>
-    </details>
-
-    <details class="sec" id="sec-status">
-      <summary><span data-i18n="status">Status</span> <span class="hint" id="hStatus"></span>
-        <svg class="chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6l5 5 5-5"/></svg></summary>
-      <div class="body">
-        <div class="status-grid" id="stGrid">
-          <div class="st wslrow"><i class="led" id="dWsl"></i>WSL<span class="v" id="vWsl">–</span></div>
-          <div class="st wslrow"><i class="led" id="dOdy"></i>Odysseus<span class="v" id="vOdy">–</span></div>
-          <div class="st wslrow"><i class="led" id="dWsx"></i>WSL SearXNG<span class="v" id="vWsx">–</span></div>
-          <div class="st wslrow"><i class="led" id="dOll"></i>WSL Ollama<span class="v" id="vOll">–</span></div>
-        </div>
-        <div class="st-detail" id="stDetail"></div>
       </div>
     </details>
 
