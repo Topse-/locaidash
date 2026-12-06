@@ -55,6 +55,10 @@ versioning: [SemVer](https://semver.org/).
   sits pinned at its bottom edge, so there is no large empty gap between them and the status card no longer
   pushes the engines window around when its content changes. The status card is only as tall as its own fields.
   On the phone everything stays stacked (the status card now sits directly below the engines card).
+- The action-result message bar no longer lands on an implicit grid row below the cards (where its growth stole
+  height from the history charts and clipped them). It now has its own fixed row below the hero area, with a
+  fixed height of 90 px and internal scrolling, so it can never squeeze the cards. On short desktop windows
+  (height below 780 px) the page scrolls normally instead of clipping the cards.
 - With `wsl.enabled` off and the interface in German, the status detail line (free disk space, uptime) silently
   stopped updating on every poll: the German branch referenced the WSL row list that only exists when WSL is on.
   The branch is now guarded, so disk and uptime keep updating with WSL off.

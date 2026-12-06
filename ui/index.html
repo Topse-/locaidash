@@ -145,8 +145,11 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .col-left{display:contents}
 @media (min-width:1100px){
  body{overflow:hidden}
- .app{max-width:none;height:100vh;padding:14px 22px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;gap:10px 14px}
+ .app{max-width:none;height:100vh;padding:14px 22px;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;gap:10px 14px}
  header.top,.banners,#msgWrap{grid-column:1/-1;margin:0}
+ header.top{grid-row:1}.banners{grid-row:2}.hero{grid-row:3}
+ #msgWrap{grid-row:4;overflow:auto}
+ #msgWrap:has(.banner:not([hidden])){height:90px}
  .banners .banner:last-child{margin-bottom:0}
  header.top h1{font-size:24px}
  .hero{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,.85fr);gap:14px}
@@ -161,10 +164,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
  details.sec>summary{min-height:34px;cursor:default;pointer-events:none;padding:10px 14px 4px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
  details.sec>summary .hint,details.sec>summary .chev{display:none}
  details.sec .body{padding:0 14px 12px;flex:1;min-height:0;overflow:auto}
- .col-left{grid-column:1;grid-row:4/6;display:flex;flex-direction:column;gap:10px;min-height:0}
+ .col-left{grid-column:1;grid-row:5/7;display:flex;flex-direction:column;gap:10px;min-height:0}
  #sec-engines{flex:1}#sec-status{flex:none}
- #sec-services{grid-column:2;grid-row:4}
- #sec-power{grid-column:2;grid-row:5}#sec-graphs{grid-column:3;grid-row:4}#sec-logs{grid-column:3;grid-row:5}
+ #sec-services{grid-column:2;grid-row:5}
+ #sec-power{grid-column:2;grid-row:6}#sec-graphs{grid-column:3;grid-row:5}#sec-logs{grid-column:3;grid-row:6}
  #sec-engines .body{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
  #sec-engines .lock,#sec-engines .picker{grid-column:1/-1;margin:0}
 #sec-engines .chk{grid-column:1/-1;margin:2px 0 10px}
@@ -174,6 +177,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
  #sec-engines .body>*{min-width:0}#sec-engines .btn-row{gap:6px}#sec-engines .btn{flex:1 1 0;min-width:0;padding:0 6px;font-size:13px;min-height:40px}
  #sec-engines select.model-sel,#sec-engines .emodel{min-height:40px}#sec-engines .engine-h{margin-bottom:6px}
  .foot{display:none}
+}
+@media (min-width:1100px) and (max-height:780px){
+ body{overflow:auto}
+ .app{height:auto;min-height:100vh}
 }
 </style>
 </head>
