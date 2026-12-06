@@ -51,6 +51,10 @@ versioning: [SemVer](https://semver.org/).
   answer without files is still treated as really empty). The dashboard also no longer gives up after a single
   failed picker reload: a failed fetch retries on the next status poll (~10 s), so the picker recovers by itself
   instead of staying empty until the page is reloaded.
+- On desktop the status card no longer stretches to the height of the taller cards next to it (System, Protokoll):
+  it is only as tall as its own fields, so the large empty area inside it is gone and it no longer grows whenever
+  something elsewhere reloads (e.g. the "last action" line in the log card after a model-window action). The phone
+  layout is unchanged.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL
