@@ -310,7 +310,26 @@ class T(unittest.TestCase):
         self.assertIn("let mdlHoldKey = null;", html)
         self.assertIn("const holdKey = JSON.stringify([(sv.basalt || {}).model || null,", html)
         self.assertIn("(s.engines || []).map(e => (e.loaded || []).join(\"|\"))", html)
-        self.assertIn("if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; if (mdl) loadModels(); }", html)
+        self.assertIn("if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; mdlUserPick = null; if (mdl) loadModels(); }", html)
+
+    def test_picker_shows_loaded_model_first(self):
+        """The loaded model must be visible without opening the picker: loaded entries sort to
+        the top and are auto-selected; a manual pick stays until the held-model state changes."""
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        html = ui.read_text(encoding="utf-8")
+        # stable key per entry (engine + model), not the list position
+        self.assertIn('key: "basalt|" + m.file', html)
+        self.assertIn("key: e.id + \"|\" + m.id", html)
+        self.assertIn("o.value = x.key;", html)
+        # loaded models sort to the top
+        self.assertIn("out.sort((a, b) => (b.loaded ? 1 : 0) - (a.loaded ? 1 : 0));", html)
+        # auto-select the loaded model; manual pick survives until the held state changes
+        self.assertIn("let mdlUserPick = null;", html)
+        self.assertIn('mdlUserPick = $("pickSel").value; renderEst();', html)
+        self.assertIn("if (mdlUserPick != null && keys.has(mdlUserPick)) want = mdlUserPick;", html)
+        self.assertIn("const L = items.find(x => x.loaded); if (L) want = L.key;", html)
+        # with nothing loaded the previous selection stays
+        self.assertIn("else if (keys.has(prev)) want = prev;", html)
 
 
 

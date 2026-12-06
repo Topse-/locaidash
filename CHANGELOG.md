@@ -27,6 +27,10 @@ versioning: [SemVer](https://semver.org/).
 - Buttons for OpenCode Phone, SearXNG, Strata stop and Basalt start now fail fast: a missing script (or `basalt.exe` /
   `basalt-model.py`) is reported at once with a pointer to `templates/` and AGENTS.md; an early exit shows the exit code and the
   log tail (same watched start as Open WebUI).
+- The model picker shows at a glance what is loaded: loaded models sort to the top of the list and are selected
+  automatically, so the closed picker displays the loaded model ("· geladen"). A manual pick is kept until the
+  held-model state changes (load, unload or AI Full Stop). Entries are addressed by a stable key (engine + model)
+  instead of the list position, so the selection can no longer shift when the list order changes.
 ### Fixed
 - The Open WebUI start button could wait three minutes and then report only a timeout when the start script
   died at once (interactive script without a console, empty log). The dashboard now reports a missing script

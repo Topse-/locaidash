@@ -543,7 +543,7 @@ function renderS(s){
   // the held-model state changes (Full Stop, engine buttons, or changes outside the dashboard)
   const holdKey = JSON.stringify([(sv.basalt || {}).model || null, (sv.strata || {}).model || null,
                                   (s.engines || []).map(e => (e.loaded || []).join("|"))]);
-  if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; if (mdl) loadModels(); }
+  if (holdKey !== mdlHoldKey) { mdlHoldKey = holdKey; mdlUserPick = null; if (mdl) loadModels(); }
   // model card
   const mc = $("modelCard");
   if (s.model && s.model.name) {
@@ -687,22 +687,29 @@ function renderHist(){
 // ---- model picker
 let mdl = null;
 let mdlHoldKey = null; // held-model state last seen by renderS; a change reloads the picker
+let mdlUserPick = null; // manually picked entry (stable key); cleared when the held-model state changes
 function pickItems(){
   const out = [];
   if (!mdl) return out;
-  (mdl.basalt || []).forEach(m => out.push({engine: "basalt", ename: "Basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), est: m.est_mib, src: m.est_source}));
+  (mdl.basalt || []).forEach(m => out.push({key: "basalt|" + m.file, engine: "basalt", ename: "Basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), loaded: !!m.loaded, est: m.est_mib, src: m.est_source}));
   (mdl.engines || []).forEach(e => { if (!e.caps || !e.caps.can_load || !e.up) return;
-    (e.models || []).forEach(m => out.push({engine: e.id, ename: e.name, model: m.id, label: m.id + (m.loaded ? " · " + t("loaded") : ""), est: m.est_mib, src: m.est_source})); });
+    (e.models || []).forEach(m => out.push({key: e.id + "|" + m.id, engine: e.id, ename: e.name, model: m.id, label: m.id + (m.loaded ? " · " + t("loaded") : ""), loaded: !!m.loaded, est: m.est_mib, src: m.est_source})); });
+  out.sort((a, b) => (b.loaded ? 1 : 0) - (a.loaded ? 1 : 0)); // loaded models first; the order inside a group stays (stable sort)
   return out;
 }
 function renderPicker(){
-  const sel = $("pickSel"), cur = sel.value, items = pickItems();
+  const sel = $("pickSel"), prev = sel.value, items = pickItems(), keys = new Set(items.map(x => x.key));
   sel.innerHTML = "";
   const groups = [];
-  items.forEach((x, i) => { let g = groups.find(q => q.k === x.engine);
+  items.forEach(x => { let g = groups.find(q => q.k === x.engine);
     if (!g) { g = {k: x.engine, el: document.createElement("optgroup")}; g.el.label = x.ename; groups.push(g); sel.appendChild(g.el); }
-    const o = document.createElement("option"); o.value = i; o.textContent = x.label; g.el.appendChild(o); });
-  if (cur && sel.querySelector('option[value="' + cur + '"]')) sel.value = cur;
+    const o = document.createElement("option"); o.value = x.key; o.textContent = x.label; g.el.appendChild(o); });
+  // selection: a manual pick stays until the held-model state changes; otherwise the loaded
+  // model is shown (also in the closed picker); with nothing loaded the previous pick stays
+  let want = null;
+  if (mdlUserPick != null && keys.has(mdlUserPick)) want = mdlUserPick;
+  else { const L = items.find(x => x.loaded); if (L) want = L.key; else if (keys.has(prev)) want = prev; else if (items.length) want = items[0].key; }
+  if (want != null && keys.has(want)) sel.value = want;
   renderEst();
 }
 function othersVram(it){
@@ -714,7 +721,7 @@ function othersVram(it){
   return {mib, any};
 }
 function renderEst(){
-  const items = pickItems(), it = items[+$("pickSel").value], g = (mdl && mdl.gpu) || {};
+  const items = pickItems(), it = items.find(x => x.key === $("pickSel").value), g = (mdl && mdl.gpu) || {};
   const est = $("pickEst"), used = $("pickUsed"), need = $("pickNeed");
   if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
   const o = othersVram(it), freeNow = g.free_mib, freeAfter = mdl.exclusive !== false && o.any && o.mib ? freeNow + o.mib : null;
@@ -730,9 +737,9 @@ function renderEst(){
   $("pickSrc").textContent = e ? (it.src === "config" ? t("est_cfg") : t("est_size", {o: nf((mdl.overhead_mib||0)/1024,1)})) : "";
 }
 async function loadModels(){ try { mdl = await api("/api/models"); renderPicker(); } catch(e) {} }
-$("pickSel").addEventListener("change", renderEst);
+$("pickSel").addEventListener("change", () => { mdlUserPick = $("pickSel").value; renderEst(); });
 $("pickBtn").addEventListener("click", async () => {
-  const it = pickItems()[+$("pickSel").value]; if (!it) return;
+  const it = pickItems().find(x => x.key === $("pickSel").value); if (!it) return;
   if (!confirm(t("c_model", {m: it.label, e: it.ename}) + (mdl.exclusive === false && $("pickEst").classList.contains("bad") ? "\n\n" + t("c_vram_warn") : ""))) return;
   const b = $("pickBtn"); b.disabled = true; msg(t("working"));
   try {
