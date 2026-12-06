@@ -395,7 +395,7 @@ const I18N = {
   power_txt:"Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.",
   standby:"Standby",now:"sofort",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll & Links",load:"Laden",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
-  no_model:"Kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",
+  no_model:"Kein Modell geladen",server_idle:"Server läuft, kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
   vram_warn:"Noch {u} von {t} GB belegt. Prüfe, ob ein Prozess hängt, bevor du spielst.",
   pw_restart:"Neustart in {s} s",pw_shutdown:"Herunterfahren in {s} s",busy:"Aktion läuft …",working:"Läuft …",
@@ -434,7 +434,7 @@ const I18N = {
   power_txt:"Every action asks first. Restart and shutdown have a 30-second delay and can be cancelled.",
   standby:"Sleep",now:"now",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs & links",load:"Load",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
-  no_model:"No model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",
+  no_model:"No model loaded",server_idle:"Server running, no model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
   vram_warn:"Still {u} of {t} GB in use. Check for a stuck process before gaming.",
   pw_restart:"Restart in {s} s",pw_shutdown:"Shutdown in {s} s",busy:"Action running …",working:"Working …",
@@ -551,7 +551,9 @@ function renderS(s){
   const b = sv.basalt || {}, st = sv.strata || {}, ex = s.exclusive !== false;
   const bP = $("pBasalt"), sP = $("pStrata");
   bP.className = "pill"; sP.className = "pill";
-  if (b.up) { bP.textContent = b.loading ? t("loading") : t("active"); bP.classList.add("on"); }
+  if (b.up) { if (b.loaded) { bP.textContent = t("active"); bP.classList.add("on"); }
+               else if (b.loading) { bP.textContent = t("loading"); bP.classList.add("lockp"); }
+               else { bP.textContent = t("server_idle"); bP.classList.add("lockp"); } }
   else if (ex && lk.strata_holds) { bP.textContent = t("locked"); bP.classList.add("lockp"); } else bP.textContent = t("off");
   if (st.up) { sP.textContent = t("active"); sP.classList.add("on"); }
   else if (ex && lk.basalt_holds) { sP.textContent = t("locked"); sP.classList.add("lockp"); } else sP.textContent = t("off");

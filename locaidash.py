@@ -69,6 +69,20 @@ BASALT_ROOT = _x(_P.get("basalt_root", r"C:\basalt"))
 BASALT_HELPER = BASALT_ROOT / "basalt-model.py"
 BASALT_BIN = BASALT_ROOT / "bin" / "basalt.exe"
 BASALT_CONFIG = BASALT_ROOT / "basalt_config.json"
+
+
+def basalt_config_files() -> list:
+    """Alle Basalt-Configs (basalt_config.json + basalt_config.<name>.json).
+
+    Ab Basalt 0.7 kann ein Server nur Modelle der Config wechseln, mit der er gestartet
+    wurde. Modelle mit eigenen Flags (z. B. Qwen4-35B-A3B) liegen deshalb in einer eigenen
+    Datei; Dashboard und Hilfsprogramm lesen alle, damit Auswahl und Kontextgroesse stimmen.
+    """
+    files = [BASALT_CONFIG]
+    for p in sorted(BASALT_ROOT.glob("basalt_config.*.json")):
+        if p not in files:
+            files.append(p)
+    return [p for p in files if p.exists()]
 BASALT_CUDA = BASALT_ROOT / "cuda-libs"
 BASALT_MODELS = _x(_P["basalt_models_dir"]) if _P.get("basalt_models_dir") else BASALT_ROOT / "models"
 BASALT_KEY = BASALT_ROOT / "basalt-api.key"
@@ -471,10 +485,11 @@ def basalt_models_list() -> list[dict]:
     files = st.get("files") or []
     aliases = {}
     try:
-        cfg = json.loads(BASALT_CONFIG.read_text(encoding="utf-8"))
-        for e in cfg.get("models") or []:
-            rel = str(e.get("model", "")).replace("\\", "/")
-            aliases[rel.split("/")[-1]] = e.get("alias")
+        for cfg_file in basalt_config_files():
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            for e in cfg.get("models") or []:
+                rel = str(e.get("model", "")).replace("\\", "/")
+                aliases[rel.split("/")[-1]] = e.get("alias")
     except Exception:
         pass
     return [{"file": f, "alias": aliases.get(f) or f} for f in files]
@@ -731,6 +746,7 @@ def service_status() -> dict:
     return {
         "basalt": {"up": up(8080) or "basalt.exe" in names, "port": up(8080),
                    "model": b.get("model") if b.get("loaded") else None,
+                   "loaded": bool(b.get("loaded")), "config_model": b.get("model") or None,
                    "loading": bool(b.get("loading"))},
         "strata": {"up": st["serving"] or st["app_running"], "port": st["serving"], "model": st.get("model")},
         "owui": {"up": up(3000), "http": owui_code, "light": traffic_light(up(3000), owui_code)},
@@ -962,17 +978,19 @@ def basalt_models_cached() -> list[dict]:
 
 
 def basalt_context(alias: str | None) -> int | None:
-    try:
-        cfg = json.loads(BASALT_CONFIG.read_text(encoding="utf-8"))
-        models = cfg.get("models") or []
-        if isinstance(models, dict):
-            models = [models]
-        for e in models:
-            if not alias or e.get("alias") == alias:
-                v = e.get("max-context") or e.get("max_context") or e.get("context")
-                return int(v) if v else None
-    except Exception:
-        pass
+    for cfg_file in basalt_config_files():
+        try:
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
+            models = cfg.get("models") or []
+            if isinstance(models, dict):
+                models = [models]
+            for e in models:
+                if not alias or e.get("alias") == alias:
+                    v = e.get("max-context") or e.get("max_context") or e.get("context")
+                    if v:
+                        return int(v)
+        except Exception:
+            continue
     return None
 
 
@@ -1449,7 +1467,7 @@ def stop_basalt_tree() -> str:
 BASALT_LAST_LOG = ["basalt-start.log"]
 
 
-def start_basalt_server(model_path: str) -> subprocess.Popen:
+def start_basalt_server(model_path: str, config_path: str | None = None, extra_flags: list[str] | None = None) -> subprocess.Popen:
     env = dict(os.environ)
     # Windows names the variable "Path": update that key (a second "PATH" key makes the process
     # block ambiguous and basalt.exe then misses its CUDA DLLs and dies without any output)
@@ -1458,7 +1476,11 @@ def start_basalt_server(model_path: str) -> subprocess.Popen:
     # Basalt 0.6.x refuses --model together with --config ("--model is not supported when using a config
     # file"): the model comes from the config, whose first entry the model helper has just set.
     args = [str(BASALT_BIN), "serve", "--host", "127.0.0.1", "--port", "8080"]
-    args += ["--config", str(BASALT_CONFIG)] if BASALT_CONFIG.exists() else ["--model", model_path]
+    cfg_file = Path(config_path) if config_path else BASALT_CONFIG
+    args += ["--config", str(cfg_file)] if cfg_file.exists() else ["--model", model_path]
+    for f in (extra_flags or []):
+        if f:
+            args.append(str(f))
     if BASALT_KEY.exists():
         args += ["--api-key-file", str(BASALT_KEY)]
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
@@ -1504,7 +1526,7 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
         stop_basalt_tree()
     if ENGINE_EXCLUSIVE and gpu_holders()["strata_holds"]:
         return {"ok": False, "message": "Gesperrt: Strata laeuft inzwischen. Basalt nicht gestartet."}
-    proc = start_basalt_server(model_path)
+    proc = start_basalt_server(model_path, sel.get("config"), sel.get("flags"))
     pid = proc.pid
     deadline = time.time() + 180
     ok = False
