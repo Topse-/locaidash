@@ -49,6 +49,33 @@ class T(unittest.TestCase):
         self.assertIn("Locked", L.tr("Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein Modell halten "
                                      "(16 GB VRAM). Zuerst Basalt stoppen.", "en"))
 
+    def test_service_status_probes_lan_bind(self):
+        # OpenCode Phone often binds only the LAN IP (that is how the phone reaches it): the health
+        # probe must use that address instead of 127.0.0.1, or the light is a false "not answering".
+        self.assertEqual(L.probe_host(4096, {4096: [("192.168.178.93", 7)]}), "192.168.178.93")
+        self.assertEqual(L.probe_host(3000, {3000: [("0.0.0.0", 1)]}), "127.0.0.1")   # wildcard -> loopback
+        self.assertEqual(L.probe_host(8888, {8888: [("127.0.0.1", 1), ("192.168.178.93", 1)]}), "127.0.0.1")
+        self.assertEqual(L.probe_host(8080, {}), "127.0.0.1")                          # no listener -> loopback
+        saved = {k: getattr(L, k) for k in ("listeners", "processes", "http_get", "strata_model", "wsl_related_status")}
+        try:
+            L.listeners = lambda: {4096: [("192.168.178.93", 7)]}
+            L.processes = lambda: []
+            L.strata_model = lambda: {"serving": False, "app_running": False, "model": None}
+            L.wsl_related_status = lambda: {}
+            urls = []
+
+            def fake_http(url, *a, **k):
+                urls.append(url)
+                return (200, "{}") if ":4096/" in url else (0, "")
+            L.http_get = fake_http
+            st = L.service_status()
+        finally:
+            for k, v in saved.items():
+                setattr(L, k, v)
+        self.assertEqual(st["opencode"]["http"], 200)
+        self.assertEqual(st["opencode"]["light"], "green")
+        self.assertIn("http://192.168.178.93:4096/", urls)
+
     def test_roles(self):
         self.assertTrue(L.role_allows("admin", "power_shutdown"))
         for a in ("power_shutdown", "backup", "owui_restart", "stop_all", "basalt_start", "model_start",

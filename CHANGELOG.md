@@ -51,6 +51,10 @@ versioning: [SemVer](https://semver.org/).
   validated, `config.json` backup). A hidden area disappears from the tab bar; if all are hidden, only the hero
   remains. The home page reads the list from the server, so it applies to every device.
 ### Fixed
+- Service lights could show "Port open · not answering" (amber) although the service answered fine: the health
+  probes always used `127.0.0.1`, but services like the OpenCode Phone server often listen only on the LAN
+  address (that is how phones reach them). The probes now use the address the port actually listens on
+  (loopback when available, otherwise the real listen address) for Basalt, Open WebUI, SearXNG and OpenCode Phone.
 - The Open WebUI start button could wait three minutes and then report only a timeout when the start script
   died at once (interactive script without a console, empty log). The dashboard now reports a missing script
   immediately, runs the script with a hidden console instead of none, keeps and watches the child process,

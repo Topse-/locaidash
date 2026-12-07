@@ -385,6 +385,16 @@ def listeners() -> dict[int, list[tuple[str, int]]]:
     return res
 
 
+def probe_host(port: int, lis: dict[int, list[tuple[str, int]]]) -> str:
+    """Address to health-probe a service on: loopback when the port listens on loopback or on all
+    interfaces, otherwise the first real listen address. Some services (OpenCode Phone) only bind
+    the LAN IP - probing 127.0.0.1 there would be a false 'not answering'."""
+    addrs = [a for a, _ in lis.get(port, []) if a not in ("0.0.0.0", "::")]
+    if any(a in ("127.0.0.1", "::1") for a in addrs):
+        return "127.0.0.1"
+    return addrs[0] if addrs else "127.0.0.1"
+
+
 def processes() -> list[dict]:
     code, out = run(["powershell.exe", "-NoProfile", "-Command",
                      "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress"],
@@ -763,16 +773,16 @@ def service_status() -> dict:
     def up(port):
         return port in lis
 
-    b_code, b_health = http_get("http://127.0.0.1:8080/health")
+    b_code, b_health = http_get(f"http://{probe_host(8080, lis)}:8080/health")
     b = {}
     try:
         b = json.loads(b_health) if b_code == 200 else {}
     except Exception:
         b = {}
     st = strata_model()
-    owui_code, _ = http_get("http://127.0.0.1:3000/health", timeout=4) if up(3000) else (0, "")
-    sx_code, _ = http_get("http://127.0.0.1:8888/", timeout=4) if up(8888) else (0, "")
-    oc_code, _ = http_get("http://127.0.0.1:4096/", timeout=4) if up(4096) else (0, "")
+    owui_code, _ = http_get(f"http://{probe_host(3000, lis)}:3000/health", timeout=4) if up(3000) else (0, "")
+    sx_code, _ = http_get(f"http://{probe_host(8888, lis)}:8888/", timeout=4) if up(8888) else (0, "")
+    oc_code, _ = http_get(f"http://{probe_host(4096, lis)}:4096/", timeout=4) if up(4096) else (0, "")
     return {
         "basalt": {"up": up(8080) or "basalt.exe" in names, "port": up(8080),
                    "model": b.get("model") if b.get("loaded") else None,
