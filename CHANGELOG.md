@@ -9,6 +9,12 @@ versioning: [SemVer](https://semver.org/).
   interactive OpenCode script on the PC itself in a visible window, with an engine pulldown (Basalt / Strata,
   preselected to the running engine). Both use the user's own scripts from `paths.tools_dir`
   (`SearXNG-start.ps1`, `Basalt-opencode.ps1`, `Strata-opencode.ps1`); no templates exist for the OpenCode PC scripts.
+- **OpenCode PC project pulldown** (optional): `opencode_pc.projects_root` (folder with one subfolder per project)
+  adds a second pulldown to the OpenCode PC row; start then passes `-Projekt <folder>` to the user's script, which
+  skips its folder dialog and opens directly in the chosen project — startable from the phone. Only real subfolders
+  are accepted (no arbitrary paths). `opencode_pc.default_project` preselects; the last started project is
+  remembered in `data/opencode-pc.json`, so phone and PC dashboard show the same choice. Without the config entry
+  the row behaves as before (the script's dialog stays).
 - **Windows core scope, WSL as an optional module**: new `wsl.enabled` (default `false`). When off, there are no
   `wsl.exe`/docker calls, the WSL status rows are hidden (the Status section only shows if custom tiles exist) and AI Full
   Stop no longer runs `wsl --shutdown`. `config.example.json` now ships with empty `engines` and `tiles`.

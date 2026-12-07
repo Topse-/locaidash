@@ -316,7 +316,8 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
       <div class="svc-row" id="rowOcPc" data-admin="1"><div class="name">OpenCode PC</div>
         <div class="acts">
           <select id="ocPcEngine" aria-label="Engine"><option value="basalt">Basalt</option><option value="strata">Strata</option></select>
-          <button class="btn sm btn-green" type="button" data-act="opencode_pc_start" data-engine-sel="ocPcEngine" data-i18n="start">Starten</button>
+          <select id="ocPcProject" aria-label="Projekt" hidden></select>
+          <button class="btn sm btn-green" type="button" data-act="opencode_pc_start" data-engine-sel="ocPcEngine" data-project-sel="ocPcProject" data-i18n="start">Starten</button>
         </div></div>
     </div>
 
@@ -378,7 +379,7 @@ const I18N = {
   gpu_load:"GPU-Last",cpu_load:"CPU-Last",temp:"Temperatur",power:"Aufnahme",gpu_hist:"GPU-Last · Verlauf",speed:"Speed-Test",
   stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre:",
   lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
-  services:"Dienste",status:"Status",system:"System",confirm_needed:"Bestätigung nötig",
+  services:"Dienste",proj:"Projekt",status:"Status",system:"System",confirm_needed:"Bestätigung nötig",
   power_txt:"Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.",
   standby:"Standby",now:"sofort",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll",load:"Laden",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
@@ -418,7 +419,7 @@ const I18N = {
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
   lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
-  services:"Services",status:"Status",system:"System",confirm_needed:"Confirmation required",
+  services:"Services",proj:"Project",status:"Status",system:"System",confirm_needed:"Confirmation required",
   power_txt:"Every action asks first. Restart and shutdown have a 30-second delay and can be cancelled.",
   standby:"Sleep",now:"now",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs",load:"Load",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
@@ -836,6 +837,7 @@ document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("cli
   if (ck && !confirm(t(ck))) return;
   const body = {action: act}; if (btn.dataset.model) body.model = $("bmodel").value;
   if (btn.dataset.engineSel) body.engine = $(btn.dataset.engineSel).value;
+  if (btn.dataset.projectSel) body.project = $(btn.dataset.projectSel).value;
   msg(t("working")); btn.disabled = true;
   try { const r = await api("/api/action", body); msg(r.message || JSON.stringify(r), r.ok); }
   catch(e) { msg(t("err_conn"), false); }
@@ -843,6 +845,14 @@ document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("cli
 }));
 const ocPcSel = $("ocPcEngine");
 ocPcSel.addEventListener("change", () => { ocPcSel.dataset.touched = "1"; });   // manual choice wins over auto-preselection
+const ocPcProj = $("ocPcProject");   // project pulldown: filled from opencode_pc.projects_root (BOOT), hidden when not configured
+if (ocPcProj && (BOOT.ocpc_projects || []).length) {
+  const ps = BOOT.ocpc_projects;
+  ps.forEach(p => { const o = document.createElement("option"); o.value = p; o.textContent = p; ocPcProj.appendChild(o); });
+  if (ps.includes(BOOT.ocpc_project)) ocPcProj.value = BOOT.ocpc_project;
+  ocPcProj.setAttribute("aria-label", t("proj"));
+  ocPcProj.hidden = false;
+}
 $("speedBtn").addEventListener("click", async () => {
   const b = $("speedBtn"); b.disabled = true; msg(t("working"));
   try {

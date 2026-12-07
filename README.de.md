@@ -138,6 +138,11 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
   selbst in einem eigenen Fenster, mit Engine-Auswahl (Basalt / Strata, voreingestellt
   auf die laufende Engine). Nutzt deine eigenen `Basalt-opencode.ps1` /
   `Strata-opencode.ps1` aus `paths.tools_dir`; dafür gibt es keine Vorlagen.
+  Optionales Projekt-Pulldown: setze `opencode_pc.projects_root` auf einen Ordner
+  mit je einem Unterordner pro Projekt (plus `opencode_pc.default_project` für die
+  Vorauswahl); der Start gibt dann `-Projekt <Ordner>` an dein Skript weiter, das
+  direkt im gewählten Projekt startet (kein Ordner-Dialog am PC). Die letzte
+  Auswahl wird gemerkt – gleiche Vorauswahl am Phone und am PC.
 - **Sicherungs-Knopf** (nur Admin): startet nach Rückfrage dein eigenes
   Sicherungsskript aus `config.json` und zeigt den letzten Lauf mit Ergebnis.
 - **AI Full Stop**: stoppt alle AI-Dienste (und WSL, falls es läuft) — zum Beispiel

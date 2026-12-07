@@ -133,7 +133,11 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
 - **OpenCode PC** (admin only): starts your interactive OpenCode script on the PC
   itself in a visible window, with an engine pulldown (Basalt / Strata, preselected
   to the running engine). Uses your own `Basalt-opencode.ps1` / `Strata-opencode.ps1`
-  from `paths.tools_dir`; no templates ship for these.
+  from `paths.tools_dir`; no templates ship for these. Optional project pulldown:
+  set `opencode_pc.projects_root` to a folder with one subfolder per project (plus
+  `opencode_pc.default_project` for the preselection); start then passes
+  `-Projekt <folder>` to your script, so it opens directly in the chosen project
+  (no folder dialog on the PC) and the last choice is remembered for phone and PC.
 - **Backup button** (admin only): runs your own backup script from `config.json`
   after a confirmation and shows the last run and its result.
 - **AI Full Stop**: stops all AI services (and WSL if it is running) — for example

@@ -99,6 +99,13 @@ OC_START = TOOLS / "OpenCode-Server-start.ps1"
 OC_STOP = TOOLS / "OpenCode-Server-stop.ps1"
 OC_PC_BASALT = TOOLS / "Basalt-opencode.ps1"
 OC_PC_STRATA = TOOLS / "Strata-opencode.ps1"
+# OpenCode PC project pulldown (optional): projects_root = folder with one subfolder per project;
+# only real subfolders are ever offered (never arbitrary paths). default_project preselects; the
+# last started project is remembered in data/opencode-pc.json so phone and PC show the same choice.
+_OC_PC = CFG.get("opencode_pc") or {}
+OC_PC_ROOT = _x(_OC_PC.get("projects_root", "")) if str(_OC_PC.get("projects_root", "")).strip() else None
+OC_PC_DEFAULT = str(_OC_PC.get("default_project", "")).strip()
+OC_PC_STATE = DATA_DIR / "opencode-pc.json"
 SEARX_START = TOOLS / "SearXNG-start.ps1"
 SEARX_STOP = TOOLS / "SearXNG-stop.ps1"
 PY = Path(sys.executable).with_name("python.exe")
@@ -353,11 +360,11 @@ def ps_file(path: Path, *args: str, timeout: int = 180) -> tuple[int, str]:
     return run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path), *args], timeout=timeout)
 
 
-def _pc_spawn(script: Path) -> None:
+def _pc_spawn(script: Path, *args: str) -> None:
     """Fire-and-forget for interactive scripts (e.g. OpenCode on the PC): the child gets its own
     visible console window (CREATE_NEW_CONSOLE) and blocks until the user closes it. No waiting,
     no log redirection - the window itself is the interface."""
-    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
                      cwd=str(script.parent), creationflags=NEW_CONSOLE)
 
 
@@ -2469,10 +2476,44 @@ def act_opencode_restart() -> dict:
     return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "neu gestartet", 90)
 
 
-def act_opencode_pc(kind: str, engine: str | None) -> dict:
+def oc_pc_projects() -> list[str]:
+    """Subfolder names under opencode_pc.projects_root (sorted, no dot-folders). Empty when the
+    config entry is missing: the row then starts without -Projekt like before (folder dialog)."""
+    if not OC_PC_ROOT or not OC_PC_ROOT.is_dir():
+        return []
+    try:
+        return sorted(d.name for d in OC_PC_ROOT.iterdir() if d.is_dir() and not d.name.startswith("."))
+    except OSError:
+        return []
+
+
+def oc_pc_default() -> str:
+    """Preselection: last project started on this PC, else config default_project, else first folder."""
+    projects = oc_pc_projects()
+    if not projects:
+        return ""
+    try:
+        last = str(json.loads(OC_PC_STATE.read_text(encoding="utf-8")).get("project", ""))
+    except (OSError, ValueError, AttributeError):
+        last = ""
+    return last if last in projects else (OC_PC_DEFAULT if OC_PC_DEFAULT in projects else projects[0])
+
+
+def _oc_pc_remember(project: str) -> None:
+    """Remember the last started project on this PC (data/opencode-pc.json) so phone and PC
+    dashboard preselect the same one."""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        OC_PC_STATE.write_text(json.dumps({"project": project}), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def act_opencode_pc(kind: str, engine: str | None, project: str | None = None) -> dict:
     """OpenCode on the PC itself (Basalt or Strata engine): the user's own interactive script in a
     visible window. No templates exist for these scripts, so the missing-script message must not
-    point to templates/."""
+    point to templates/. With opencode_pc.projects_root set, the project pulldown passes
+    -Projekt <folder> so the script skips its folder dialog (startable from the phone)."""
     if kind != "start" or engine not in ("basalt", "strata"):
         return {"ok": False, "message": "Ungueltige Eingabe."}
     script = OC_PC_BASALT if engine == "basalt" else OC_PC_STRATA
@@ -2480,10 +2521,21 @@ def act_opencode_pc(kind: str, engine: str | None) -> dict:
     if not script.is_file():
         return {"ok": False, "message": f"OpenCode-PC-Startskript nicht gefunden: {script.name} (erwartet in {script.parent}). "
                                         f"Keine Vorlage vorhanden: das Skript muss im tools_dir liegen."}
+    args: list[str] = []
+    proj = ""
+    projects = oc_pc_projects()
+    if projects:
+        proj = str(project or "").strip() or oc_pc_default()
+        if proj not in projects:            # only real subfolders of projects_root, never arbitrary paths
+            return {"ok": False, "message": "Ungueltige Eingabe."}
+        args = ["-Projekt", str(OC_PC_ROOT / proj)]
     try:
-        _pc_spawn(script)
+        _pc_spawn(script, *args)
     except OSError as e:
         return {"ok": False, "message": f"OpenCode-PC ({disp})-Start fehlgeschlagen: {e}"}
+    if proj:
+        _oc_pc_remember(proj)
+        return {"ok": True, "message": f"OpenCode-PC ({disp}) startet in einem neuen Fenster (Projekt: {proj})."}
     return {"ok": True, "message": f"OpenCode-PC ({disp}) startet in einem neuen Fenster."}
 
 
@@ -2620,7 +2672,7 @@ ACTIONS = {
     "opencode_start": lambda b: act_opencode("start"),
     "opencode_stop": lambda b: act_opencode("stop"),
     "opencode_restart": lambda b: act_opencode_restart(),
-    "opencode_pc_start": lambda b: act_opencode_pc("start", b.get("engine")),
+    "opencode_pc_start": lambda b: act_opencode_pc("start", b.get("engine"), b.get("project")),
     "searxng_start": lambda b: act_searxng("start"),
     "searxng_restart": lambda b: act_searxng("restart"),
     "searxng_stop": lambda b: act_searxng("stop"),
@@ -2640,6 +2692,17 @@ def _ps_cmd(path: Path) -> str:
     return f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{path}"'
 
 
+def _oc_pc_plan(body: dict) -> list[str]:
+    """Dry-run plan for the OpenCode PC row, including -Projekt when a project pulldown is configured."""
+    cmd = _ps_cmd(OC_PC_STRATA if body.get("engine") == "strata" else OC_PC_BASALT)
+    projects = oc_pc_projects()
+    if projects:
+        proj = str(body.get("project") or "").strip() or oc_pc_default()
+        if proj in projects:
+            cmd += f' -Projekt "{OC_PC_ROOT / proj}"'
+    return [cmd]
+
+
 def dry_plan(name: str, body: dict | None = None) -> list[str]:
     """The predefined commands an action runs (shown in dry-run mode; nothing is executed)."""
     body = body or {}
@@ -2650,7 +2713,7 @@ def dry_plan(name: str, body: dict | None = None) -> list[str]:
         "opencode_start": [_ps_cmd(OC_START)],
         "opencode_stop": [_ps_cmd(OC_STOP)],
         "opencode_restart": [_ps_cmd(OC_STOP), _ps_cmd(OC_START)],
-        "opencode_pc_start": [_ps_cmd(OC_PC_STRATA if body.get("engine") == "strata" else OC_PC_BASALT)],
+        "opencode_pc_start": _oc_pc_plan(body),
         "searxng_start": [_ps_cmd(SEARX_START)],
         "searxng_stop": [_ps_cmd(SEARX_STOP)],
         "searxng_restart": [_ps_cmd(SEARX_STOP), _ps_cmd(SEARX_START)],
@@ -2779,6 +2842,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Start fehlgeschlagen \(Code (-?\d+)\)\.", r"Start failed (code \1)."),
     (r"Port 4096 lauscht noch \(Code (-?\d+)\)\.", r"Port 4096 is still listening (code \1)."),
     (r"OpenCode-PC \((Basalt|Strata)\) startet in einem neuen Fenster\.", r"OpenCode PC (\1) is starting in a new window."),
+    (r"OpenCode-PC \((Basalt|Strata)\) startet in einem neuen Fenster \(Projekt: (.+)\)\.",
+     r"OpenCode PC (\1) is starting in a new window (project: \2)."),
     (r"OpenCode-PC-Startskript nicht gefunden: (\S+) \(erwartet in (.+?)\)\. Keine Vorlage vorhanden: das Skript muss im tools_dir liegen\.",
      r"OpenCode PC start script not found: \1 (expected in \2). No template exists: the script must be in tools_dir."),
     (r"SearXNG laeuft nicht\.", "SearXNG is not running."),
@@ -3938,7 +4003,7 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
             "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER, "wsl": WSL_ENABLED,
-            "ui_hide": list(UI_HIDE)}
+            "ui_hide": list(UI_HIDE), "ocpc_projects": oc_pc_projects(), "ocpc_project": oc_pc_default()}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
 

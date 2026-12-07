@@ -33,6 +33,10 @@
     "strata_log_dir": "%LOCALAPPDATA%\\Strata\\install",
     "basalt_models_dir": ""
   },
+  "opencode_pc": {
+    "projects_root": "",
+    "default_project": ""
+  },
   "wsl": {
     "enabled": false,
     "distro_preferred": "Ubuntu-24.04",
