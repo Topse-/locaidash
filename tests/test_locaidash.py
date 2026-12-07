@@ -52,13 +52,13 @@ class T(unittest.TestCase):
     def test_service_status_probes_lan_bind(self):
         # OpenCode Phone often binds only the LAN IP (that is how the phone reaches it): the health
         # probe must use that address instead of 127.0.0.1, or the light is a false "not answering".
-        self.assertEqual(L.probe_host(4096, {4096: [("192.168.178.93", 7)]}), "192.168.178.93")
+        self.assertEqual(L.probe_host(4096, {4096: [("192.0.2.93", 7)]}), "192.0.2.93")
         self.assertEqual(L.probe_host(3000, {3000: [("0.0.0.0", 1)]}), "127.0.0.1")   # wildcard -> loopback
-        self.assertEqual(L.probe_host(8888, {8888: [("127.0.0.1", 1), ("192.168.178.93", 1)]}), "127.0.0.1")
+        self.assertEqual(L.probe_host(8888, {8888: [("127.0.0.1", 1), ("192.0.2.93", 1)]}), "127.0.0.1")
         self.assertEqual(L.probe_host(8080, {}), "127.0.0.1")                          # no listener -> loopback
         saved = {k: getattr(L, k) for k in ("listeners", "processes", "http_get", "strata_model", "wsl_related_status")}
         try:
-            L.listeners = lambda: {4096: [("192.168.178.93", 7)]}
+            L.listeners = lambda: {4096: [("192.0.2.93", 7)]}
             L.processes = lambda: []
             L.strata_model = lambda: {"serving": False, "app_running": False, "model": None}
             L.wsl_related_status = lambda: {}
@@ -74,7 +74,7 @@ class T(unittest.TestCase):
                 setattr(L, k, v)
         self.assertEqual(st["opencode"]["http"], 200)
         self.assertEqual(st["opencode"]["light"], "green")
-        self.assertIn("http://192.168.178.93:4096/", urls)
+        self.assertIn("http://192.0.2.93:4096/", urls)
 
     def test_roles(self):
         self.assertTrue(L.role_allows("admin", "power_shutdown"))
@@ -1827,8 +1827,16 @@ class WindowsCore(unittest.TestCase):
         for sub, names in want.items():
             for n in names:
                 t = self.text(self.ROOT / "templates" / sub / n)
-                for bad in ("tobia", "192.168.178", "Write-" + "Host", "Read-" + "Host", "Hand" + "y"):
-                    self.assertNotIn(bad, t, f"{n}: {bad}")
+                bad = ["Write-" + "Host", "Read-" + "Host", "Hand" + "y"]
+                for env in ("USERNAME", "COMPUTERNAME"):
+                    v = os.environ.get(env, "")
+                    if len(v) >= 4:
+                        bad.append(v)
+                for ip in re.findall(r"\b\d{1,3}(?:\.\d{1,3}){3}\b", t):
+                    if ip not in ("127.0.0.1", "0.0.0.0"):
+                        bad.append(ip)
+                for b in bad:
+                    self.assertNotIn(b.lower(), t.lower(), n)
                 if n.endswith(".json"):
                     json.loads(t)
                 else:
