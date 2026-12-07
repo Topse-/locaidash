@@ -6,9 +6,9 @@ versioning: [SemVer](https://semver.org/).
 ### Added
 - **SearXNG start button** and **OpenCode PC row** in the services section: SearXNG gets its own start button
   (no restart needed when it is simply off), and a new admin-only "OpenCode PC" row starts the user's
-  interactive OpenCode script on the PC itself in a visible window, with an engine pulldown (Basalt / Strata,
-  preselected to the running engine). Both use the user's own scripts from `paths.tools_dir`
-  (`SearXNG-start.ps1`, `Basalt-opencode.ps1`, `Strata-opencode.ps1`); no templates exist for the OpenCode PC scripts.
+  interactive OpenCode script on the PC itself in a visible window, with an engine pulldown (Basalt for now;
+  the pulldown stays for future engines). Both use the user's own scripts from `paths.tools_dir`
+  (`SearXNG-start.ps1`, `Basalt-opencode.ps1`); no templates exist for the OpenCode PC scripts.
 - **OpenCode PC project pulldown** (optional): `opencode_pc.projects_root` (folder with one subfolder per project)
   adds a second pulldown to the OpenCode PC row; start then passes `-Projekt <folder>` to the user's script, which
   skips its folder dialog and opens directly in the chosen project — startable from the phone. Only real subfolders

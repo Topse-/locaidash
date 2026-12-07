@@ -101,10 +101,10 @@ class T(unittest.TestCase):
         r = L.run_action("owui_restart", {}, "test")
         self.assertEqual(len(r["plan"]), 2)
         self.assertIn("-File", r["plan"][1])
-        r = L.run_action("opencode_pc_start", {"engine": "strata"}, "test")
+        r = L.run_action("opencode_pc_start", {"engine": "basalt"}, "test")
         self.assertTrue(r.get("dry_run"))
         self.assertEqual(len(r["plan"]), 1)
-        self.assertIn("Strata-opencode.ps1", r["plan"][0])
+        self.assertIn("Basalt-opencode.ps1", r["plan"][0])
 
     def test_busy_action_is_logged(self):
         before = L.ACTION_LOG.read_text(encoding="utf-8") if L.ACTION_LOG.exists() else ""
@@ -1594,11 +1594,11 @@ class WindowsCore(unittest.TestCase):
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="core-", dir=TMP))
-        self.saved = {k: getattr(L, k) for k in ("OC_START", "OC_STOP", "OC_PC_BASALT", "OC_PC_STRATA", "SEARX_START", "SEARX_STOP",
+        self.saved = {k: getattr(L, k) for k in ("OC_START", "OC_STOP", "OC_PC_BASALT", "SEARX_START", "SEARX_STOP",
                                                  "STRATA_STOP", "listeners", "spawn_watched", "ps_file", "_script_cmd", "_pc_spawn",
                                                  "OWUI_POLL", "LOG_DIR", "OC_PC_ROOT", "OC_PC_DEFAULT", "OC_PC_STATE")}
         L.OC_START, L.OC_STOP = self.d / "OpenCode-Server-start.ps1", self.d / "OpenCode-Server-stop.ps1"
-        L.OC_PC_BASALT, L.OC_PC_STRATA = self.d / "Basalt-opencode.ps1", self.d / "Strata-opencode.ps1"
+        L.OC_PC_BASALT = self.d / "Basalt-opencode.ps1"
         L.SEARX_START, L.SEARX_STOP = self.d / "SearXNG-start.ps1", self.d / "SearXNG-stop.ps1"
         L.STRATA_STOP = self.d / "Strata-stop.ps1"
         L.OC_PC_ROOT, L.OC_PC_DEFAULT, L.OC_PC_STATE = None, "", self.d / "opencode-pc.json"
@@ -1696,16 +1696,16 @@ class WindowsCore(unittest.TestCase):
     def test_opencode_pc_start(self):
         spawned = []
         L._pc_spawn = lambda *a: spawned.append(a)
-        for eng, name in (("basalt", "Basalt-opencode.ps1"), ("strata", "Strata-opencode.ps1")):
-            r = L.act_opencode_pc("start", eng)
-            self.assertFalse(r["ok"])            # fail fast, but never point to templates/ (none exist)
-            self.assertIn("nicht gefunden", r["message"])
-            self.assertIn(name, r["message"])
-            self.assertNotIn("templates/", r["message"])
+        r = L.act_opencode_pc("start", "basalt")
+        self.assertFalse(r["ok"])            # fail fast, but never point to templates/ (none exist)
+        self.assertIn("nicht gefunden", r["message"])
+        self.assertIn("Basalt-opencode.ps1", r["message"])
+        self.assertNotIn("templates/", r["message"])
         self.assertEqual(spawned, [])
-        r = L.act_opencode_pc("start", "owui")
-        self.assertFalse(r["ok"])
-        self.assertEqual(r["message"], "Ungueltige Eingabe.")
+        for bad in ("strata", "owui", None):   # Basalt is the only engine for this row
+            r = L.act_opencode_pc("start", bad)
+            self.assertFalse(r["ok"])
+            self.assertEqual(r["message"], "Ungueltige Eingabe.")
         self.assertFalse(L.act_opencode_pc("stop", "basalt")["ok"])
         # script present: fire-and-forget in a visible window, no port waiting, no -Projekt
         # (opencode_pc.projects_root not configured -> the script's folder dialog stays, as before)
@@ -1717,7 +1717,7 @@ class WindowsCore(unittest.TestCase):
         self.assertEqual(len(spawned[0]), 1)
         self.assertEqual(spawned[0][0].name, "Basalt-opencode.ps1")
         self.assertIn("OpenCode PC (Basalt) is starting in a new window.", L.tr(r["message"], "en"))
-        en = L.tr("OpenCode-PC-Startskript nicht gefunden: Strata-opencode.ps1 (erwartet in X). "
+        en = L.tr("OpenCode-PC-Startskript nicht gefunden: Basalt-opencode.ps1 (erwartet in X). "
                   "Keine Vorlage vorhanden: das Skript muss im tools_dir liegen.", "en")
         self.assertIn("No template exists", en)
 
@@ -1725,7 +1725,6 @@ class WindowsCore(unittest.TestCase):
         spawned = []
         L._pc_spawn = lambda *a: spawned.append(a)
         (self.d / "Basalt-opencode.ps1").write_text("# fake", encoding="utf-8")
-        (self.d / "Strata-opencode.ps1").write_text("# fake", encoding="utf-8")
         root = self.d / "projects"
         root.mkdir()
         for name in ("newsapp", "locaidash-dev"):
@@ -1744,9 +1743,9 @@ class WindowsCore(unittest.TestCase):
         self.assertEqual(L.oc_pc_default(), "newsapp")
         self.assertEqual(json.loads(L.OC_PC_STATE.read_text(encoding="utf-8")), {"project": "newsapp"})
         # empty project falls back to the preselection; dry-run plan shows -Projekt too
-        r = L.act_opencode_pc("start", "strata", "")
+        r = L.act_opencode_pc("start", "basalt", "")
         self.assertTrue(r["ok"], r)
-        self.assertEqual(spawned[-1], (self.d / "Strata-opencode.ps1", "-Projekt", str(root / "newsapp")))
+        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Projekt", str(root / "newsapp")))
         plan = L.dry_plan("opencode_pc_start", {"engine": "basalt", "project": "locaidash-dev"})
         self.assertEqual(len(plan), 1)
         self.assertIn("-Projekt", plan[0])
@@ -1775,6 +1774,7 @@ class WindowsCore(unittest.TestCase):
         self.assertIn('id="rowOcPc" data-admin="1"', ui)      # admin-only row
         self.assertIn('data-act="opencode_pc_start"', ui)
         self.assertIn('data-engine-sel="ocPcEngine"', ui)     # pulldown value goes into the action body
+        self.assertIn('<select id="ocPcEngine" aria-label="Engine"><option value="basalt">Basalt</option></select>', ui)
         self.assertIn('id="ocPcProject"', ui)                 # project pulldown (filled from BOOT, hidden when unset)
         self.assertIn('data-project-sel="ocPcProject"', ui)
         self.assertIn('"rowOc", "rowOcPc"', ui)               # hidden together when the opencode source is off

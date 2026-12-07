@@ -98,7 +98,6 @@ OWUI_STOP = OWUI_DIR / "stop-owui.ps1"
 OC_START = TOOLS / "OpenCode-Server-start.ps1"
 OC_STOP = TOOLS / "OpenCode-Server-stop.ps1"
 OC_PC_BASALT = TOOLS / "Basalt-opencode.ps1"
-OC_PC_STRATA = TOOLS / "Strata-opencode.ps1"
 # OpenCode PC project pulldown (optional): projects_root = folder with one subfolder per project;
 # only real subfolders are ever offered (never arbitrary paths). default_project preselects; the
 # last started project is remembered in data/opencode-pc.json so phone and PC show the same choice.
@@ -2520,13 +2519,14 @@ def _oc_pc_remember(project: str) -> None:
 
 
 def act_opencode_pc(kind: str, engine: str | None, project: str | None = None) -> dict:
-    """OpenCode on the PC itself (Basalt or Strata engine): the user's own interactive script in a
-    visible window. No templates exist for these scripts, so the missing-script message must not
-    point to templates/. With opencode_pc.projects_root set, the project pulldown passes
-    -Projekt <folder> so the script skips its folder dialog (startable from the phone)."""
-    if kind != "start" or engine not in ("basalt", "strata"):
+    """OpenCode on the PC itself (Basalt engine; the pulldown stays for future engines): the
+    user's own interactive script in a visible window. No templates exist for these scripts, so
+    the missing-script message must not point to templates/. With opencode_pc.projects_root set,
+    the project pulldown passes -Projekt <folder> so the script skips its folder dialog
+    (startable from the phone)."""
+    if kind != "start" or engine != "basalt":
         return {"ok": False, "message": "Ungueltige Eingabe."}
-    script = OC_PC_BASALT if engine == "basalt" else OC_PC_STRATA
+    script = OC_PC_BASALT
     disp = engine.capitalize()
     if not script.is_file():
         return {"ok": False, "message": f"OpenCode-PC-Startskript nicht gefunden: {script.name} (erwartet in {script.parent}). "
@@ -2704,7 +2704,7 @@ def _ps_cmd(path: Path) -> str:
 
 def _oc_pc_plan(body: dict) -> list[str]:
     """Dry-run plan for the OpenCode PC row, including -Projekt when a project pulldown is configured."""
-    cmd = _ps_cmd(OC_PC_STRATA if body.get("engine") == "strata" else OC_PC_BASALT)
+    cmd = _ps_cmd(OC_PC_BASALT)
     projects = oc_pc_projects()
     if projects:
         proj = str(body.get("project") or "").strip() or oc_pc_default()
@@ -2851,9 +2851,9 @@ MSG_EN: list[tuple[str, str]] = [
     (r"OpenCode-Phone-Server gestoppt\.", "OpenCode Phone server stopped."),
     (r"Start fehlgeschlagen \(Code (-?\d+)\)\.", r"Start failed (code \1)."),
     (r"Port 4096 lauscht noch \(Code (-?\d+)\)\.", r"Port 4096 is still listening (code \1)."),
-    (r"OpenCode-PC \((Basalt|Strata)\) startet in einem neuen Fenster\.", r"OpenCode PC (\1) is starting in a new window."),
-    (r"OpenCode-PC \((Basalt|Strata)\) startet in einem neuen Fenster \(Projekt: (.+)\)\.",
-     r"OpenCode PC (\1) is starting in a new window (project: \2)."),
+    (r"OpenCode-PC \(Basalt\) startet in einem neuen Fenster\.", "OpenCode PC (Basalt) is starting in a new window."),
+    (r"OpenCode-PC \(Basalt\) startet in einem neuen Fenster \(Projekt: (.+)\)\.",
+     r"OpenCode PC (Basalt) is starting in a new window (project: \1)."),
     (r"OpenCode-PC-Startskript nicht gefunden: (\S+) \(erwartet in (.+?)\)\. Keine Vorlage vorhanden: das Skript muss im tools_dir liegen\.",
      r"OpenCode PC start script not found: \1 (expected in \2). No template exists: the script must be in tools_dir."),
     (r"SearXNG laeuft nicht\.", "SearXNG is not running."),

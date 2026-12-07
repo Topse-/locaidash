@@ -135,9 +135,9 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
   mit Start / Neustart / Stopp über die konfigurierten Skripte. SearXNG hat
   zusätzlich einen eigenen Start-Knopf.
 - **OpenCode PC** (nur Admin): startet dein interaktives OpenCode-Skript auf dem PC
-  selbst in einem eigenen Fenster, mit Engine-Auswahl (Basalt / Strata, voreingestellt
-  auf die laufende Engine). Nutzt deine eigenen `Basalt-opencode.ps1` /
-  `Strata-opencode.ps1` aus `paths.tools_dir`; dafür gibt es keine Vorlagen.
+  selbst in einem eigenen Fenster, mit Engine-Auswahl (vorerst nur Basalt; das
+  Dropdown bleibt für künftige Engines). Nutzt dein eigenes `Basalt-opencode.ps1`
+  aus `paths.tools_dir`; dafür gibt es keine Vorlagen.
   Optionales Projekt-Pulldown: setze `opencode_pc.projects_root` auf einen Ordner
   mit je einem Unterordner pro Projekt (plus `opencode_pc.default_project` für die
   Vorauswahl); der Start gibt dann `-Projekt <Ordner>` an dein Skript weiter, das

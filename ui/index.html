@@ -315,7 +315,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
         </div></div>
       <div class="svc-row" id="rowOcPc" data-admin="1"><div class="name">OpenCode PC</div>
         <div class="acts">
-          <select id="ocPcEngine" aria-label="Engine"><option value="basalt">Basalt</option><option value="strata">Strata</option></select>
+          <select id="ocPcEngine" aria-label="Engine"><option value="basalt">Basalt</option></select>
           <select id="ocPcProject" aria-label="Projekt" hidden></select>
           <button class="btn sm btn-green" type="button" data-act="opencode_pc_start" data-engine-sel="ocPcEngine" data-project-sel="ocPcProject" data-i18n="start">Starten</button>
         </div></div>
@@ -568,8 +568,6 @@ function renderS(s){
     if (cur) sel.value = cur;
   }
   // services
-  const ocSel = $("ocPcEngine");   // OpenCode PC: preselect the engine that is running (a manual choice sticks)
-  if (ocSel && !ocSel.dataset.touched) { const run = st.up ? "strata" : (b.up ? "basalt" : ""); if (run) ocSel.value = run; }
   const svc = [["dOwui","tOwui",sv.owui],["dSx","tSx",sv.searxng],["dOc","tOc",sv.opencode]];
   let n = 0; svc.forEach(([d,tx,o]) => {
     const l = (o && o.light) || (o && o.up ? "green" : "off"); if (o && o.up) n++;
@@ -843,8 +841,6 @@ document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("cli
   catch(e) { msg(t("err_conn"), false); }
   finally { btn.disabled = false; pollM(); pollS(true); if (act === "backup") loadBackup(); }
 }));
-const ocPcSel = $("ocPcEngine");
-ocPcSel.addEventListener("change", () => { ocPcSel.dataset.touched = "1"; });   // manual choice wins over auto-preselection
 const ocPcProj = $("ocPcProject");   // project pulldown: filled from opencode_pc.projects_root (BOOT), hidden when not configured
 if (ocPcProj && (BOOT.ocpc_projects || []).length) {
   const ps = BOOT.ocpc_projects;
