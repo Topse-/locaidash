@@ -194,10 +194,12 @@ here.
    Logs: `<owui_dir>\logs\owui-<timestamp>.out.log` and `.err.log`. Stop with `stop-owui.ps1`; it only stops
    the Open WebUI process (never other Python programs).
 
-For OpenCode and SearXNG the dashboard expects the user's own scripts `OpenCode-Server-start.ps1`,
+For OpenCode and SearXNG the dashboard expects the scripts `OpenCode-Server-start.ps1`,
 `OpenCode-Server-stop.ps1`, `SearXNG-start.ps1` and `SearXNG-stop.ps1` (and `Strata-stop.ps1`) in
-`paths.tools_dir`. No templates exist for these; do not invent scripts. If the user has none, those buttons
-simply report "not found".
+`paths.tools_dir`. Neutral templates for these exist in `templates/opencode/`, `templates/searxng/` and
+`templates/strata/` (step 3b): copy them there only if the user has no working script already. Do not
+invent other scripts. If the user has none and no templates were copied, those buttons simply report
+"not found".
 
 ## 8. First start and check
 
