@@ -2518,12 +2518,32 @@ def _oc_pc_remember(project: str) -> None:
         pass
 
 
+def _oc_pc_model() -> dict | None:
+    """Fresh check (no 8 s cache) whether a model runs anywhere, same order as the status card:
+    Basalt health model, Strata instance model, Basalt loading, first configured engine with a
+    loaded model. Returns {"engine": <engine id>, "name": <model name or None>}, None if nothing
+    runs. The OpenCode-PC button only checks this - starting engines/models stays with the
+    engine rows."""
+    sv = service_status()
+    if sv["basalt"].get("model"):
+        return {"engine": "basalt", "name": sv["basalt"]["model"]}
+    if sv["strata"].get("model"):
+        return {"engine": "strata", "name": sv["strata"]["model"]}
+    if sv["basalt"].get("loading"):
+        return {"engine": "basalt", "name": None}
+    held = next((x for x in engines_status() if x["loaded"]), None)
+    if held:
+        return {"engine": held["id"], "name": held["loaded"][0]}
+    return None
+
+
 def act_opencode_pc(kind: str, engine: str | None, project: str | None = None) -> dict:
-    """OpenCode on the PC itself (Basalt engine; the pulldown stays for future engines): the
-    user's own interactive script in a visible window. No templates exist for these scripts, so
-    the missing-script message must not point to templates/. With opencode_pc.projects_root set,
-    the project pulldown passes -Projekt <folder> so the script skips its folder dialog
-    (startable from the phone)."""
+    """OpenCode on the PC itself (the pulldown stays for future engines): the user's own
+    interactive script in a visible window. Before starting it checks freshly (engine-
+    independent, see _oc_pc_model) that a model runs; if none does it says so and starts
+    nothing - starting engines/models stays with the engine rows. The detected engine/model go
+    to the script as -Engine/-Modell. With opencode_pc.projects_root set, the project pulldown
+    passes -Projekt <folder> so the script skips its folder dialog (startable from the phone)."""
     if kind != "start" or engine != "basalt":
         return {"ok": False, "message": "Ungueltige Eingabe."}
     script = OC_PC_BASALT
@@ -2531,14 +2551,19 @@ def act_opencode_pc(kind: str, engine: str | None, project: str | None = None) -
     if not script.is_file():
         return {"ok": False, "message": f"OpenCode-PC-Startskript nicht gefunden: {script.name} (erwartet in {script.parent}). "
                                         f"Keine Vorlage vorhanden: das Skript muss im tools_dir liegen."}
-    args: list[str] = []
+    m = _oc_pc_model()
+    if not m:
+        return {"ok": False, "message": "Kein Modell laeuft - bitte zuerst ein Modell starten."}
+    args: list[str] = ["-Engine", m["engine"]]
+    if m.get("name"):
+        args += ["-Modell", m["name"]]
     proj = ""
     projects = oc_pc_projects()
     if projects:
         proj = str(project or "").strip() or oc_pc_default()
         if proj not in projects:            # only real subfolders of projects_root, never arbitrary paths
             return {"ok": False, "message": "Ungueltige Eingabe."}
-        args = ["-Projekt", str(OC_PC_ROOT / proj)]
+        args += ["-Projekt", str(OC_PC_ROOT / proj)]
     try:
         _pc_spawn(script, *args)
     except OSError as e:
@@ -2703,8 +2728,14 @@ def _ps_cmd(path: Path) -> str:
 
 
 def _oc_pc_plan(body: dict) -> list[str]:
-    """Dry-run plan for the OpenCode PC row, including -Projekt when a project pulldown is configured."""
+    """Dry-run plan for the OpenCode PC row: -Engine/-Modell come from a fresh model check
+    (the button refuses when no model runs), -Projekt is added when a project pulldown exists."""
     cmd = _ps_cmd(OC_PC_BASALT)
+    m = _oc_pc_model()
+    if m:
+        cmd += f' -Engine "{m["engine"]}"'
+        if m.get("name"):
+            cmd += f' -Modell "{m["name"]}"'
     projects = oc_pc_projects()
     if projects:
         proj = str(body.get("project") or "").strip() or oc_pc_default()
@@ -2854,6 +2885,7 @@ MSG_EN: list[tuple[str, str]] = [
     (r"OpenCode-PC \(Basalt\) startet in einem neuen Fenster\.", "OpenCode PC (Basalt) is starting in a new window."),
     (r"OpenCode-PC \(Basalt\) startet in einem neuen Fenster \(Projekt: (.+)\)\.",
      r"OpenCode PC (Basalt) is starting in a new window (project: \1)."),
+    (r"Kein Modell laeuft - bitte zuerst ein Modell starten\.", "No model is running - please start a model first."),
     (r"OpenCode-PC-Startskript nicht gefunden: (\S+) \(erwartet in (.+?)\)\. Keine Vorlage vorhanden: das Skript muss im tools_dir liegen\.",
      r"OpenCode PC start script not found: \1 (expected in \2). No template exists: the script must be in tools_dir."),
     (r"SearXNG laeuft nicht\.", "SearXNG is not running."),

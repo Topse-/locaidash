@@ -50,6 +50,10 @@ versioning: [SemVer](https://semver.org/).
   `logs`; empty = all visible). Managed server-wide on the *Sources* page (card *Areas*, admin only, strictly
   validated, `config.json` backup). A hidden area disappears from the tab bar; if all are hidden, only the hero
   remains. The home page reads the list from the server, so it applies to every device.
+- **OpenCode PC checks for a running model first** (fresh, uncached, engine-independent): if no model is loaded
+  anywhere it answers "Kein Modell laeuft - bitte zuerst ein Modell starten." and starts nothing. With a model it
+  passes `-Engine <id>` and `-Modell <name>` to the user's script (during a running load only `-Engine`), so the
+  script no longer has to check, start or ask anything itself. Loading a model stays with the engine rows.
 ### Fixed
 - Service lights could show "Port open · not answering" (amber) although the service answered fine: the health
   probes always used `127.0.0.1`, but services like the OpenCode Phone server often listen only on the LAN

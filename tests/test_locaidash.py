@@ -93,18 +93,25 @@ class T(unittest.TestCase):
         self.assertEqual(L.ctx_role({"local": True, "device": None}), "admin")
 
     def test_dry_run_actions(self):
-        for name in ("owui_restart", "searxng_restart", "searxng_start", "opencode_restart", "opencode_pc_start",
-                     "power_shutdown", "strata_stop", "stop_all"):
-            r = L.run_action(name, {}, "test")
-            self.assertTrue(r.get("dry_run"), name)
-            self.assertIn("DRY-RUN", r["message"])
-        r = L.run_action("owui_restart", {}, "test")
-        self.assertEqual(len(r["plan"]), 2)
-        self.assertIn("-File", r["plan"][1])
-        r = L.run_action("opencode_pc_start", {"engine": "basalt"}, "test")
-        self.assertTrue(r.get("dry_run"))
-        self.assertEqual(len(r["plan"]), 1)
-        self.assertIn("Basalt-opencode.ps1", r["plan"][0])
+        saved_model = L._oc_pc_model                       # the plan shows -Engine/-Modell from a fresh check
+        L._oc_pc_model = lambda: {"engine": "basalt", "name": "Qwen4-35B-A3B"}
+        try:
+            for name in ("owui_restart", "searxng_restart", "searxng_start", "opencode_restart", "opencode_pc_start",
+                         "power_shutdown", "strata_stop", "stop_all"):
+                r = L.run_action(name, {}, "test")
+                self.assertTrue(r.get("dry_run"), name)
+                self.assertIn("DRY-RUN", r["message"])
+            r = L.run_action("owui_restart", {}, "test")
+            self.assertEqual(len(r["plan"]), 2)
+            self.assertIn("-File", r["plan"][1])
+            r = L.run_action("opencode_pc_start", {"engine": "basalt"}, "test")
+            self.assertTrue(r.get("dry_run"))
+            self.assertEqual(len(r["plan"]), 1)
+            self.assertIn("Basalt-opencode.ps1", r["plan"][0])
+            self.assertIn('-Engine "basalt"', r["plan"][0])
+            self.assertIn('-Modell "Qwen4-35B-A3B"', r["plan"][0])
+        finally:
+            L._oc_pc_model = saved_model
 
     def test_busy_action_is_logged(self):
         before = L.ACTION_LOG.read_text(encoding="utf-8") if L.ACTION_LOG.exists() else ""
@@ -1596,7 +1603,7 @@ class WindowsCore(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp(prefix="core-", dir=TMP))
         self.saved = {k: getattr(L, k) for k in ("OC_START", "OC_STOP", "OC_PC_BASALT", "SEARX_START", "SEARX_STOP",
                                                  "STRATA_STOP", "listeners", "spawn_watched", "ps_file", "_script_cmd", "_pc_spawn",
-                                                 "OWUI_POLL", "LOG_DIR", "OC_PC_ROOT", "OC_PC_DEFAULT", "OC_PC_STATE")}
+                                                 "OWUI_POLL", "LOG_DIR", "OC_PC_ROOT", "OC_PC_DEFAULT", "OC_PC_STATE", "_oc_pc_model")}
         L.OC_START, L.OC_STOP = self.d / "OpenCode-Server-start.ps1", self.d / "OpenCode-Server-stop.ps1"
         L.OC_PC_BASALT = self.d / "Basalt-opencode.ps1"
         L.SEARX_START, L.SEARX_STOP = self.d / "SearXNG-start.ps1", self.d / "SearXNG-stop.ps1"
@@ -1608,6 +1615,7 @@ class WindowsCore(unittest.TestCase):
         L.spawn_watched = lambda *a, **k: self.fail("must not spawn without a script")
         L.ps_file = lambda *a, **k: self.fail("must not run without a script")
         L._pc_spawn = lambda *a, **k: self.fail("must not spawn without a script")
+        L._oc_pc_model = lambda: {"engine": "basalt", "name": "Qwen4-35B-A3B"}   # default: a model runs
 
     def tearDown(self):
         for k, v in self.saved.items():
@@ -1708,15 +1716,30 @@ class WindowsCore(unittest.TestCase):
             self.assertEqual(r["message"], "Ungueltige Eingabe.")
         self.assertFalse(L.act_opencode_pc("stop", "basalt")["ok"])
         # script present: fire-and-forget in a visible window, no port waiting, no -Projekt
-        # (opencode_pc.projects_root not configured -> the script's folder dialog stays, as before)
+        # (opencode_pc.projects_root not configured -> the script's folder dialog stays, as before);
+        # the fresh model check passes -Engine/-Modell to the script
         (self.d / "Basalt-opencode.ps1").write_text("# fake", encoding="utf-8")
         r = L.act_opencode_pc("start", "basalt")
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["message"], "OpenCode-PC (Basalt) startet in einem neuen Fenster.")
         self.assertEqual(len(spawned), 1)
-        self.assertEqual(len(spawned[0]), 1)
+        self.assertEqual(spawned[0], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt",
+                                      "-Modell", "Qwen4-35B-A3B"))
         self.assertEqual(spawned[0][0].name, "Basalt-opencode.ps1")
         self.assertIn("OpenCode PC (Basalt) is starting in a new window.", L.tr(r["message"], "en"))
+        # no model runs anywhere: refuse and start nothing (engine/model start stays with the rows)
+        n = len(spawned)
+        L._oc_pc_model = lambda: None
+        r = L.act_opencode_pc("start", "basalt")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["message"], "Kein Modell laeuft - bitte zuerst ein Modell starten.")
+        self.assertIn("No model is running", L.tr(r["message"], "en"))
+        self.assertEqual(len(spawned), n)
+        # basalt still loading: -Engine without -Modell
+        L._oc_pc_model = lambda: {"engine": "basalt", "name": None}
+        r = L.act_opencode_pc("start", "basalt")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt"))
         en = L.tr("OpenCode-PC-Startskript nicht gefunden: Basalt-opencode.ps1 (erwartet in X). "
                   "Keine Vorlage vorhanden: das Skript muss im tools_dir liegen.", "en")
         self.assertIn("No template exists", en)
@@ -1733,21 +1756,26 @@ class WindowsCore(unittest.TestCase):
         L.OC_PC_ROOT = root
         self.assertEqual(L.oc_pc_projects(), ["locaidash-dev", "newsapp"])
         self.assertEqual(L.oc_pc_default(), "locaidash-dev")      # first folder, nothing remembered yet
-        # start passes -Projekt <folder> so the script skips its folder dialog
+        # start passes -Engine/-Modell (from the fresh model check) and -Projekt <folder> so the
+        # script skips its folder dialog
         r = L.act_opencode_pc("start", "basalt", "newsapp")
         self.assertTrue(r["ok"], r)
-        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Projekt", str(root / "newsapp")))
+        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt",
+                                       "-Modell", "Qwen4-35B-A3B", "-Projekt", str(root / "newsapp")))
         self.assertEqual(r["message"], "OpenCode-PC (Basalt) startet in einem neuen Fenster (Projekt: newsapp).")
         self.assertIn("project: newsapp", L.tr(r["message"], "en"))
         # the choice is remembered on this PC (phone and dashboard preselect the same project)
         self.assertEqual(L.oc_pc_default(), "newsapp")
         self.assertEqual(json.loads(L.OC_PC_STATE.read_text(encoding="utf-8")), {"project": "newsapp"})
-        # empty project falls back to the preselection; dry-run plan shows -Projekt too
+        # empty project falls back to the preselection; dry-run plan shows -Engine/-Modell and -Projekt too
         r = L.act_opencode_pc("start", "basalt", "")
         self.assertTrue(r["ok"], r)
-        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Projekt", str(root / "newsapp")))
+        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt",
+                                       "-Modell", "Qwen4-35B-A3B", "-Projekt", str(root / "newsapp")))
         plan = L.dry_plan("opencode_pc_start", {"engine": "basalt", "project": "locaidash-dev"})
         self.assertEqual(len(plan), 1)
+        self.assertIn("-Engine", plan[0])
+        self.assertIn("-Modell", plan[0])
         self.assertIn("-Projekt", plan[0])
         self.assertIn("locaidash-dev", plan[0])
         # only real subfolders: no traversal, no unknown names, no paths - nothing is spawned
@@ -1765,7 +1793,8 @@ class WindowsCore(unittest.TestCase):
         self.assertEqual(L.oc_pc_default(), "")
         r = L.act_opencode_pc("start", "basalt", "newsapp")
         self.assertTrue(r["ok"], r)
-        self.assertEqual(len(spawned[-1]), 1)
+        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt",
+                                       "-Modell", "Qwen4-35B-A3B"))
         self.assertEqual(r["message"], "OpenCode-PC (Basalt) startet in einem neuen Fenster.")
 
     def test_new_service_buttons_in_ui(self):
