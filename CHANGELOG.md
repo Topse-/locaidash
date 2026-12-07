@@ -33,6 +33,9 @@ versioning: [SemVer](https://semver.org/).
   environment, logs and pid file, wait for port and `/health`, distinct exit codes, optional SearXNG step,
   stop script that only stops the Open WebUI process.
 - The *Sources* page says where to get the Open WebUI start script when `start-owui.ps1` is missing.
+- **Basalt model helper template** `templates/basalt/basalt-model.py`: a neutral copy of the helper the Basalt buttons
+  call (copy it into `paths.basalt_root`). No hardcoded paths, multi-config support (a model file name can be mapped to
+  its own `basalt_config.<name>.json` with entry defaults and CLI flags), same JSON interface and exit codes.
 
 ### Changed
 - Buttons for OpenCode Phone, SearXNG, Strata stop and Basalt start now fail fast: a missing script (or `basalt.exe` /
@@ -54,6 +57,12 @@ versioning: [SemVer](https://semver.org/).
   anywhere it answers "Kein Modell laeuft - bitte zuerst ein Modell starten." and starts nothing. With a model it
   passes `-Engine <id>` and `-Modell <name>` to the user's script (during a running load only `-Engine`), so the
   script no longer has to check, start or ask anything itself. Loading a model stays with the engine rows.
+- **Basalt 0.7 support**: a running Basalt server can only switch between models listed in the config file it
+  was started with, and models that need their own flags now live in separate `basalt_config.<name>.json`
+  files. The dashboard reads all `basalt_config*.json` files (model aliases and context sizes come from all
+  of them), starts the server with the config file the model helper picked for the selected model plus that
+  model's extra flags, and the Basalt light now tells the states apart — "Active" (model loaded), "loading …"
+  and "Server running, no model loaded" — instead of always showing "Active" while the server runs.
 ### Fixed
 - Service lights could show "Port open · not answering" (amber) although the service answered fine: the health
   probes always used `127.0.0.1`, but services like the OpenCode Phone server often listen only on the LAN

@@ -98,7 +98,9 @@ folder (`paths.tools_dir`) only for the sources the user has, and only if the us
 printed), `templates/searxng/` (`SearXNG-start.ps1`/`-stop.ps1`), `templates/strata/Strata-stop.ps1` (the Strata start stays the
 official exe). Copy the matching `*.config.example.json` to `*.config.json` if the defaults do not fit. Buttons report a missing
 script at once and point here. Firewall rules and autostart: only after asking (rules 4, steps 9 and 10).
-`basalt-model.py` (used by the Basalt buttons) is not part of locAIdash and must be in the Basalt folder.
+`basalt-model.py` (used by the Basalt buttons) is not part of locAIdash and must be in the Basalt folder. A neutral copy
+with multi-config support lives in `templates/basalt/` (copy it into `paths.basalt_root` and adjust the settings at the
+top; see `templates/basalt/README.md`).
 
 ## 4. Create `config.json`
 
