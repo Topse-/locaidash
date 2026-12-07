@@ -51,7 +51,8 @@ class T(unittest.TestCase):
 
     def test_roles(self):
         self.assertTrue(L.role_allows("admin", "power_shutdown"))
-        for a in ("power_shutdown", "backup", "owui_restart", "stop_all", "basalt_start", "model_start", "speedtest"):
+        for a in ("power_shutdown", "backup", "owui_restart", "stop_all", "basalt_start", "model_start",
+                  "searxng_start", "opencode_pc_start", "speedtest"):
             self.assertFalse(L.role_allows("family", a), a)
         L.FAMILY_CAN_START_MODELS = True
         try:
@@ -65,13 +66,18 @@ class T(unittest.TestCase):
         self.assertEqual(L.ctx_role({"local": True, "device": None}), "admin")
 
     def test_dry_run_actions(self):
-        for name in ("owui_restart", "searxng_restart", "opencode_restart", "power_shutdown", "strata_stop", "stop_all"):
+        for name in ("owui_restart", "searxng_restart", "searxng_start", "opencode_restart", "opencode_pc_start",
+                     "power_shutdown", "strata_stop", "stop_all"):
             r = L.run_action(name, {}, "test")
             self.assertTrue(r.get("dry_run"), name)
             self.assertIn("DRY-RUN", r["message"])
         r = L.run_action("owui_restart", {}, "test")
         self.assertEqual(len(r["plan"]), 2)
         self.assertIn("-File", r["plan"][1])
+        r = L.run_action("opencode_pc_start", {"engine": "strata"}, "test")
+        self.assertTrue(r.get("dry_run"))
+        self.assertEqual(len(r["plan"]), 1)
+        self.assertIn("Strata-opencode.ps1", r["plan"][0])
 
     def test_busy_action_is_logged(self):
         before = L.ACTION_LOG.read_text(encoding="utf-8") if L.ACTION_LOG.exists() else ""
@@ -222,7 +228,10 @@ class T(unittest.TestCase):
         self.assertEqual(cfg["sources"], {"order": order, "disabled": ["searxng"]})
         self.assertTrue(list(TMP.glob("config.json.bak-*")))
         self.assertFalse(L.source_enabled(L.action_source("searxng_restart")))
+        self.assertFalse(L.source_enabled(L.action_source("searxng_start")))
+        self.assertTrue(L.source_enabled(L.action_source("opencode_pc_start")))
         self.assertTrue(L.source_enabled(L.action_source("power_shutdown")))
+        self.assertEqual((L.action_source("searxng_start"), L.action_source("opencode_pc_start")), ("searxng", "opencode"))
         # strict validation, no commands
         self.assertFalse(L.sources_edit({"id": "owui", "fields": {"command": "calc.exe"}})["ok"])
         self.assertFalse(L.sources_edit({"id": "owui", "fields": {"port": "3000; calc"}})["ok"])
@@ -1558,9 +1567,11 @@ class WindowsCore(unittest.TestCase):
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp(prefix="core-", dir=TMP))
-        self.saved = {k: getattr(L, k) for k in ("OC_START", "OC_STOP", "SEARX_START", "SEARX_STOP", "STRATA_STOP", "listeners",
-                                                 "spawn_watched", "ps_file", "_script_cmd", "OWUI_POLL", "LOG_DIR")}
+        self.saved = {k: getattr(L, k) for k in ("OC_START", "OC_STOP", "OC_PC_BASALT", "OC_PC_STRATA", "SEARX_START", "SEARX_STOP",
+                                                 "STRATA_STOP", "listeners", "spawn_watched", "ps_file", "_script_cmd", "_pc_spawn",
+                                                 "OWUI_POLL", "LOG_DIR")}
         L.OC_START, L.OC_STOP = self.d / "OpenCode-Server-start.ps1", self.d / "OpenCode-Server-stop.ps1"
+        L.OC_PC_BASALT, L.OC_PC_STRATA = self.d / "Basalt-opencode.ps1", self.d / "Strata-opencode.ps1"
         L.SEARX_START, L.SEARX_STOP = self.d / "SearXNG-start.ps1", self.d / "SearXNG-stop.ps1"
         L.STRATA_STOP = self.d / "Strata-stop.ps1"
         L.listeners = lambda: {}
@@ -1568,6 +1579,7 @@ class WindowsCore(unittest.TestCase):
         L.LOG_DIR = self.d
         L.spawn_watched = lambda *a, **k: self.fail("must not spawn without a script")
         L.ps_file = lambda *a, **k: self.fail("must not run without a script")
+        L._pc_spawn = lambda *a, **k: self.fail("must not spawn without a script")
 
     def tearDown(self):
         for k, v in self.saved.items():
@@ -1593,8 +1605,8 @@ class WindowsCore(unittest.TestCase):
 
     def test_missing_scripts_fail_fast(self):
         for r, tpl in ((L.act_opencode("start"), "opencode"), (L.act_opencode("stop"), "opencode"),
-                       (L.act_opencode_restart(), "opencode"), (L.act_searxng("restart"), "searxng"),
-                       (L.act_strata("stop"), "strata")):
+                       (L.act_opencode_restart(), "opencode"), (L.act_searxng("start"), "searxng"),
+                       (L.act_searxng("restart"), "searxng"), (L.act_strata("stop"), "strata")):
             self.assertFalse(r["ok"], r)
             self.assertIn("nicht gefunden", r["message"])
             self.assertIn(f"templates/{tpl}/", r["message"])
@@ -1631,6 +1643,61 @@ class WindowsCore(unittest.TestCase):
         L.listeners = lis
         r = L.act_searxng("restart")
         self.assertTrue(r["ok"], r)
+
+    def test_searxng_start(self):
+        L.listeners = lambda: {8888: [("127.0.0.1", 1)]}
+        r = L.act_searxng("start")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["message"], "SearXNG laeuft bereits.")
+        self.assertEqual(L.tr(r["message"], "en"), "SearXNG is already running.")
+        # not running: start script runs, dashboard waits for port 8888
+        L.SEARX_START.write_text("# fake", encoding="utf-8")
+        L._script_cmd = lambda script: [sys.executable, "-c", "import time; time.sleep(3)"]
+        L.spawn_watched = self.saved["spawn_watched"]
+        n = {"i": 0}
+
+        def lis():
+            n["i"] += 1
+            return {} if n["i"] < 3 else {8888: [("127.0.0.1", 1)]}
+        L.listeners = lis
+        r = L.act_searxng("start")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["message"], "SearXNG gestartet.")
+        self.assertEqual(L.tr(r["message"], "en"), "SearXNG started.")
+
+    def test_opencode_pc_start(self):
+        spawned = []
+        L._pc_spawn = spawned.append
+        for eng, name in (("basalt", "Basalt-opencode.ps1"), ("strata", "Strata-opencode.ps1")):
+            r = L.act_opencode_pc("start", eng)
+            self.assertFalse(r["ok"])            # fail fast, but never point to templates/ (none exist)
+            self.assertIn("nicht gefunden", r["message"])
+            self.assertIn(name, r["message"])
+            self.assertNotIn("templates/", r["message"])
+        self.assertEqual(spawned, [])
+        r = L.act_opencode_pc("start", "owui")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["message"], "Ungueltige Eingabe.")
+        self.assertFalse(L.act_opencode_pc("stop", "basalt")["ok"])
+        # script present: fire-and-forget in a visible window, no port waiting
+        (self.d / "Basalt-opencode.ps1").write_text("# fake", encoding="utf-8")
+        r = L.act_opencode_pc("start", "basalt")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["message"], "OpenCode-PC (Basalt) startet in einem neuen Fenster.")
+        self.assertEqual(len(spawned), 1)
+        self.assertEqual(spawned[0].name, "Basalt-opencode.ps1")
+        self.assertIn("OpenCode PC (Basalt) is starting in a new window.", L.tr(r["message"], "en"))
+        en = L.tr("OpenCode-PC-Startskript nicht gefunden: Strata-opencode.ps1 (erwartet in X). "
+                  "Keine Vorlage vorhanden: das Skript muss im tools_dir liegen.", "en")
+        self.assertIn("No template exists", en)
+
+    def test_new_service_buttons_in_ui(self):
+        ui = self.text(self.ROOT / "ui" / "index.html")
+        self.assertIn('data-act="searxng_start"', ui)
+        self.assertIn('id="rowOcPc" data-admin="1"', ui)      # admin-only row
+        self.assertIn('data-act="opencode_pc_start"', ui)
+        self.assertIn('data-engine-sel="ocPcEngine"', ui)     # pulldown value goes into the action body
+        self.assertIn('"rowOc", "rowOcPc"', ui)               # hidden together when the opencode source is off
 
     def test_basalt_preflight(self):
         saved = L.BASALT_BIN, L.BASALT_HELPER, L.BASALT_MODELS, L.gpu_holders

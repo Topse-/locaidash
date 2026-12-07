@@ -4,6 +4,11 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **SearXNG start button** and **OpenCode PC row** in the services section: SearXNG gets its own start button
+  (no restart needed when it is simply off), and a new admin-only "OpenCode PC" row starts the user's
+  interactive OpenCode script on the PC itself in a visible window, with an engine pulldown (Basalt / Strata,
+  preselected to the running engine). Both use the user's own scripts from `paths.tools_dir`
+  (`SearXNG-start.ps1`, `Basalt-opencode.ps1`, `Strata-opencode.ps1`); no templates exist for the OpenCode PC scripts.
 - **Windows core scope, WSL as an optional module**: new `wsl.enabled` (default `false`). When off, there are no
   `wsl.exe`/docker calls, the WSL status rows are hidden (the Status section only shows if custom tiles exist) and AI Full
   Stop no longer runs `wsl --shutdown`. `config.example.json` now ships with empty `engines` and `tiles`.

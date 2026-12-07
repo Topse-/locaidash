@@ -132,7 +132,12 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
   Verlauf angezeigt.
 - Dienste mit Ampel: Open WebUI, SearXNG und OpenCode-Server — grün (Port offen und
   HTTP antwortet), gelb (Port offen, keine richtige Antwort), grau (aus) — jeweils
-  mit Start / Neustart / Stopp über die konfigurierten Skripte.
+  mit Start / Neustart / Stopp über die konfigurierten Skripte. SearXNG hat
+  zusätzlich einen eigenen Start-Knopf.
+- **OpenCode PC** (nur Admin): startet dein interaktives OpenCode-Skript auf dem PC
+  selbst in einem eigenen Fenster, mit Engine-Auswahl (Basalt / Strata, voreingestellt
+  auf die laufende Engine). Nutzt deine eigenen `Basalt-opencode.ps1` /
+  `Strata-opencode.ps1` aus `paths.tools_dir`; dafür gibt es keine Vorlagen.
 - **Sicherungs-Knopf** (nur Admin): startet nach Rückfrage dein eigenes
   Sicherungsskript aus `config.json` und zeigt den letzten Lauf mit Ergebnis.
 - **AI Full Stop**: stoppt alle AI-Dienste (und WSL, falls es läuft) — zum Beispiel

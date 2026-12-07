@@ -101,6 +101,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .svc-row:first-child{border-top:0;padding-top:0}
 .svc-row .name{flex:1;min-width:110px;font-weight:650}.svc-row .name small{display:block;font-weight:500;font-size:11px;color:var(--muted)}
 .svc-row .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.svc-row .acts select{min-height:40px;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);padding:0 8px}
 .led{width:8px;height:8px;border-radius:50%;flex:none;background:#3a4450}.led.on{background:var(--green);box-shadow:none}
 .led.amber{background:var(--amber)}.svc-row .led{width:12px;height:12px}
 .status-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
@@ -302,6 +303,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
         </div></div>
       <div class="svc-row" id="rowSx"><i class="led" id="dSx"></i><div class="name">SearXNG<small id="tSx"></small></div>
         <div class="acts">
+          <button class="btn sm btn-green" type="button" data-act="searxng_start" data-i18n="start">Starten</button>
           <button class="btn sm" type="button" data-act="searxng_restart" data-confirm="c_sx_restart" data-i18n="restart">Neustart</button>
           <button class="btn sm btn-red" type="button" data-act="searxng_stop" data-confirm="c_sx_stop" data-i18n="stop">Stoppen</button>
         </div></div>
@@ -310,6 +312,11 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
           <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
           <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
           <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
+        </div></div>
+      <div class="svc-row" id="rowOcPc" data-admin="1"><div class="name">OpenCode PC</div>
+        <div class="acts">
+          <select id="ocPcEngine" aria-label="Engine"><option value="basalt">Basalt</option><option value="strata">Strata</option></select>
+          <button class="btn sm btn-green" type="button" data-act="opencode_pc_start" data-engine-sel="ocPcEngine" data-i18n="start">Starten</button>
         </div></div>
     </div>
 
@@ -560,6 +567,8 @@ function renderS(s){
     if (cur) sel.value = cur;
   }
   // services
+  const ocSel = $("ocPcEngine");   // OpenCode PC: preselect the engine that is running (a manual choice sticks)
+  if (ocSel && !ocSel.dataset.touched) { const run = st.up ? "strata" : (b.up ? "basalt" : ""); if (run) ocSel.value = run; }
   const svc = [["dOwui","tOwui",sv.owui],["dSx","tSx",sv.searxng],["dOc","tOc",sv.opencode]];
   let n = 0; svc.forEach(([d,tx,o]) => {
     const l = (o && o.light) || (o && o.up ? "green" : "off"); if (o && o.up) n++;
@@ -826,11 +835,14 @@ document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("cli
   const act = btn.dataset.act, ck = btn.dataset.confirm;
   if (ck && !confirm(t(ck))) return;
   const body = {action: act}; if (btn.dataset.model) body.model = $("bmodel").value;
+  if (btn.dataset.engineSel) body.engine = $(btn.dataset.engineSel).value;
   msg(t("working")); btn.disabled = true;
   try { const r = await api("/api/action", body); msg(r.message || JSON.stringify(r), r.ok); }
   catch(e) { msg(t("err_conn"), false); }
   finally { btn.disabled = false; pollM(); pollS(true); if (act === "backup") loadBackup(); }
 }));
+const ocPcSel = $("ocPcEngine");
+ocPcSel.addEventListener("change", () => { ocPcSel.dataset.touched = "1"; });   // manual choice wins over auto-preselection
 $("speedBtn").addEventListener("click", async () => {
   const b = $("speedBtn"); b.disabled = true; msg(t("working"));
   try {
@@ -880,7 +892,7 @@ $("exLock").addEventListener("change", async function(){
 // sources: hide disabled ones, apply the chosen order
 (function(){
   const S = BOOT.sources || {}, off = new Set(S.disabled || []);
-  const map = {basalt: ["engBasalt"], strata: ["engStrata"], owui: ["rowOwui"], searxng: ["rowSx"], opencode: ["rowOc"]};
+  const map = {basalt: ["engBasalt"], strata: ["engStrata"], owui: ["rowOwui"], searxng: ["rowSx"], opencode: ["rowOc", "rowOcPc"]};
   Object.keys(map).forEach(k => { if (off.has(k)) map[k].forEach(id => { const e = $(id); if (e) e.hidden = true; }); });
   (S.order || []).forEach(k => { const e = $(map[k] && map[k][0]); if (e && e.id.startsWith("row")) e.parentNode.appendChild(e); });
   const eo = (S.order || []).filter(k => k === "basalt" || k === "strata");

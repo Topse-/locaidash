@@ -97,6 +97,8 @@ OWUI_START = OWUI_DIR / "start-owui.ps1"
 OWUI_STOP = OWUI_DIR / "stop-owui.ps1"
 OC_START = TOOLS / "OpenCode-Server-start.ps1"
 OC_STOP = TOOLS / "OpenCode-Server-stop.ps1"
+OC_PC_BASALT = TOOLS / "Basalt-opencode.ps1"
+OC_PC_STRATA = TOOLS / "Strata-opencode.ps1"
 SEARX_START = TOOLS / "SearXNG-start.ps1"
 SEARX_STOP = TOOLS / "SearXNG-stop.ps1"
 PY = Path(sys.executable).with_name("python.exe")
@@ -210,6 +212,7 @@ LAST_ACTION: dict = {"text": "", "at": ""}
 
 NO_WINDOW = 0x08000000  # CREATE_NO_WINDOW
 DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+NEW_CONSOLE = 0x00000010  # CREATE_NEW_CONSOLE: the child gets its own visible window
 
 
 def now_str() -> str:
@@ -348,6 +351,14 @@ def spawn_watched(cmd: list[str], cwd: str, log_path: Path, env: dict | None = N
 
 def ps_file(path: Path, *args: str, timeout: int = 180) -> tuple[int, str]:
     return run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path), *args], timeout=timeout)
+
+
+def _pc_spawn(script: Path) -> None:
+    """Fire-and-forget for interactive scripts (e.g. OpenCode on the PC): the child gets its own
+    visible console window (CREATE_NEW_CONSOLE) and blocks until the user closes it. No waiting,
+    no log redirection - the window itself is the interface."""
+    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                     cwd=str(script.parent), creationflags=NEW_CONSOLE)
 
 
 def listeners() -> dict[int, list[tuple[str, int]]]:
@@ -2458,7 +2469,29 @@ def act_opencode_restart() -> dict:
     return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "neu gestartet", 90)
 
 
+def act_opencode_pc(kind: str, engine: str | None) -> dict:
+    """OpenCode on the PC itself (Basalt or Strata engine): the user's own interactive script in a
+    visible window. No templates exist for these scripts, so the missing-script message must not
+    point to templates/."""
+    if kind != "start" or engine not in ("basalt", "strata"):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    script = OC_PC_BASALT if engine == "basalt" else OC_PC_STRATA
+    disp = engine.capitalize()
+    if not script.is_file():
+        return {"ok": False, "message": f"OpenCode-PC-Startskript nicht gefunden: {script.name} (erwartet in {script.parent}). "
+                                        f"Keine Vorlage vorhanden: das Skript muss im tools_dir liegen."}
+    try:
+        _pc_spawn(script)
+    except OSError as e:
+        return {"ok": False, "message": f"OpenCode-PC ({disp})-Start fehlgeschlagen: {e}"}
+    return {"ok": True, "message": f"OpenCode-PC ({disp}) startet in einem neuen Fenster."}
+
+
 def act_searxng(kind: str = "restart") -> dict:
+    if kind == "start":
+        if 8888 in listeners():
+            return {"ok": True, "message": "SearXNG laeuft bereits."}
+        return _start_script("SearXNG", SEARX_START, "searxng", 8888, "searxng", "gestartet", 90)
     if kind == "stop":
         if 8888 not in listeners():
             return {"ok": True, "message": "SearXNG laeuft nicht."}
@@ -2587,6 +2620,8 @@ ACTIONS = {
     "opencode_start": lambda b: act_opencode("start"),
     "opencode_stop": lambda b: act_opencode("stop"),
     "opencode_restart": lambda b: act_opencode_restart(),
+    "opencode_pc_start": lambda b: act_opencode_pc("start", b.get("engine")),
+    "searxng_start": lambda b: act_searxng("start"),
     "searxng_restart": lambda b: act_searxng("restart"),
     "searxng_stop": lambda b: act_searxng("stop"),
     "stop_all": lambda b: act_stop_all(),
@@ -2605,8 +2640,9 @@ def _ps_cmd(path: Path) -> str:
     return f'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{path}"'
 
 
-def dry_plan(name: str) -> list[str]:
+def dry_plan(name: str, body: dict | None = None) -> list[str]:
     """The predefined commands an action runs (shown in dry-run mode; nothing is executed)."""
+    body = body or {}
     plans = {
         "owui_start": [_ps_cmd(OWUI_START)],
         "owui_stop": [_ps_cmd(OWUI_STOP)],
@@ -2614,6 +2650,8 @@ def dry_plan(name: str) -> list[str]:
         "opencode_start": [_ps_cmd(OC_START)],
         "opencode_stop": [_ps_cmd(OC_STOP)],
         "opencode_restart": [_ps_cmd(OC_STOP), _ps_cmd(OC_START)],
+        "opencode_pc_start": [_ps_cmd(OC_PC_STRATA if body.get("engine") == "strata" else OC_PC_BASALT)],
+        "searxng_start": [_ps_cmd(SEARX_START)],
         "searxng_stop": [_ps_cmd(SEARX_STOP)],
         "searxng_restart": [_ps_cmd(SEARX_STOP), _ps_cmd(SEARX_START)],
         "strata_stop": [_ps_cmd(STRATA_STOP)],
@@ -2638,7 +2676,7 @@ def run_action(name: str, body: dict, client: str) -> dict:
     try:
         log_action(f"Aktion {name} von {client} model={body.get('model') or '-'}{' (DRY-RUN)' if DRY_RUN else ''}")
         if DRY_RUN and name not in DRY_AWARE:
-            plan = dry_plan(name)
+            plan = dry_plan(name, body)
             res = {"ok": True, "dry_run": True, "plan": plan,
                    "message": f"DRY-RUN: Aktion {name} wuerde jetzt ausgefuehrt. Nichts wurde geaendert."
                               + ("".join("\n> " + c for c in plan))}
@@ -2740,7 +2778,12 @@ MSG_EN: list[tuple[str, str]] = [
     (r"OpenCode-Phone-Server gestoppt\.", "OpenCode Phone server stopped."),
     (r"Start fehlgeschlagen \(Code (-?\d+)\)\.", r"Start failed (code \1)."),
     (r"Port 4096 lauscht noch \(Code (-?\d+)\)\.", r"Port 4096 is still listening (code \1)."),
+    (r"OpenCode-PC \((Basalt|Strata)\) startet in einem neuen Fenster\.", r"OpenCode PC (\1) is starting in a new window."),
+    (r"OpenCode-PC-Startskript nicht gefunden: (\S+) \(erwartet in (.+?)\)\. Keine Vorlage vorhanden: das Skript muss im tools_dir liegen\.",
+     r"OpenCode PC start script not found: \1 (expected in \2). No template exists: the script must be in tools_dir."),
     (r"SearXNG laeuft nicht\.", "SearXNG is not running."),
+    (r"SearXNG laeuft bereits\.", "SearXNG is already running."),
+    (r"SearXNG gestartet\.", "SearXNG started."),
     (r"SearXNG gestoppt\.", "SearXNG stopped."),
     (r"SearXNG lauscht noch auf Port 8888\.", "SearXNG is still listening on port 8888."),
     (r"SearXNG neu gestartet\.", "SearXNG restarted."),

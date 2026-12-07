@@ -128,7 +128,12 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
   results are stored locally in `data/speedtests.json` and shown as a history.
 - Services with traffic lights: Open WebUI, SearXNG and OpenCode server — green
   (port open and HTTP answers), amber (port open, no proper answer), grey (off) —
-  each with start / restart / stop through the configured scripts.
+  each with start / restart / stop through the configured scripts. SearXNG also
+  has its own start button.
+- **OpenCode PC** (admin only): starts your interactive OpenCode script on the PC
+  itself in a visible window, with an engine pulldown (Basalt / Strata, preselected
+  to the running engine). Uses your own `Basalt-opencode.ps1` / `Strata-opencode.ps1`
+  from `paths.tools_dir`; no templates ship for these.
 - **Backup button** (admin only): runs your own backup script from `config.json`
   after a confirmation and shows the last run and its result.
 - **AI Full Stop**: stops all AI services (and WSL if it is running) — for example
