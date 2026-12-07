@@ -23,3 +23,9 @@ Do not submit code you did not write, or code from another project, without
 clear license information.
 
 Never include secrets, real IP addresses, host names or personal data.
+
+## Development notes
+
+- The app itself uses only the Python standard library (see README).
+- The test suite is run with pytest (MIT license): `py -3 -m pytest -q`.
+  pytest is not installed by the app and not needed at runtime.
