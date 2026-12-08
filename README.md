@@ -25,6 +25,9 @@ and desktop, with a dark UI, in German and English.
 > (for example in the Fritz!Box/MyFritz app or via UPnP port mapping).
 > Reach it from outside only through your own VPN.
 
+> **Use at your own risk.** The author is not liable for any damage caused by
+> using this software. Legal details: [Disclaimer](#disclaimer) under License.
+
 ## Privacy
 
 <p align="center">
@@ -261,7 +264,9 @@ a warning once per session.
 - Windows 10 or 11
 - Python 3.10+ (standard library only — no pip packages)
 - NVIDIA driver (`nvidia-smi`) for GPU metrics
-- The helper scripts referenced in `config.json` (`paths`) for your own setup
+- The helper scripts for the dashboard's service buttons — they ship in `templates/` and are **not installed
+  automatically**: you or an AI assistant copy them into the folders configured in `config.json` (`paths`),
+  see *Scope, WSL module and script templates*
 - `openssl` to create certificates (ships with [Git for Windows](https://git-scm.com/download/win))
 
 ## Setup
@@ -306,10 +311,25 @@ a warning once per session.
 
 The core is Windows-only: Basalt, Strata, Open WebUI, SearXNG and OpenCode Phone. WSL (Odysseus, WSL Ollama) is an optional
 module, off by default: set `"wsl": {"enabled": true}` in `config.json` to show the WSL status rows and to include WSL in
-AI Full Stop. Neutral start/stop scripts live in `templates/opencode/` (with automatic pick-up of the Strata API key, never
-printed), `templates/searxng/` and `templates/strata/`; copy them into `paths.tools_dir`. A button whose script is missing
-reports it at once and points to `templates/`. If you set up by hand instead of with an AI assistant, edit `config.json`
-yourself (see `config.example.json`); the assistant detects common paths first and only asks for the rest.
+AI Full Stop.
+
+**The service scripts are not installed automatically.** Neutral templates ship in the repository, but you or an AI
+assistant (see [Install with an AI assistant](#install-with-an-ai-assistant)) have to copy them into the folders the
+dashboard reads. Existing scripts are never overwritten:
+
+| Service | Template in the repo | Where locAIdash expects it on the user's computer |
+| --- | --- | --- |
+| OpenCode Phone | `templates/opencode/OpenCode-Server-start.ps1`, `OpenCode-Server-stop.ps1` | `paths.tools_dir` |
+| SearXNG | `templates/searxng/SearXNG-start.ps1`, `SearXNG-stop.ps1` | `paths.tools_dir` |
+| Strata (stop only) | `templates/strata/Strata-stop.ps1` | `paths.tools_dir` |
+| Open WebUI | `templates/open-webui/start-owui.ps1`, `stop-owui.ps1` | `paths.owui_dir` |
+| Basalt (model helper) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
+
+Each template folder also has a `*.config.example.json`: copy it to `*.config.json` next to the script only if the
+defaults do not fit. The OpenCode template picks up the Strata API key automatically and never prints it. A button
+whose script is missing reports it at once and points to `templates/`. If you set up by hand instead of with an AI
+assistant, edit `config.json` yourself (see `config.example.json`); the assistant detects common paths first and only
+asks for the rest.
 
 ## Install with an AI assistant
 

@@ -25,6 +25,10 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 > freigeben (zum Beispiel in der Fritz!Box/MyFritz-App oder per UPnP-Portfreigabe).
 > Von unterwegs nur über das eigene VPN erreichen.
 
+> **Nutzung auf eigene Gefahr.** Der Autor haftet nicht für Schäden, die durch
+> die Nutzung dieser Software entstehen. Rechtliche Details: Abschnitt
+> [Haftung](#haftung) unter „Lizenz".
+
 ## Datenschutz
 
 <p align="center">
@@ -278,7 +282,8 @@ dann nur einmal pro Sitzung eine Warnung.
 - Windows 10 oder 11
 - Python 3.10+ (nur Standardbibliothek — keine pip-Pakete)
 - NVIDIA-Treiber (`nvidia-smi`) für die GPU-Werte
-- Die in `config.json` (`paths`) hinterlegten Hilfsskripte deiner eigenen Installation
+- Die Hilfsskripte für die Dienste-Knöpfe des Dashboards — sie liegen als Vorlagen in `templates/` und werden **nicht
+  automatisch installiert**: du oder ein KI-Assistent kopieren sie in die in `config.json` (`paths`) hinterlegten Ordner
 - `openssl` zum Erzeugen der Zertifikate (liegt [Git for Windows](https://git-scm.com/download/win) bei)
 
 ## Einrichtung
@@ -324,10 +329,25 @@ Git ignoriert.
 
 Der Kern ist nur Windows: Basalt, Strata, Open WebUI, SearXNG und OpenCode Phone. WSL (Odysseus, WSL Ollama) ist ein optionales
 Modul und standardmäßig aus: Mit `"wsl": {"enabled": true}` in `config.json` erscheinen die WSL-Statuszeilen und WSL wird
-bei AI Full Stop mit gestoppt. Neutrale Start-/Stopp-Skripte liegen in `templates/opencode/` (mit automatischer Übernahme des
-Strata-API-Schlüssels, wird nie angezeigt), `templates/searxng/` und `templates/strata/`; sie werden nach `paths.tools_dir`
-kopiert. Ein Button, dessen Skript fehlt, meldet das sofort und verweist auf `templates/`. Wer ohne KI-Assistent einrichtet,
-bearbeitet `config.json` selbst (siehe `config.example.json`); der Assistent erkennt gängige Pfade zuerst und fragt nur den Rest.
+bei AI Full Stop mit gestoppt.
+
+**Die Dienste-Skripte werden nicht automatisch installiert.** Neutrale Vorlagen liegen im Repo, aber du oder ein
+KI-Assistent (siehe [Installation mit KI-Assistent](#installation-mit-ki-assistent)) musst sie in die Ordner
+kopieren, in denen das Dashboard sie sucht. Vorhandene Skripte werden nie überschrieben:
+
+| Dienst | Vorlage im Repo | Wo locAIdash sie auf dem Rechner des Users erwartet |
+| --- | --- | --- |
+| OpenCode Phone | `templates/opencode/OpenCode-Server-start.ps1`, `OpenCode-Server-stop.ps1` | `paths.tools_dir` |
+| SearXNG | `templates/searxng/SearXNG-start.ps1`, `SearXNG-stop.ps1` | `paths.tools_dir` |
+| Strata (nur Stopp) | `templates/strata/Strata-stop.ps1` | `paths.tools_dir` |
+| Open WebUI | `templates/open-webui/start-owui.ps1`, `stop-owui.ps1` | `paths.owui_dir` |
+| Basalt (Modell-Helfer) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
+
+Jeder Vorlagen-Ordner hat auch eine `*.config.example.json`: nur kopieren als `*.config.json` neben dem Skript, wenn
+die Standardwerte nicht passen. Die OpenCode-Vorlage übernimmt den Strata-API-Schlüssel automatisch und zeigt ihn nie
+an. Ein Button, dessen Skript fehlt, meldet das sofort und verweist auf `templates/`. Wer ohne KI-Assistent einrichtet,
+bearbeitet `config.json` selbst (siehe `config.example.json`); der Assistent erkennt gängige Pfade zuerst und fragt
+nur den Rest.
 
 ## Installation mit KI-Assistent
 

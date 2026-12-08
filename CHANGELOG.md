@@ -3,6 +3,11 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- READMEs (EN/DE): clear statement that the service scripts are **not installed automatically** — the user or an AI
+  assistant copies the `templates/` scripts into the configured folders (`paths.tools_dir`, `paths.owui_dir`,
+  `paths.basalt_root`); existing scripts are never overwritten. Added a template-to-target table and a prominent
+  "Use at your own risk" note at the top, linking to the detailed Disclaimer/Haftung section.
 
 ## [0.4.0] - 2026-12-08
 ### Added
