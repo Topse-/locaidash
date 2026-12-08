@@ -3,6 +3,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-08
 ### Added
 - **SearXNG start button** and **OpenCode PC row** in the services section: SearXNG gets its own start button
   (no restart needed when it is simply off), and a new admin-only "OpenCode PC" row starts the user's
@@ -36,6 +38,9 @@ versioning: [SemVer](https://semver.org/).
 - **Basalt model helper template** `templates/basalt/basalt-model.py`: a neutral copy of the helper the Basalt buttons
   call (copy it into `paths.basalt_root`). No hardcoded paths, multi-config support (a model file name can be mapped to
   its own `basalt_config.<name>.json` with entry defaults and CLI flags), same JSON interface and exit codes.
+- **Startup warning for an open bind**: when `allowed_hosts` is empty and the server binds to anything other than
+  `127.0.0.1`, the Host-header check (DNS-rebinding protection) is disabled. The dashboard now logs a warning
+  (console and action log) at startup and points to `allowed_hosts` in `config.json`.
 
 ### Changed
 - Buttons for OpenCode Phone, SearXNG, Strata stop and Basalt start now fail fast: a missing script (or `basalt.exe` /
@@ -98,6 +103,8 @@ versioning: [SemVer](https://semver.org/).
 - With `wsl.enabled` off and the interface in German, the status detail line (free disk space, uptime) silently
   stopped updating on every poll: the German branch referenced the WSL row list that only exists when WSL is on.
   The branch is now guarded, so disk and uptime keep updating with WSL off.
+- Device labels typed when approving a pairing request have CR/LF stripped, so a label can no longer
+  forge action-log lines.
 ## [0.3.0] - 2026-12-05
 ### Added (experimental, not yet sufficiently tested)
 - **Added AI engines** on the *Sources* page, from fixed types: Ollama (also WSL
