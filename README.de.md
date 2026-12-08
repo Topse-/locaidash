@@ -648,10 +648,11 @@ Ausführung. Nutzung auf eigene Gefahr, nur im vertrauenswürdigen Heimnetz oder
 hinter dem eigenen VPN.
 
 ### Hinweis zu KI-Unterstützung
-Mit Unterstützung von Grok erstellt. Große Teile dieses Projekts wurden mit Hilfe
-von KI-Assistenten (Grok / Cursor) geschrieben. Das Logo wurde mit einem
-KI-Bildgenerator erstellt (Created with Grok). Der Code wurde vom Maintainer
-geprüft und getestet.
+Mit Unterstützung von Grok Bot erstellt. Große Teile dieses Projekts wurden mit Hilfe
+eines KI-Assistenten (Grok Bot) geschrieben. Das Logo wurde mit einem
+KI-Bildgenerator erstellt (Created with Grok Bot). Die letzten Fixes und Tests wurden
+mit OpenCode und dem Modell Qwen4 35B A3B (Basalt) gemacht. Der Code wurde vom
+Maintainer geprüft und getestet.
 
 ### Marken
 Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ollama, llama.cpp, llama-swap,

@@ -614,9 +614,10 @@ only through the scripts you run yourself (`firewall-locaidash.ps1`,
 only in a trusted home network or behind your own VPN.
 
 ### About AI assistance
-Created with the help of Grok. Large parts of this project were written with the
-help of AI assistants (Grok / Cursor). The logo was created with an AI image
-generator (Created with Grok). The code was reviewed and tested by the maintainer.
+Created with the help of Grok Bot. Large parts of this project were written with the
+help of an AI assistant (Grok Bot). The logo was created with an AI image
+generator (Created with Grok Bot). Recent fixes and tests were done with OpenCode and
+the Qwen4 35B A3B (Basalt) model. The code was reviewed and tested by the maintainer.
 
 ### Trademarks
 Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ollama, llama.cpp, llama-swap,
