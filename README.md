@@ -5,12 +5,13 @@
 # locAIdash
 
 > [!WARNING]
-> **v0.3.0:** Added AI engines (Ollama, llama.cpp / llama-swap, LM Studio,
-> OpenAI-compatible), custom status tiles, a switchable one-engine lock and a
-> router-neutral button are **not yet sufficiently tested**.
+> locAIdash is built and tested for **Basalt and Strata**. The additional
+> engine types (Ollama, llama.cpp / llama-swap, LM Studio, OpenAI-compatible),
+> custom status tiles, the switchable one-engine lock and the router button
+> are **experimental and not yet sufficiently tested**.
 
 <p align="center">
-  <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-en.svg" alt="Buy me a coffee on Ko-fi"></a>
+  <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-banner.svg" alt="Support me on Ko-fi" width="223"></a>
 </p>
 
 **English** · [Deutsch](README.de.md)
@@ -23,8 +24,6 @@ and desktop, with a dark UI, in German and English.
 > Never expose it to the internet, and never forward its port on your router
 > (for example in the Fritz!Box/MyFritz app or via UPnP port mapping).
 > Reach it from outside only through your own VPN.
-
-If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://ko-fi.com/topse).
 
 ## Privacy
 

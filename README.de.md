@@ -5,13 +5,13 @@
 # locAIdash
 
 > [!WARNING]
-> **v0.3.0:** Hinzugefügte KI-Engines (Ollama, llama.cpp / llama-swap, LM Studio,
-> OpenAI-kompatibel), eigene Status-Kacheln, eine abschaltbare Sperre „nur eine
-> Engine“ und ein Router-Knopf für jeden Router sind **noch nicht ausreichend
-> getestet**.
+> locAIdash ist für **Basalt und Strata** gebaut und getestet. Die zusätzlichen
+> Engine-Typen (Ollama, llama.cpp / llama-swap, LM Studio, OpenAI-kompatibel),
+> eigene Status-Kacheln, die abschaltbare Sperre „nur eine Engine“ und der
+> Router-Knopf sind **experimentell und noch nicht ausreichend getestet**.
 
 <p align="center">
-  <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-de.svg" alt="Spendiere Topse einen Kaffee auf Ko-fi"></a>
+  <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-banner.svg" alt="Spendiere Topse einen Kaffee auf Ko-fi" width="223"></a>
 </p>
 
 [English](README.md) · **Deutsch**
@@ -24,8 +24,6 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 > herunterfahren. Niemals ins Internet stellen und niemals den Port am Router
 > freigeben (zum Beispiel in der Fritz!Box/MyFritz-App oder per UPnP-Portfreigabe).
 > Von unterwegs nur über das eigene VPN erreichen.
-
-Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](https://ko-fi.com/topse).
 
 ## Datenschutz
 
