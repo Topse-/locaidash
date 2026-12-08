@@ -33,3 +33,6 @@ password*.txt
 venv/
 # local test instance (config, data, certificate)
 .devdata/
+
+# local analysis scratch (never committed)
+.scratch/

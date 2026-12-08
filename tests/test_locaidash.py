@@ -1239,6 +1239,77 @@ class DeviceKeyAuth(unittest.TestCase):
             self.assertNotIn(secret, log)
         self.assertIn("Anmeldung per Geraetekey", log)
 
+    def sign_out_to_password_form(self, dev):
+        """Paired device signs out (sets the no-auto cookie) and lands on the password form."""
+        dev.req("GET", "/login")                                     # automatic key sign-in
+        boot = self.role_of(dev)
+        dev.post_json("/logout", {}, boot["csrf"])
+        st, _h, d = dev.req("GET", "/login")
+        self.assertEqual(st, 200)
+        self.assertIn(b'type="password"', d)
+        return boot
+
+    def test_five_failed_logins_lock_the_ip_with_429(self):
+        ad, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
+        self.pickup(ad)
+        self.sign_out_to_password_form(ad)
+        # one wrong attempt: 401 and it counts towards the per-IP counter
+        st, _h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": "wrong-" + self.pw})
+        self.assertEqual(st, 401)
+        self.assertEqual(len(L.FAILS[self.PHONE]), 1)
+        # five within 900 s lock this IP: even the correct password only gets 429 + hint
+        now = time.time()
+        L.FAILS[self.PHONE] = [now - 100 + i for i in range(5)]
+        for pw in ("wrong-" + self.pw, self.pw):
+            st, _h, d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": pw})
+            self.assertEqual(st, 429)
+            body = d.decode("utf-8", "replace")
+            self.assertTrue("Too many failed attempts" in body or "Zu viele Fehlversuche" in body, body[:200])
+        # once the attempts age out of the 900 s window the correct password works again
+        L.FAILS[self.PHONE] = [now - 901 + i for i in range(5)]
+        st, h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": self.pw})
+        self.assertEqual((st, h["location"]), (303, "/"))
+
+    def test_thirty_remote_fails_lock_every_remote_but_not_the_pc(self):
+        ad, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
+        self.pickup(ad)
+        self.sign_out_to_password_form(ad)
+        # 30 failures from (simulated) other remote IPs in the window lock all remote logins ...
+        L.GLOBAL_FAILS[:] = [time.time() - 10] * 30
+        self.assertEqual(L.FAILS.get(self.PHONE), None)              # ... this IP has no fails of its own
+        st, _h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": "wrong-" + self.pw})
+        self.assertEqual(st, 429)
+        # ... while the PC itself (loopback) is not affected by the global counter
+        pc2 = self.client("127.0.0.1")
+        st, _h, _d = pc2.req("GET", "/login")
+        self.assertEqual(st, 200)
+        st, h, _d = pc2.post_form("/login", {"lcsrf": pc2.jar["aib_lcsrf"], "password": self.pw})
+        self.assertEqual((st, h["location"]), (303, "/"))
+
+    def test_family_gets_403_on_admin_only_endpoints(self):
+        fam, pc, csrf = self.pair(self.TABLET, "family", "Familie")
+        self.pickup(fam)
+        fam.req("GET", "/login")                                     # key sign-in
+        boot = self.role_of(fam)
+        self.assertEqual(boot["role"], "family")
+        # reading: settings page and backup status are admin-only
+        st, _h, _d = fam.req("GET", "/settings")
+        self.assertEqual(st, 403)
+        st, _h, _d = fam.req("GET", "/api/backup")
+        self.assertEqual(st, 403)
+        # writing with a valid session CSRF still ends in 403 because of the role
+        st, _h, d = fam.post_json("/api/ui/hide", {"hide": []}, boot["csrf"])
+        self.assertEqual(st, 403)
+        self.assertFalse(json.loads(d)["ok"])
+        st, _h, d = fam.post_json("/api/speedtest", {}, boot["csrf"])  # family_can_speedtest is off by default
+        self.assertEqual(st, 403)
+        self.assertFalse(json.loads(d)["ok"])
+        # positive control: the PC itself gets through on the cheap endpoints
+        st, _h, _d = pc.req("GET", "/settings")
+        self.assertEqual(st, 200)
+        st, _h, _d = pc.req("GET", "/api/backup")
+        self.assertEqual(st, 200)
+
 
 
 class CaDownload(unittest.TestCase):

@@ -20,7 +20,8 @@ A small, self-hosted control panel for a Windows PC that runs local AI engines
 and desktop, with a dark UI, in German and English.
 
 > **Home network only.** locAIdash can start and stop services and shut down the PC.
-> Never expose it to the internet, and never forward its port on your router.
+> Never expose it to the internet, and never forward its port on your router
+> (for example in the Fritz!Box/MyFritz app or via UPnP port mapping).
 > Reach it from outside only through your own VPN.
 
 If this project is useful to you, you can [buy Topse a coffee on Ko-fi](https://ko-fi.com/topse).
@@ -520,7 +521,10 @@ the file pointed to by `password_file`.
 - 5 failed password attempts from one IP lock that IP for 15 minutes.
 - 30 failed password attempts overall lock all password sign-ins that are not from
   the PC itself for 15 minutes.
-- Sessions last 12 hours (`session_hours` in `config.json`).
+- Sessions last 12 hours (`session_hours` in `config.json`). They are kept in
+  memory only: when locAIdash restarts, all sign-ins are forgotten. Paired
+  devices then sign in again automatically with their key; the PC needs its
+  password again.
 - Cookies are HttpOnly, SameSite=Strict, and Secure.
 
 ## CSRF and browser protections
@@ -589,6 +593,10 @@ data in the first mail.
 
 "locAIdash" and the logo are not licensed for use as your own product name or branding.
 Modified versions must not be presented as the original.
+
+The project's composition and third-party notices (no bundled third-party code,
+licenses of the optional integrations) are documented in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Disclaimer
 The software is provided "as is". Liability is excluded as far as the

@@ -1358,7 +1358,9 @@ def pair_approve(pid: str, label: str, role: str = "admin") -> bool:
             return False
         token = secrets.token_urlsafe(32)
         d = devices_load()
-        dev = {"id": secrets.token_hex(6), "label": (label.strip() or p["label"])[:60], "hash": _sha(token),
+        # strip CR/LF from the admin-typed label so it cannot forge log lines
+        safe_label = (label or "").replace("\r", " ").replace("\n", " ")
+        dev = {"id": secrets.token_hex(6), "label": (safe_label.strip() or p["label"])[:60], "hash": _sha(token),
                "created": now_str(), "created_ip": p["ip"], "last_seen": "", "last_seen_ts": 0, "last_ip": p["ip"],
                "role": role if role in ROLES else "admin"}
         d["devices"].append(dev)

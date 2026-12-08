@@ -22,7 +22,8 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 
 > **Nur fürs Heimnetz.** locAIdash kann Dienste starten und stoppen und den PC
 > herunterfahren. Niemals ins Internet stellen und niemals den Port am Router
-> freigeben. Von unterwegs nur über das eigene VPN erreichen.
+> freigeben (zum Beispiel in der Fritz!Box/MyFritz-App oder per UPnP-Portfreigabe).
+> Von unterwegs nur über das eigene VPN erreichen.
 
 Wenn dir das Projekt hilft, kannst du [Topse auf Ko-fi einen Kaffee spendieren](https://ko-fi.com/topse).
 
@@ -553,7 +554,10 @@ es dient als optionaler Ersatz für Admin-Geräte. Ein langes Passwort verwenden
 - 5 falsche Passwort-Versuche von einer IP sperren diese IP für 15 Minuten.
 - 30 falsche Passwort-Versuche insgesamt sperren alle Passwort-Anmeldungen, die
   nicht vom PC selbst kommen, für 15 Minuten.
-- Sitzungen gelten 12 Stunden (`session_hours` in `config.json`).
+- Sitzungen gelten 12 Stunden (`session_hours` in `config.json`). Sie liegen nur
+  im Speicher: Nach einem Neustart von locAIdash sind alle Anmeldungen
+  vergessen. Gekoppelte Geräte melden sich danach automatisch mit ihrem
+  Schlüssel an; der PC braucht wieder sein Passwort.
 - Cookies sind HttpOnly, SameSite=Strict und Secure.
 
 ## CSRF und Browser-Schutz
@@ -623,6 +627,10 @@ vertraulichen Daten senden.
 
 „locAIdash“ und das Logo dürfen nicht als Name oder Marke eines eigenen Produkts
 verwendet werden. Geänderte Versionen dürfen nicht als Original ausgegeben werden.
+
+Die Zusammensetzung des Projekts und Hinweise zu Dritten (kein mitgelieferter
+Fremdcode, Lizenzen der optionalen Integrationen) stehen in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Haftung
 Die Software wird „wie sie ist“ bereitgestellt. Die Haftung ist ausgeschlossen,
