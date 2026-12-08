@@ -32,7 +32,7 @@ versioning: [SemVer](https://semver.org/).
 - **`AGENTS.md`**: install guide for AI coding agents (OpenCode, Claude Code, Codex, ...) that walks a
   non-technical user through installing locAIdash on Windows: prerequisites, `config.json`, password file,
   certificate and CA download for phones, Open WebUI scripts, first start, pairing (family devices get the
-  *Familie* role) and troubleshooting. Hard rules: nothing is exposed to the internet, no secrets are printed,
+  *Family* role) and troubleshooting. Hard rules: nothing is exposed to the internet, no secrets are printed,
   backups before changes, firewall and autostart only after asking. New README section "Install with an AI
   assistant" (EN/DE).
 - **Open WebUI templates** in `templates/open-webui/`: `start-owui.ps1`, `stop-owui.ps1` and
@@ -52,11 +52,11 @@ versioning: [SemVer](https://semver.org/).
   `basalt-model.py`) is reported at once with a pointer to `templates/` and AGENTS.md; an early exit shows the exit code and the
   log tail (same watched start as Open WebUI).
 - The model picker shows at a glance what is loaded: loaded models sort to the top of the list and are selected
-  automatically, so the closed picker displays the loaded model ("· geladen"). A manual pick is kept until the
+  automatically, so the closed picker displays the loaded model ("· loaded"). A manual pick is kept until the
   held-model state changes (load, unload or AI Full Stop). Entries are addressed by a stable key (engine + model)
   instead of the list position, so the selection can no longer shift when the list order changes.
 - **Dashboard home is now a tab layout**: the hero (performance rings, active model, AI Full Stop) stays above a tab
-  bar with five areas — Übersicht/Overview · Engines · Dienste/Services · Verlauf/History · Protokoll/Logs. Each tab
+  bar with five areas — Overview · Engines · Services · History · Logs. Each tab
   is a normally scrolling page that scales with the window width and with more engines; the phone accordion and the
   fixed desktop grid are gone. The last used tab is remembered. Message banners and the status card behave as before.
 - **Hide dashboard areas**: new `ui.hide` in `config.json` (list of `overview`, `engines`, `services`, `history`,
@@ -64,7 +64,7 @@ versioning: [SemVer](https://semver.org/).
   validated, `config.json` backup). A hidden area disappears from the tab bar; if all are hidden, only the hero
   remains. The home page reads the list from the server, so it applies to every device.
 - **OpenCode PC checks for a running model first** (fresh, uncached, engine-independent): if no model is loaded
-  anywhere it answers "Kein Modell laeuft - bitte zuerst ein Modell starten." and starts nothing. With a model it
+  anywhere it answers "No model is running - please start a model first." and starts nothing. With a model it
   passes `-Engine <id>` and `-Modell <name>` to the user's script (during a running load only `-Engine`), so the
   script no longer has to check, start or ask anything itself. Loading a model stays with the engine rows.
 - **Basalt 0.7 support**: a running Basalt server can only switch between models listed in the config file it
@@ -84,12 +84,12 @@ versioning: [SemVer](https://semver.org/).
   and returns its exit code plus the last log lines as soon as it ends early. The log always gets a header
   line, the dashboard's own Python variables (`PYTHONHOME`, `PYTHONPATH`, `VIRTUAL_ENV`) are not passed on,
   and a restart no longer stops a running Open WebUI if it cannot be started again.
-- Clicks that are rejected because another action is still running ("Es laeuft bereits eine Aktion") are now written
+- Clicks that are rejected because another action is still running ("Another action is running. Please wait.") are now written
   to the action log: before, such rejected clicks left no trace at all.
 - The "VRAM still occupied after Full Stop" banner no longer flashes during an intentional model start: the warning
   window closes at the start click instead of after loading finished, so a freshly loaded model is no longer mistaken
   for leftover VRAM.
-- The model picker no longer keeps a stale "· geladen" label: the dashboard now reloads the picker as soon as the
+- The model picker no longer keeps a stale "· loaded" label: the dashboard now reloads the picker as soon as the
   held-model state changes (AI Full Stop, engine buttons, or a load/unload done outside the dashboard), instead of
   only on page load and after picker actions.
 - The Basalt model list no longer empties after AI Full Stop: if `basalt-model.py` times out or crashes and delivers
@@ -132,7 +132,7 @@ versioning: [SemVer](https://semver.org/).
   Experimental, not yet sufficiently tested.
 - Experimental hint on the *Sources* page (EN/DE).
 - **Download the public CA certificate** from the pairing page, from `/devices`
-  and from the *Logs & links* / *Protokoll & Links* section on the dashboard
+  and from the *Logs & links* section on the dashboard
   (`/ca.crt`, `Content-Type: application/x-x509-ca-cert`). No login required (a new
   phone needs it before it can trust the site), but still limited to the configured
   LAN/VPN. Only the public CA file is served (default `data/tls/locaidash-ca.crt`,
