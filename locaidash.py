@@ -234,6 +234,21 @@ def log_action(msg: str) -> None:
         pass
 
 
+def open_bind_warning() -> str | None:
+    """Warning text when the Host-header check is off: allowed_hosts empty while
+    binding beyond loopback. Returns None when there is nothing to warn about."""
+    if ALLOWED_HOSTS:
+        return None
+    try:
+        if ipaddress.ip_address(BIND).is_loopback:
+            return None
+    except ValueError:
+        pass  # hostname or unusual value: treat as non-loopback and warn
+    return ("WARN: allowed_hosts is empty and the server binds to '" + BIND +
+            "' - the Host-header check (DNS-rebinding protection) is disabled. "
+            "Set allowed_hosts in config.json to the addresses/names you use.")
+
+
 def read_password() -> str:
     return PW_FILE.read_text(encoding="utf-8-sig").strip()
 
@@ -4561,6 +4576,13 @@ def main() -> None:
         def handle_error(self, request, client_address):
             pass
 
+    _w = open_bind_warning()
+    if _w:
+        log_action(_w)
+        try:
+            print(_w)
+        except Exception:
+            pass
     srv = _Srv((BIND, PORT), Handler)
     srv.daemon_threads = True
     if TLS_ENABLED:

@@ -560,13 +560,18 @@ es dient als optionaler Ersatz für Admin-Geräte. Ein langes Passwort verwenden
   Schlüssel an; der PC braucht wieder sein Passwort.
 - Cookies sind HttpOnly, SameSite=Strict und Secure.
 
+Die Passwortdatei liegt als Klartext auf der Platte. Sie gehört außerhalb des
+Repository-Ordners, und nur dein eigenes Windows-Konto soll sie lesen dürfen
+(z. B. mit `icacls <Datei> /inheritance:r /grant:r "%USERNAME%":F`).
+
 ## CSRF und Browser-Schutz
 
 - Jeder zustandsändernde POST braucht ein CSRF-Token der Sitzung.
 - Anmeldung und Kopplung nutzen ein Double-Submit-Token (`lcsrf`).
 - POSTs von anderen Origins werden abgelehnt.
 - Eine strenge Content-Security-Policy mit Script-Nonces pro Seite ist gesetzt.
-- `allowed_hosts` schützt vor DNS-Rebinding.
+- `allowed_hosts` schützt vor DNS-Rebinding. Halte die Liste aktuell: Ist sie
+  leer und locAIdash bindet an etwas anderes als localhost, warnt es beim Start.
 
 ## Ressourcenverbrauch
 

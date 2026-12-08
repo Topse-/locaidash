@@ -527,13 +527,19 @@ the file pointed to by `password_file`.
   password again.
 - Cookies are HttpOnly, SameSite=Strict, and Secure.
 
+The password file is plain text on disk. Keep it outside the repository folder
+and let only your own Windows account read it (for example with
+`icacls <datei> /inheritance:r /grant:r "%USERNAME%":F`).
+
 ## CSRF and browser protections
 
 - Every state-changing POST needs a per-session CSRF token.
 - Sign-in and pairing use a double-submit token (`lcsrf`).
 - Cross-origin POSTs are rejected.
 - A strict Content-Security-Policy with per-page script nonces is set.
-- `allowed_hosts` protects against DNS rebinding.
+- `allowed_hosts` protects against DNS rebinding. Keep it set to the
+  addresses and names you use: if it is empty and locAIdash binds to anything
+  other than localhost, it logs a warning at startup.
 
 ## Resource use
 

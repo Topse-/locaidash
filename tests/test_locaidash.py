@@ -92,6 +92,26 @@ class T(unittest.TestCase):
         self.assertEqual(L.device_role({"role": "root"}), "family")  # unknown -> least privilege
         self.assertEqual(L.ctx_role({"local": True, "device": None}), "admin")
 
+    def test_open_bind_warning(self):
+        old_h, old_b = L.ALLOWED_HOSTS, L.BIND
+        try:
+            L.ALLOWED_HOSTS = {"192.168.1.10"}
+            L.BIND = "0.0.0.0"
+            self.assertIsNone(L.open_bind_warning())        # hosts set -> no warning
+            L.ALLOWED_HOSTS = set()
+            L.BIND = "127.0.0.1"
+            self.assertIsNone(L.open_bind_warning())        # loopback only -> no warning
+            L.BIND = "::1"
+            self.assertIsNone(L.open_bind_warning())
+            L.BIND = "0.0.0.0"
+            w = L.open_bind_warning()
+            self.assertIsNotNone(w)                         # empty hosts + open bind -> warn
+            self.assertIn("allowed_hosts", w)
+            L.BIND = "192.168.1.10"
+            self.assertIsNotNone(L.open_bind_warning())     # LAN bind also warns
+        finally:
+            L.ALLOWED_HOSTS, L.BIND = old_h, old_b
+
     def test_dry_run_actions(self):
         saved_model = L._oc_pc_model                       # the plan shows -Engine/-Modell from a fresh check
         L._oc_pc_model = lambda: {"engine": "basalt", "name": "Qwen4-35B-A3B"}
