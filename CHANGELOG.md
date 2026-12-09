@@ -3,7 +3,16 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Backup selection dialog (admin only, optional)**: when `backup.options` in `config.json` maps the switches of
+  your backup script (`basalt_all`, `qwen_skip`, `wsl`), the backup button asks on every run what should be
+  backed up and passes the chosen switches to the script. Without `backup.options` the button starts the script
+  exactly as before; every run still gets its own dated folder and nothing is deleted automatically.
+
 ### Changed
+- READMEs (EN/DE): the feature section now shows every feature with a real screenshot (desktop and phone, German
+  and English captures in `docs/screenshots/`), grouped by topic, with "new in 0.4.0" tags; the mock image stays
+  only for the Overview tab.
 - READMEs (EN/DE): clear statement that the service scripts are **not installed automatically** — the user or an AI
   assistant copies the `templates/` scripts into the configured folders (`paths.tools_dir`, `paths.owui_dir`,
   `paths.basalt_root`); existing scripts are never overwritten. Added a template-to-target table and a prominent

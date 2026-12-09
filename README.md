@@ -85,12 +85,17 @@ and desktop, with a dark UI, in German and English.
 
 ## Screenshots
 
-Desktop (English) and phone (German). The screenshots are a demo of the UI with
-placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live system.
+The desktop dashboard on a home PC: the **Overview** tab with the live rings.
+The hero (rings, active model, AI Full Stop) stays visible on every tab. The
+interface is bilingual — the button in the top right switches between English
+and German. The screenshots of the other tabs (Engines, Services, History,
+Logs) appear with the matching feature below.
 
 <p align="center">
-  <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard" width="900">
+  <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard, Overview tab" width="900">
 </p>
+
+On the phone (the phone and device images use placeholder names and addresses):
 
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="locAIdash phone dashboard" width="360">
@@ -104,73 +109,151 @@ placeholder names and addresses (`your-pc`, `192.168.1.10`) — not a live syste
 
 ## Features
 
-- Live performance: dual rings for VRAM + RAM and GPU + CPU load, GPU temperature
-  and power draw (`nvidia-smi`).
-- **History graphs**: GPU temperature, power, load and RAM/VRAM over the last 1, 3
-  or 6 hours. Sampled every 30 s into a small ring buffer in `data/`; drawn as
-  inline SVG (no chart library, nothing loaded from the internet).
-- AI engines: Basalt (start / switch model / stop) and Strata (start / stop) with
-  a hard lock — only one engine may hold a model in VRAM.
-- **Custom status tiles (experimental, new in 0.3.0)**: show the state of your own
-  local services in the *Status* section (display only). See
-  [Custom status tiles](#custom-status-tiles-experimental).
-- **Added AI engines (experimental, new in 0.3.0)**: add Ollama (also WSL Ollama),
-  llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible server on the
-  *Sources* page. The hard lock covers all engines. See
-  [Added AI engines](#added-ai-engines-experimental).
-- **Model picker (Basalt)**: lists the models in `C:\basalt\models`, shows an
-  estimated VRAM need next to the free VRAM, and starts the chosen model with one
-  tap. If Strata holds a model, locAIdash asks first and then stops Strata before
-  Basalt starts — both engines never hold a model at the same time.
-- **Strata**: shows the model Strata is currently serving (read-only) and starts
-  the Strata app. The model is chosen in the Strata app itself: Strata's open API
-  only serves its current model, and locAIdash deliberately does not use the
-  Strata CLI or any unofficial API, so your app settings are never bypassed.
-- Currently loaded model with context size, plus a built-in speed test (tok/s)
+The dashboard opens with a **hero area** that stays visible on every tab: the
+performance rings, the active model and AI Full Stop. Below it, five **tabs**
+(new in 0.4.0) organize the rest — **Overview · Engines · Services · History ·
+Logs**. One area at a time, usable at any window size and with more engines;
+the last used tab is remembered. Areas can be hidden individually via
+`config.json` (key `ui.hide`, managed on the *Sources* page, card *Areas*).
+Each group below shows the matching tab.
+
+### Live values and overview
+
+- **Live performance** (`nvidia-smi`): dual rings for VRAM + RAM and GPU + CPU
+  load, GPU temperature and power draw, plus a small GPU-load sparkline.
+- **Active model** with context size and a built-in **speed test** (tok/s)
   against the active engine's OpenAI-compatible `/v1` endpoint. The last 50
-  results are stored locally in `data/speedtests.json` and shown as a history.
-- Services with traffic lights: Open WebUI, SearXNG and OpenCode server — green
-  (port open and HTTP answers), amber (port open, no proper answer), grey (off) —
-  each with start / restart / stop through the configured scripts. SearXNG also
-  has its own start button.
-- **OpenCode PC** (admin only): starts your interactive OpenCode script on the PC
-  itself in a visible window, with an engine pulldown (Basalt for now; the pulldown
-  stays for future engines). Uses your own `Basalt-opencode.ps1` from
-  `paths.tools_dir`; no templates ship for these. Optional project pulldown:
-  set `opencode_pc.projects_root` to a folder with one subfolder per project (plus
-  `opencode_pc.default_project` for the preselection); start then passes
-  `-Projekt <folder>` to your script, so it opens directly in the chosen project
-  (no folder dialog on the PC) and the last choice is remembered for phone and PC.
-- **Backup button** (admin only): runs your own backup script from `config.json`
-  after a confirmation and shows the last run and its result.
-- **AI Full Stop**: stops all AI services (and WSL if it is running) — for example
-  before gaming — and warns if VRAM is still in use afterwards.
-- Power: sleep, restart and shutdown (30 second delay, cancellable), each with
-  confirmation.
-- Read-only status of WSL, Odysseus, WSL SearXNG, and WSL Ollama (locAIdash never
-  starts WSL).
-- Log viewer (secrets are masked) and quick links.
-- **Tabs**: Übersicht · Engines · Services · History · Logs — one area at a time,
-  usable at any window size and with more engines; the last used tab is
-  remembered. The hero (performance rings, active model, AI Full Stop) stays
-  above the tab bar. Areas can be hidden via `config.json` (key `ui.hide`).
-- **Install as an app (PWA)** on the phone's home screen. The service worker caches
-  only the icons, the manifest and a static offline page; pages and API answers
-  behind the login are never cached.
-- **Roles**: each paired device is *admin* or *family* (see [Roles](#roles)).
-- **QR pairing**: the `/devices` page on the PC shows a QR code with a one-time link.
-- German and English, chosen from the browser language, with a manual toggle; also
-  for the messages that actions return.
-- Wake-on-LAN hint and a **router button** (new in 0.3.0, router-neutral): locAIdash
-  runs on the PC it controls, so it cannot wake that PC; use your router's
-  Wake-on-LAN function. Label and address of the router button are set on the
-  *Sources* page, only directly on the PC (`127.0.0.1`), with a `config.json`
-  backup (key `router`, for example `{"label": "Fritzbox", "url": "http://fritz.box"}`
-  or `{"label": "Router", "url": "http://192.168.1.1"}`). Only `http(s)` to a
-  private LAN address is accepted: RFC 1918 IPv4 (10.x, 172.16–31.x, 192.168.x),
-  `fritz.box`, `speedport.ip`, single-label names and `*.lan`, `*.home`, `*.local`,
-  `*.home.arpa`, `*.internal`. If nothing is set, only the generic hint is shown,
-  without a link. An existing `links.fritzbox` entry is taken over as "Fritzbox".
+  results are stored locally in `data/speedtests.json` and shown as a history
+  on the *History* tab.
+- **Status card** (*Overview* tab): read-only state of WSL, Odysseus, WSL
+  SearXNG and WSL Ollama, plus free disk space and uptime. The WSL rows only
+  appear when the optional **WSL module** is enabled (new in 0.4.0, off by
+  default); locAIdash never starts WSL itself.
+- **Custom status tiles (experimental, new in 0.3.0)**: show the state of your
+  own local services with a traffic light and response time (display only).
+  See [Custom status tiles](#custom-status-tiles-experimental).
+- **Last action** and **quick links** (admin only).
+
+### Engines
+
+<p align="center">
+  <img src="docs/screenshots/engines.png" alt="Engines tab" width="640">
+</p>
+<p align="center">
+  <sub><b>Engines</b> — model picker, Basalt, added engines and Strata</sub>
+</p>
+
+- **Model picker**: lists the models in `C:\basalt\models`, shows an estimated
+  VRAM need next to the free VRAM, and starts the chosen model with one tap.
+  Loaded models sort to the top and are preselected (new in 0.4.0). If Strata
+  holds a model, locAIdash asks first and then stops Strata before Basalt
+  starts — both engines never hold a model at the same time.
+- **Basalt**: start / switch model / stop. Supports Basalt 0.7 (new in 0.4.0):
+  models that need their own flags live in separate `basalt_config.<name>.json`
+  files, and the Basalt light tells the states apart — “Active” (model loaded),
+  “loading …” and “Server running, no model loaded”.
+- **Strata**: shows the model Strata is currently serving (read-only) and
+  starts the Strata app. The model is chosen in the Strata app itself: Strata's
+  open API only serves its current model, and locAIdash deliberately does not
+  use the Strata CLI or any unofficial API, so your app settings are never
+  bypassed.
+- **Hard lock**: only one engine may hold a model in VRAM. It can be switched
+  off for machines with enough VRAM (checkbox in the *Engines* tab or on the
+  *Sources* page, key `engine_exclusive`).
+- **Added AI engines (experimental, new in 0.3.0)**: add Ollama (also WSL
+  Ollama), llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible
+  server on the *Sources* page. The hard lock covers all engines. See
+  [Added AI engines](#added-ai-engines-experimental).
+
+### Services
+
+<p align="center">
+  <img src="docs/screenshots/services.png" alt="Services tab" width="640">
+</p>
+<p align="center">
+  <sub><b>Services</b> — Open WebUI, SearXNG, OpenCode, OpenCode PC, power and backup</sub>
+</p>
+
+- **Services with traffic lights**: Open WebUI, SearXNG and OpenCode server —
+  green (port open and HTTP answers), amber (port open, no proper answer),
+  grey (off) — each with start / restart / stop through the configured
+  scripts. SearXNG also has its own start button (new in 0.4.0): no restart
+  needed when it is simply off.
+- **Fail-fast buttons (new in 0.4.0)**: a missing script is reported at once
+  with a pointer to `templates/`; a script that exits early shows its exit
+  code and the last log lines instead of waiting three minutes.
+- **OpenCode PC (admin only, new in 0.4.0)**: starts your interactive OpenCode
+  script on the PC itself in a visible window, with an engine pulldown (Basalt
+  for now; the pulldown stays for future engines). It checks that a model is
+  loaded first and passes engine and model to your script. Uses your own
+  `Basalt-opencode.ps1` from `paths.tools_dir`; no templates ship for it.
+  Optional project pulldown: set `opencode_pc.projects_root` to a folder with
+  one subfolder per project (plus `opencode_pc.default_project` for the
+  preselection); start then passes `-Projekt <folder>` to your script, so it
+  opens directly in the chosen project (no folder dialog on the PC) and the
+  last choice is remembered for phone and PC.
+- **Backup button (admin only, optional)**: if nothing is configured, the
+  whole backup block stays hidden — back up however you like. With a `backup`
+  entry in `config.json` the button asks what should be backed up (a selection
+  dialog, if `backup.options` maps its switches) and shows the last run and
+  its result. *Experimental*: the dialog and the result display depend on your
+  own script's switches and its output; it is not guaranteed to work the same
+  way with every script.
+- **AI Full Stop** (hero): stops all AI services (and WSL if it is running) —
+  for example before gaming — and warns if VRAM is still in use afterwards.
+- **Power**: sleep, restart and shutdown (30 second delay, cancellable), each
+  with confirmation.
+- **Wake-on-LAN hint and router button** (new in 0.3.0, router-neutral):
+  locAIdash runs on the PC it controls, so it cannot wake that PC; use your
+  router's Wake-on-LAN function. Label and address of the router button are
+  set on the *Sources* page, only directly on the PC (`127.0.0.1`), with a
+  `config.json` backup (key `router`, for example
+  `{"label": "Fritzbox", "url": "http://fritz.box"}`). Only `http(s)` to a
+  private LAN address is accepted: RFC 1918 IPv4 (10.x, 172.16–31.x,
+  192.168.x), `fritz.box`, `speedport.ip`, single-label names and `*.lan`,
+  `*.home`, `*.local`, `*.home.arpa`, `*.internal`. If nothing is set, only
+  the generic hint is shown, without a link. An existing `links.fritzbox`
+  entry is taken over as "Fritzbox".
+
+### History
+
+<p align="center">
+  <img src="docs/screenshots/history.png" alt="History tab" width="640">
+</p>
+<p align="center">
+  <sub><b>History</b> — temperature, power, load and RAM/VRAM graphs, speed tests</sub>
+</p>
+
+- **History graphs**: GPU temperature, power, load and RAM/VRAM over the last
+  1, 3 or 6 hours. Sampled every 30 s into a small ring buffer in `data/`;
+  drawn as inline SVG (no chart library, nothing loaded from the internet).
+- **Speed-test history**: the last 50 results with a small graph.
+
+### Logs
+
+<p align="center">
+  <img src="docs/screenshots/logs.png" alt="Logs tab" width="640">
+</p>
+<p align="center">
+  <sub><b>Logs</b> — what the dashboard did, and the certificate download</sub>
+</p>
+
+- **Log viewer** (admin only): the action log and the service logs, secrets
+  are masked.
+- **Download certificate**: installs the public CA on the phone so the browser
+  warning disappears (see [HTTPS](#https)).
+
+### Phone and access
+
+- **Install as an app (PWA)** on the phone's home screen. The service worker
+  caches only the icons, the manifest and a static offline page; pages and API
+  answers behind the login are never cached. (Phone screenshot above.)
+- **Roles**: each paired device is *admin* or *family* (see
+  [Roles](#roles)).
+- **QR pairing**: the `/devices` page on the PC shows a QR code with a
+  one-time link (screenshot above).
+- **German and English**, chosen from the browser language, with a manual
+  toggle; also for the messages that actions return.
 
 ## Security model
 
@@ -589,7 +672,7 @@ See `config.example.json` for a complete template. Important keys:
 | `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs |
 | `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |
 | `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
-| `backup` | `script`, `args` and `target_dir` of your own backup script (optional) |
+| `backup` | `script`, `args` and `target_dir` of your own backup script (optional); `options` maps the backup dialog's checkboxes onto your script's switches (`basalt_all`, `qwen_skip`, `wsl`) |
 | `dry_run` | `true` = test mode, nothing is started or stopped |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |

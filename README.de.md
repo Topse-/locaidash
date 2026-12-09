@@ -87,12 +87,17 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 
 ## Screenshots
 
-Desktop (Englisch) und Phone (Deutsch). Die Bilder sind eine Demo der Oberfläche
-mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
+Das Desktop-Dashboard auf einem Heim-PC: der Tab *Übersicht* mit den Live-Ringen.
+Das Hero (Ringe, aktuelles Modell, AI Full Stop) bleibt auf jedem Tab sichtbar.
+Die Oberfläche ist zweisprachig — der Button oben rechts stellt auf Englisch oder
+Deutsch um. Die Screenshots der übrigen Tabs (Engines, Dienste, Verlauf,
+Protokoll) stehen unten bei der passenden Funktion.
 
 <p align="center">
-  <img src="docs/screenshots/desktop.png" alt="locAIdash Desktop-Dashboard" width="900">
+  <img src="docs/screenshots/desktop.png" alt="locAIdash Desktop-Dashboard, Tab Übersicht" width="900">
 </p>
+
+Auf dem Phone (die Phone- und Geräte-Bilder verwenden Platzhalter-Namen und -Adressen):
 
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="locAIdash auf dem Phone" width="360">
@@ -106,79 +111,158 @@ mit Platzhaltern (`your-pc`, `192.168.1.10`) — kein Live-System.
 
 ## Funktionen
 
-- Live-Leistung: Doppelringe für VRAM + RAM und GPU- + CPU-Last, GPU-Temperatur
-  und Aufnahme (`nvidia-smi`).
-- **Verlaufsgrafiken**: GPU-Temperatur, Aufnahme, Last und RAM/VRAM der letzten 1,
-  3 oder 6 Stunden. Alle 30 s in einen kleinen Ringpuffer in `data/` geschrieben;
-  als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts aus dem Internet).
-- AI-Engines: Basalt (Start / Modell wechseln / Stopp) und Strata (Start / Stopp)
-  mit einer harten Sperre — nur eine Engine darf ein Modell im VRAM halten.
+Das Dashboard startet mit einem **Hero-Bereich**, der auf jedem Tab sichtbar
+bleibt: die Leistungs-Ringe, das aktuelle Modell und AI Full Stop. Darunter
+organisieren fünf **Tabs** (neu in 0.4.0) den Rest — **Übersicht · Engines ·
+Dienste · Verlauf · Protokoll**. Ein Bereich nach dem anderen, bei jeder
+Fenstergröße und mit mehr Engines nutzbar; der zuletzt benutzte Tab bleibt
+gemerkt. Bereiche lassen sich einzeln per `config.json` ausblenden (Schlüssel
+`ui.hide`, verwaltet auf der Seite *Quellen*, Karte *Bereiche*).
+Die folgende Gruppe zeigt jeweils den passenden Tab.
+
+### Live-Werte und Übersicht
+
+- **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM und GPU- +
+  CPU-Last, GPU-Temperatur und Aufnahme, dazu ein kleiner GPU-Last-Sparkline.
+- **Aktuelles Modell** mit Kontextgröße und eingebautem **Speed-Test** (tok/s)
+  gegen den OpenAI-kompatiblen `/v1`-Endpunkt der aktiven Engine. Die letzten
+  50 Ergebnisse werden lokal in `data/speedtests.json` gespeichert und als
+  Verlauf im Tab *Verlauf* angezeigt.
+- **Status-Karte** (Tab *Übersicht*): nur lesender Zustand von WSL, Odysseus,
+  WSL SearXNG und WSL Ollama, dazu freier Speicher und Laufzeit. Die WSL-Zeilen
+  erscheinen nur, wenn das optionale **WSL-Modul** aktiviert ist (neu in
+  0.4.0, standardmäßig aus); locAIdash startet WSL niemals selbst.
 - **Eigene Status-Kacheln (experimentell, neu in 0.3.0)**: zeigen den Zustand
-  eigener lokaler Dienste im Bereich *Status* (nur Anzeige). Siehe
+  eigener lokaler Dienste mit Ampel und Antwortzeit (nur Anzeige). Siehe
   [Eigene Status-Kacheln](#eigene-status-kacheln-experimentell).
+- **Letzte Aktion** und **Schnell-Links** (nur Admin).
+
+### Engines
+
+<p align="center">
+  <img src="docs/screenshots/engines-de.png" alt="Tab Engines" width="640">
+</p>
+<p align="center">
+  <sub><b>Engines</b> — Modellauswahl, Basalt, hinzugefügte Engines und Strata</sub>
+</p>
+
+- **Modellauswahl**: listet die Modelle in `C:\basalt\models`, zeigt den
+  geschätzten VRAM-Bedarf neben dem freien VRAM und startet das gewählte Modell
+  mit einem Tippen. Geladene Modelle rücken nach oben und werden vorausgewählt
+  (neu in 0.4.0). Hält Strata gerade ein Modell, fragt locAIdash nach und stoppt
+  Strata, bevor Basalt startet — beide Engines halten nie gleichzeitig ein Modell.
+- **Basalt**: Start / Modell wechseln / Stopp. Unterstützt Basalt 0.7 (neu in
+  0.4.0): Modelle mit eigenen Flaggen liegen in separaten
+  `basalt_config.<name>.json`-Dateien, und die Basalt-Ampel unterscheidet die
+  Zustände — „Aktiv“ (Modell geladen), „lädt …“ und „Server läuft, kein Modell
+  geladen“.
+- **Strata**: zeigt das Modell, das Strata gerade bereitstellt (nur lesend), und
+  startet die Strata-App. Das Modell wählst du in der Strata-App selbst: Die
+  offene Schnittstelle von Strata bedient nur das aktuelle Modell, und
+  locAIdash nutzt bewusst weder die Strata-Kommandozeile noch eine inoffizielle
+  Schnittstelle, damit deine Einstellungen in der App nie umgangen werden.
+- **Harte Sperre**: nur eine Engine darf ein Modell im VRAM halten. Für Rechner
+  mit genug VRAM lässt sich die Sperre abschalten (Kästchen im Tab *Engines*
+  oder auf der Seite *Quellen*, Schlüssel `engine_exclusive`).
 - **Hinzugefügte KI-Engines (experimentell, neu in 0.3.0)**: Ollama (auch WSL
   Ollama), llama.cpp-Server, llama-swap, LM Studio oder einen beliebigen
-  OpenAI-kompatiblen Server auf der Seite *Quellen* hinzufügen. Die harte Sperre
-  gilt für alle Engines. Siehe [Hinzugefügte KI-Engines](#hinzugefügte-ki-engines-experimentell).
-- **Modellauswahl (Basalt)**: listet die Modelle in `C:\basalt\models`, zeigt den
-  geschätzten VRAM-Bedarf neben dem freien VRAM und startet das gewählte Modell
-  mit einem Tippen. Hält Strata gerade ein Modell, fragt locAIdash nach und stoppt
-  Strata, bevor Basalt startet — beide Engines halten nie gleichzeitig ein Modell.
-- **Strata**: zeigt das Modell, das Strata gerade bereitstellt (nur lesend), und
-  startet die Strata-App. Das Modell wählst du in der Strata-App selbst: Die offene
-  Schnittstelle von Strata bedient nur das aktuelle Modell, und locAIdash nutzt
-  bewusst weder die Strata-Kommandozeile noch eine inoffizielle Schnittstelle,
-  damit deine Einstellungen in der App nie umgangen werden.
-- Aktuell geladenes Modell mit Kontextgröße, dazu ein integrierter Speed-Test
-  (tok/s) gegen den OpenAI-kompatiblen `/v1`-Endpunkt der aktiven Engine. Die
-  letzten 50 Ergebnisse werden lokal in `data/speedtests.json` gespeichert und als
-  Verlauf angezeigt.
-- Dienste mit Ampel: Open WebUI, SearXNG und OpenCode-Server — grün (Port offen und
-  HTTP antwortet), gelb (Port offen, keine richtige Antwort), grau (aus) — jeweils
-  mit Start / Neustart / Stopp über die konfigurierten Skripte. SearXNG hat
-  zusätzlich einen eigenen Start-Knopf.
-- **OpenCode PC** (nur Admin): startet dein interaktives OpenCode-Skript auf dem PC
-  selbst in einem eigenen Fenster, mit Engine-Auswahl (vorerst nur Basalt; das
-  Dropdown bleibt für künftige Engines). Nutzt dein eigenes `Basalt-opencode.ps1`
-  aus `paths.tools_dir`; dafür gibt es keine Vorlagen.
-  Optionales Projekt-Pulldown: setze `opencode_pc.projects_root` auf einen Ordner
-  mit je einem Unterordner pro Projekt (plus `opencode_pc.default_project` für die
-  Vorauswahl); der Start gibt dann `-Projekt <Ordner>` an dein Skript weiter, das
-  direkt im gewählten Projekt startet (kein Ordner-Dialog am PC). Die letzte
-  Auswahl wird gemerkt – gleiche Vorauswahl am Phone und am PC.
-- **Sicherungs-Knopf** (nur Admin): startet nach Rückfrage dein eigenes
-  Sicherungsskript aus `config.json` und zeigt den letzten Lauf mit Ergebnis.
-- **AI Full Stop**: stoppt alle AI-Dienste (und WSL, falls es läuft) — zum Beispiel
-  vor dem Spielen — und warnt, wenn danach noch VRAM belegt ist.
-- Energie: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
+  OpenAI-kompatiblen Server auf der Seite *Quellen* hinzufügen. Die harte
+  Sperre gilt für alle Engines. Siehe
+  [Hinzugefügte KI-Engines](#hinzugefügte-ki-engines-experimentell).
+
+### Dienste
+
+<p align="center">
+  <img src="docs/screenshots/services-de.png" alt="Tab Dienste" width="640">
+</p>
+<p align="center">
+  <sub><b>Dienste</b> — Open WebUI, SearXNG, OpenCode, OpenCode PC, Energie und Sicherung</sub>
+</p>
+
+- **Dienste mit Ampel**: Open WebUI, SearXNG und OpenCode-Server — grün (Port
+  offen und HTTP antwortet), gelb (Port offen, keine richtige Antwort), grau
+  (aus) — jeweils mit Start / Neustart / Stopp über die konfigurierten Skripte.
+  SearXNG hat zusätzlich einen eigenen Start-Knopf (neu in 0.4.0): kein
+  Neustart nötig, wenn es einfach aus ist.
+- **Fail-fast-Knöpfe (neu in 0.4.0)**: ein fehlendes Skript wird sofort mit
+  einem Hinweis auf `templates/` gemeldet; ein Skript, das früh endet, zeigt
+  seinen Exit-Code und die letzten Log-Zeilen, statt drei Minuten zu warten.
+- **OpenCode PC** (nur Admin, neu in 0.4.0): startet dein interaktives
+  OpenCode-Skript auf dem PC selbst in einem eigenen Fenster, mit
+  Engine-Auswahl (vorerst nur Basalt; das Dropdown bleibt für künftige Engines).
+  Es prüft zuerst, dass ein Modell geladen ist, und gibt Engine und Modell an
+  dein Skript weiter. Nutzt dein eigenes `Basalt-opencode.ps1` aus
+  `paths.tools_dir`; dafür gibt es keine Vorlagen.
+  Optionales Projekt-Pulldown: setze `opencode_pc.projects_root` auf einen
+  Ordner mit je einem Unterordner pro Projekt (plus
+  `opencode_pc.default_project` für die Vorauswahl); der Start gibt dann
+  `-Projekt <Ordner>` an dein Skript weiter, das direkt im gewählten Projekt
+  startet (kein Ordner-Dialog am PC). Die letzte Auswahl wird gemerkt – gleiche
+  Vorauswahl am Phone und am PC.
+- **Sicherungs-Knopf** (nur Admin, optional): Ist nichts konfiguriert, bleibt
+  der ganze Sicherungs-Block versteckt — sichere dann, wie es dir passt. Mit
+  einem `backup`-Eintrag in `config.json` fragt der Knopf, was gesichert werden
+  soll (Auswahl-Dialog, wenn `backup.options` dessen Schalter zuordnet), und
+  zeigt den letzten Lauf mit Ergebnis. *Experimentell*: Dialog und
+  Ergebnisanzeige hängen von den Schaltern und der Ausgabe deines eigenen
+  Skripts ab — bei jedem Skript ist es nicht garantiert gleich.
+- **AI Full Stop** (Hero): stoppt alle AI-Dienste (und WSL, falls es läuft) —
+  zum Beispiel vor dem Spielen — und warnt, wenn danach noch VRAM belegt ist.
+- **Energie**: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
   abbrechbar), jeweils mit Bestätigung.
-- Nur-Lese-Status von WSL, Odysseus, WSL SearXNG und WSL Ollama (locAIdash startet
-  WSL niemals selbst).
-- Protokollansicht (Geheimnisse werden maskiert) und Schnell-Links.
-- **Tabs**: Übersicht · Engines · Dienste · Verlauf · Protokoll — ein Bereich
-  nach dem anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar; der
-  zuletzt benutzte Tab bleibt gemerkt. Das Hero (Leistung, aktuelles Modell,
-  AI Full Stop) bleibt über der Tab-Leiste sichtbar. Bereiche lassen sich per
-  `config.json` ausblenden (Schlüssel `ui.hide`).
-- **Als App installieren (PWA)** auf dem Startbildschirm des Phones. Der Service
-  Worker speichert nur die Icons, das Manifest und eine statische Offline-Seite;
-  Seiten und API-Antworten hinter der Anmeldung werden nie zwischengespeichert.
-- **Rollen**: Jedes gekoppelte Gerät ist *Admin* oder *Familie* (siehe [Rollen](#rollen)).
-- **QR-Kopplung**: Die Seite `/devices` am PC zeigt einen QR-Code mit Einmal-Link.
-- Deutsch und Englisch, je nach Browsersprache, mit Umschalter; auch für die
-  Rückmeldungen von Aktionen.
 - Hinweis zu Wake-on-LAN und **Router-Knopf** (neu in 0.3.0, für jeden Router):
   locAIdash läuft auf dem PC, den es steuert, und kann ihn daher nicht aufwecken;
   nutze dafür die Wake-on-LAN-Funktion deines Routers. Name und Adresse des
   Router-Knopfs legst du auf der Seite *Quellen* fest, nur direkt am PC
   (`127.0.0.1`), mit Sicherung von `config.json` (Schlüssel `router`, z. B.
-  `{"label": "Fritzbox", "url": "http://fritz.box"}` oder
-  `{"label": "Router", "url": "http://192.168.1.1"}`). Erlaubt ist nur `http(s)` zu
-  einer privaten LAN-Adresse: RFC-1918-IPv4 (10.x, 172.16–31.x, 192.168.x),
+  `{"label": "Fritzbox", "url": "http://fritz.box"}`). Erlaubt ist nur `http(s)`
+  zu einer privaten LAN-Adresse: RFC-1918-IPv4 (10.x, 172.16–31.x, 192.168.x),
   `fritz.box`, `speedport.ip`, einteilige Namen sowie `*.lan`, `*.home`, `*.local`,
-  `*.home.arpa`, `*.internal`. Ist nichts eingetragen, erscheint nur der allgemeine
-  Hinweis ohne Link. Ein vorhandener Eintrag `links.fritzbox` wird als „Fritzbox“
-  übernommen.
+  `*.home.arpa`, `*.internal`. Ist nichts eingetragen, erscheint nur der
+  allgemeine Hinweis ohne Link. Ein vorhandener Eintrag `links.fritzbox` wird
+  als „Fritzbox“ übernommen.
+
+### Verlauf
+
+<p align="center">
+  <img src="docs/screenshots/history-de.png" alt="Tab Verlauf" width="640">
+</p>
+<p align="center">
+  <sub><b>Verlauf</b> — Diagramme zu Temperatur, Aufnahme, Last und RAM/VRAM, Speed-Tests</sub>
+</p>
+
+- **Verlaufsgrafiken**: GPU-Temperatur, Aufnahme, Last und RAM/VRAM der letzten
+  1, 3 oder 6 Stunden. Alle 30 s in einen kleinen Ringpuffer in `data/`
+  geschrieben; als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts
+  aus dem Internet).
+- **Speed-Test-Verlauf**: die letzten 50 Ergebnisse mit kleinem Diagramm.
+
+### Protokoll
+
+<p align="center">
+  <img src="docs/screenshots/logs.png" alt="Tab Protokoll" width="640">
+</p>
+<p align="center">
+  <sub><b>Protokoll</b> — was das Dashboard getan hat, und der Zertifikat-Download (hier auf Englisch)</sub>
+</p>
+
+- **Protokollansicht** (nur Admin): das Aktions-Protokoll und die
+  Dienst-Protokolle, Geheimnisse werden maskiert.
+- **Zertifikat herunterladen**: installiert das öffentliche CA-Zertifikat auf
+  dem Phone, damit die Browser-Warnung entfällt (siehe [HTTPS](#https)).
+
+### Phone und Zugang
+
+- **Als App installieren (PWA)** auf dem Startbildschirm des Phones. Der Service
+  Worker speichert nur die Icons, das Manifest und eine statische Offline-Seite;
+  Seiten und API-Antworten hinter der Anmeldung werden nie zwischengespeichert.
+  (Phone-Screenshot oben.)
+- **Rollen**: jedes gekoppelte Gerät ist *Admin* oder *Familie* (siehe
+  [Rollen](#rollen)).
+- **QR-Kopplung**: die Seite `/devices` am PC zeigt einen QR-Code mit
+  Einmal-Link (Screenshot oben).
+- **Deutsch und Englisch**, je nach Browsersprache, mit Umschalter; auch für die
+  Rückmeldungen von Aktionen.
 
 ## Sicherheitsmodell
 
@@ -621,7 +705,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken |
 | `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |
 | `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
-| `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional) |
+| `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional); `options` ordnet die Haken des Sicherungs-Dialogs den Schaltern deines Skripts zu (`basalt_all`, `qwen_skip`, `wsl`) |
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
