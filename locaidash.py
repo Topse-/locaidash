@@ -204,6 +204,12 @@ BACKUP_CFG = CFG.get("backup") or {}
 BACKUP_SCRIPT = _x(BACKUP_CFG["script"]) if BACKUP_CFG.get("script") else None
 BACKUP_ARGS = [str(a) for a in (BACKUP_CFG.get("args") or [])]
 BACKUP_DIR = _x(BACKUP_CFG["target_dir"]) if BACKUP_CFG.get("target_dir") else None
+# Optional: map the backup dialog's three checkboxes onto the backup script's own switches.
+# Keys: "basalt_all" (checked = all Basalt models), "qwen_skip" (unchecked = skip the Qwen
+# models), "wsl" (checked = include WSL). Only switches listed here are ever passed to the
+# script. Without this block the button just runs the script with the fixed args as before.
+_opts = BACKUP_CFG.get("options")
+BACKUP_OPTIONS = {str(k): str(v) for k, v in _opts.items()} if isinstance(_opts, dict) else {}
 # QR pairing: host name the phone uses to reach this PC (default: first non-local allowed host)
 PAIR_HOST = str(CFG.get("pair_host") or "").strip().lower()
 
@@ -2233,15 +2239,16 @@ def backup_status() -> dict:
     st = backup_state_load()
     running = bool(st.get("running")) and bool(st.get("pid")) and _pid_alive(int(st["pid"]))
     return {"configured": bool(BACKUP_SCRIPT and BACKUP_SCRIPT.exists()), "running": running,
+            "options": bool(BACKUP_OPTIONS),
             "last_run": {k: st.get(k) for k in ("started", "finished", "exit_code", "errors", "minutes", "result")}
             if st.get("started") else None,
             "last_snapshot": backup_last_snapshot(), "dry_run": DRY_RUN}
 
 
-def backup_cmd() -> list[str]:
+def backup_cmd(extra: list[str] | None = None) -> list[str]:
     # -NonInteractive: the script ends with Read-Host; without a console that call fails harmlessly
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-            "-File", str(BACKUP_SCRIPT), *BACKUP_ARGS]
+            "-File", str(BACKUP_SCRIPT), *(BACKUP_ARGS + list(extra or []))]
 
 
 def _backup_watch(proc: subprocess.Popen, logf: Path, fh) -> None:
@@ -2268,14 +2275,25 @@ def _backup_watch(proc: subprocess.Popen, logf: Path, fh) -> None:
     log_action(result)
 
 
-def act_backup() -> dict:
+def act_backup(body: dict | None = None) -> dict:
     if not BACKUP_SCRIPT or not BACKUP_SCRIPT.exists():
         return {"ok": False, "message": "Sicherungsskript nicht konfiguriert oder nicht gefunden."}
+    # Per-run selection from the UI dialog. Only switches listed in backup.options
+    # (config) are passed to the script; everything else in the body is ignored.
+    opts = (body or {}).get("backup_opts")
+    extra: list[str] = []
+    if BACKUP_OPTIONS and isinstance(opts, dict):
+        if opts.get("basalt_all") and BACKUP_OPTIONS.get("basalt_all"):
+            extra.append(BACKUP_OPTIONS["basalt_all"])
+        if not opts.get("qwen", True) and BACKUP_OPTIONS.get("qwen_skip"):
+            extra.append(BACKUP_OPTIONS["qwen_skip"])
+        if opts.get("wsl") and BACKUP_OPTIONS.get("wsl"):
+            extra.append(BACKUP_OPTIONS["wsl"])
     with _BACKUP_LOCK:
         st = backup_state_load()
         if st.get("running") and st.get("pid") and _pid_alive(int(st["pid"])):
             return {"ok": False, "message": "Eine Sicherung laeuft bereits."}
-        cmd = backup_cmd()
+        cmd = backup_cmd(extra)
         if DRY_RUN:
             return {"ok": True, "dry_run": True, "plan": [subprocess.list2cmdline(cmd)],
                     "message": "DRY-RUN: Aktion backup wuerde jetzt ausgefuehrt. Nichts wurde geaendert.\n> "
@@ -2730,7 +2748,7 @@ ACTIONS = {
     "searxng_stop": lambda b: act_searxng("stop"),
     "stop_all": lambda b: act_stop_all(),
     "model_start": act_model_start,
-    "backup": lambda b: act_backup(),
+    "backup": lambda b: act_backup(b),
     "engine_unload": act_engine_unload,
     "engine_load": act_engine_load,
     "power_standby": lambda b: act_power("standby"),

@@ -126,6 +126,15 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .wol{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5}.wol strong{color:var(--text)}
 .bk{margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)}.bk .btn{width:100%}
 .bk-txt{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line;font-variant-numeric:tabular-nums}
+.dlg-wrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
+.dlg{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
+.dlg h3{font-size:15px;margin-bottom:6px}
+.dlg-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line2);cursor:pointer}
+.dlg-row input{width:20px;height:20px;margin-top:2px;accent-color:var(--cyan);flex:none}
+.dlg-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dlg-txt small{font-size:12px;color:var(--muted)}
+.dlg-note{font-size:12px;color:var(--muted);margin-top:10px}
+.dlg-btns{display:flex;gap:8px;margin-top:12px}.dlg-btns .btn{flex:1}
 .picker{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line2)}.picker .btn{width:100%}
 .est{font-size:12px;color:var(--muted);margin:-2px 0 6px;font-variant-numeric:tabular-nums}.est.bad{color:var(--amber)}
 .vbar{position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-bottom:8px;display:flex}
@@ -333,10 +342,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
         <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
       </div>
       <div class="wol" id="wol"><strong data-i18n="wol_t">PC aus?</strong> <span data-i18n="wol_txt">locAIdash läuft auf diesem PC und kann ihn nicht selbst aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.</span> <a id="wolLink" hidden target="_blank" rel="noopener noreferrer"></a></div>
-      <div class="bk">
+      <div class="bk" id="bkCard" hidden>
         <div class="engine-h"><h3 data-i18n="bk_t">Sicherung</h3><span class="pill" id="bkPill">–</span></div>
         <div class="bk-txt" id="bkTxt"></div>
-        <button class="btn btn-cyan" type="button" id="bkBtn" data-act="backup" data-confirm="c_backup" data-i18n="bk_btn">Sicherung starten</button>
+        <button class="btn btn-cyan" type="button" id="bkBtn" data-i18n="bk_btn">Sicherung starten</button>
       </div>
     </div>
   </section>
@@ -369,6 +378,24 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
     </div>
   </section>
   <div class="foot" id="foot"></div>
+</div>
+<!-- Backup selection dialog ("what should be backed up?"), opened by the backup button -->
+<div class="dlg-wrap" id="bkDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="bkDlgT">
+    <h3 id="bkDlgT" data-i18n="bk_dlg_t">Was soll gesichert werden?</h3>
+    <label class="dlg-row"><input type="checkbox" id="bkBasalt">
+      <span class="dlg-txt"><b data-i18n="bk_basalt">Basalt-Modelle</b><small data-i18n="bk_basalt_d">Ohne Haken nur Gemma (Standard). Mit Haken alle *.basalt-Dateien – deutlich größerer Lauf.</small></span></label>
+    <label class="dlg-row"><input type="checkbox" id="bkStrata" checked>
+      <span class="dlg-txt"><b data-i18n="bk_strata">Strata-Modelle</b><small data-i18n="bk_strata_d">Qwen-Modelle mitichern (Standard). Ohne Haken ein schnellerer, kleinerer Lauf.</small></span></label>
+    <label class="dlg-row"><input type="checkbox" id="bkWsl">
+      <span class="dlg-txt"><b data-i18n="bk_wsl">WSL komplett</b><small data-i18n="bk_wsl_d">Nur ankreuzen, wenn die WSL-Distro vorher gestoppt ist. Landet in einem eigenen Ordner.</small></span></label>
+    <p class="dlg-note" data-i18n="bk_dlg_note">Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.</p>
+    <p class="dlg-note" data-i18n="bk_exp">Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.</p>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="bkDlgCancel" data-i18n="dlg_cancel">Abbrechen</button>
+      <button class="btn btn-cyan" type="button" id="bkDlgGo" data-i18n="bk_btn">Sicherung starten</button>
+    </div>
+  </div>
 </div>
 <script nonce="__NONCE__">
 (function(){
@@ -409,6 +436,13 @@ const I18N = {
   bk_last:"Letzte Sicherung: {a} · {r}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
   bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
   c_backup:"Sicherung jetzt starten? Das kopiert Konfiguration und Modelle auf das Sicherungslaufwerk und kann lange dauern.",
+  bk_dlg_t:"Was soll gesichert werden?",
+  bk_basalt:"Basalt-Modelle",bk_basalt_d:"Ohne Haken nur Gemma (Standard). Mit Haken alle *.basalt-Dateien – deutlich größerer Lauf.",
+  bk_strata:"Strata-Modelle",bk_strata_d:"Qwen-Modelle mitichern (Standard). Ohne Haken ein schnellerer, kleinerer Lauf.",
+  bk_wsl:"WSL komplett",bk_wsl_d:"Nur ankreuzen, wenn die WSL-Distro vorher gestoppt ist. Landet in einem eigenen Ordner.",
+  bk_dlg_note:"Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.",
+  bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
+  dlg_cancel:"Abbrechen",
   pick_t:"Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
@@ -449,6 +483,13 @@ const I18N = {
   bk_last:"Last backup: {a} · {r}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
   bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
   c_backup:"Start the backup now? It copies configuration and models to the backup drive and can take a long time.",
+  bk_dlg_t:"What should be backed up?",
+  bk_basalt:"Basalt models",bk_basalt_d:"Unchecked: Gemma only (default). Checked: all *.basalt files – a much bigger run.",
+  bk_strata:"Strata models",bk_strata_d:"Include the Qwen models (default). Unchecked: a faster, smaller run.",
+  bk_wsl:"WSL (complete)",bk_wsl_d:"Only check this if the WSL distro is stopped first. It goes into its own folder.",
+  bk_dlg_note:"Configuration, scripts and the secret vault are always included. Every run creates a new dated folder.",
+  bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
+  dlg_cancel:"Cancel",
   pick_t:"Choose model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
@@ -774,13 +815,16 @@ function renderEngines(list){
 }
 
 // ---- backup status
-let bkData = null;
+let bkData = null, bkHasOptions = false;
 function renderBackup(){
   const b = bkData; if (!b) return;
+  // No backup configured -> the whole block (including the button) stays hidden.
+  $("bkCard").hidden = !b.configured;
+  if (!b.configured) return;
+  bkHasOptions = !!b.options;
   const pill = $("bkPill"), lines = [];
   pill.className = "pill";
   const res = x => x == null ? t("bk_unknown") : x === 0 ? t("bk_clean") : t("bk_err", {n: x});
-  if (!b.configured) lines.push(t("bk_nocfg"));
   if (b.last_snapshot) lines.push(t("bk_last", {a: b.last_snapshot.at, r: res(b.last_snapshot.errors)}) + (b.last_snapshot.minutes ? t("bk_min", {m: b.last_snapshot.minutes}) : ""));
   if (b.last_run && b.last_run.finished) lines.push(t("bk_run", {s: b.last_run.started, r: res(b.last_run.errors) + " (exit " + b.last_run.exit_code + ")"}));
   $("bkTxt").textContent = lines.join("\n");
@@ -791,6 +835,28 @@ function renderBackup(){
 }
 async function loadBackup(){ if (BOOT.role !== "admin") return; try { bkData = await api("/api/backup"); renderBackup(); } catch(e) {} }
 setInterval(() => { if (!document.hidden) loadBackup(); }, 60000);
+
+// ---- backup selection dialog: ask what to back up, then send the chosen switches.
+// Only used when backup.options is configured; otherwise the button asks once and
+// runs the script with its fixed args (old behaviour).
+function bkRun(opts){
+  const b = $("bkBtn"); b.disabled = true; msg(t("working"));
+  api("/api/action", opts ? {action: "backup", backup_opts: opts} : {action: "backup"})
+    .then(r => msg(r.message || JSON.stringify(r), r.ok))
+    .catch(() => msg(t("err_conn"), false))
+    .finally(() => { pollM(); pollS(true); loadBackup(); });
+}
+$("bkBtn").addEventListener("click", () => {
+  if (bkHasOptions) { $("bkDlg").hidden = false; return; }
+  if (confirm(t("c_backup"))) bkRun(null);
+});
+$("bkDlgCancel").addEventListener("click", () => { $("bkDlg").hidden = true; });
+$("bkDlg").addEventListener("click", e => { if (e.target === $("bkDlg")) $("bkDlg").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("bkDlg").hidden) $("bkDlg").hidden = true; });
+$("bkDlgGo").addEventListener("click", () => {
+  $("bkDlg").hidden = true;
+  bkRun({basalt_all: $("bkBasalt").checked, qwen: $("bkStrata").checked, wsl: $("bkWsl").checked});
+});
 
 let spData = null;
 function renderSpeedHist(){
