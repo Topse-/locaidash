@@ -240,6 +240,12 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
 <p align="center">
   <sub><b>Gear menu</b> — all entries fully visible on the phone</sub>
 </p>
+<p align="center">
+  <img src="docs/screenshots/chat-picker.png" alt="File picker at the chat input (German interface in this shot): the chat's stored documents listed for the next message" width="700">
+</p>
+<p align="center">
+  <sub><b>File picker</b> — the chat's stored documents, right at the input</sub>
+</p>
 
 - **Streaming**: answers arrive token by token and the stop button aborts the
   run. Per answer the tab shows engine/model, tokens, tok/s and the time to the

@@ -3,6 +3,8 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.5.0] - 2026-12-13
 ### Added
 - **Chat: attachment archive (Verlauf-Ablage)**: a chat's attachments (documents and
   images) are now kept in the chat folder (`data/chats/<id>/attachments/`) and stay
@@ -15,12 +17,9 @@ versioning: [SemVer](https://semver.org/).
   directly, a bare pick („die zweite") keeps the topic of the previous
   question for the search, and a file picker next to the chat input lets the
   user pick the stored document for the next message. Images are stored as
-  original files and named
-  in the honest marker line — their bytes are never re-sent. Admin chats only; family
-  chats stay in the browser and nothing is stored server-side.
-
-## [0.5.0] - 2026-12-13
-### Added
+  original files and named in the honest marker line — their bytes are never
+  re-sent. Admin chats only; family chats stay in the browser and nothing is
+  stored server-side.
 - **Native chat tab** (between Services and History): talk directly to the model that
   is loaded right now (Basalt → Strata → added engines) without Open WebUI. Streaming
   answers with a stop button and per-answer stats (tokens, tok/s, time to first token),
@@ -93,8 +92,8 @@ versioning: [SemVer](https://semver.org/).
   letting an AI coding agent install locAIdash using the repo's own
   `AGENTS.md` instructions, with a link to the detailed section.
 - READMEs (EN/DE): the chat feature section gains screenshots (PC chat view,
-  phone gear menu) and documents the new gear toggles, the temperature slider
-  and the large-document pipeline.
+  phone gear menu, file picker) and documents the new gear toggles, the
+  temperature slider, the large-document pipeline and the attachment archive.
 - READMEs (EN/DE): the feature section now shows every feature with a real screenshot (desktop and phone, German
   and English captures in `docs/screenshots/`), grouped by topic, with "new in 0.4.0" tags; the mock image stays
   only for the Overview tab.

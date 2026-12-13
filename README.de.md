@@ -246,6 +246,12 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
 <p align="center">
   <sub><b>Zahnrad-Menü</b> — alle Einträge am Phone komplett sichtbar</sub>
 </p>
+<p align="center">
+  <img src="docs/screenshots/chat-picker.png" alt="Datei-Wähler an der Chat-Eingabe: die abgelegten Dokumente des Chats für die nächste Nachricht" width="700">
+</p>
+<p align="center">
+  <sub><b>Datei-Wähler</b> — die abgelegten Dokumente des Chats direkt an der Eingabe</sub>
+</p>
 
 - **Streaming**: Antworten kommen Token für Token; der Stopp-Knopf bricht den
   Lauf ab. Pro Antwort zeigt der Tab Engine/Modell, Tokens, tok/s und die Zeit
