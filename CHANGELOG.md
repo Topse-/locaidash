@@ -39,9 +39,10 @@ versioning: [SemVer](https://semver.org/).
   questions search the news category first), shows a small note with the hit count
   or a clear error message, and lists the sources as links below the answer
   (needs the `json` format enabled in SearXNG);
-  the image button appears only for models listed in the new `chat.vision_models`.
-  New config section `chat` (`vision_models`, `searxng_url`, `family`). One answer at
-  a time (busy hint, no queue); LAN/VPN only.
+  the image button appears only for models listed in the new `chat.vision_models`
+  (accepted formats: `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, max 8 MB
+  each). New config section `chat` (`vision_models`, `searxng_url`, `family`).
+  One answer at a time (busy hint, no queue); LAN/VPN only.
 - **Chat tab: gear menu, memory and documents**: the ⚙ menu collects the per-chat
   prompt (admin only), the chat folder, the web-search *sources* filter
   (preferred/excluded sites, normalised to bare hostnames), a *Memory* list to
