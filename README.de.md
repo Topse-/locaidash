@@ -343,7 +343,8 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   und den vorgeschlagenen Chip antippen für ä/ö/ü — im Chat-Eingabefeld, im
   Prompt-Feld und im Memory-Textfeld. Ersetzt wird nie automatisch.
 - **Bilder**: Der Bild-Knopf erscheint nur, wenn das geladene Modell in
-  `chat.vision_models` in `config.json` steht.
+  `chat.vision_models` in `config.json` steht. Akzeptiert werden `.jpg`,
+  `.jpeg`, `.png`, `.gif`, `.webp` und `.bmp` — max. 8 MB pro Bild.
 - **Eine Antwort gleichzeitig**: Läuft eine Antwort, wird ein zweiter Versand
   mit „Belegt"-Hinweis abgelehnt (keine Warteschlange). Ohne geladenes Modell
   zeigt der Tab den Weg zu „Engines".

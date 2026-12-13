@@ -332,7 +332,8 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   and tap the suggested chip to get ä/ö/ü — in the chat input, the prompt field
   and the memory text area. Nothing is replaced automatically.
 - **Images**: the image button only appears when the loaded model is listed in
-  `chat.vision_models` in `config.json`.
+  `chat.vision_models` in `config.json`. Accepted formats: `.jpg`, `.jpeg`,
+  `.png`, `.gif`, `.webp`, `.bmp` — max 8 MB each.
 - **One answer at a time**: while an answer runs, a second send is refused with
   a *busy* hint (no queue). With no model loaded the tab points to *Engines*.
 
