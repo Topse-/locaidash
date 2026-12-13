@@ -2,7 +2,7 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-13
 ### Added
 - **Native chat tab** (between Services and History): talk directly to the model that
   is loaded right now (Basalt → Strata → added engines) without Open WebUI. Streaming
@@ -16,8 +16,10 @@ versioning: [SemVer](https://semver.org/).
   (marker line) when the context window gets long;
   family devices get chat only when an admin enables it per device on *Devices*
   (*Allow chat*) — family chats stay in the browser's localStorage, never on the
-  server, with a fixed simple prompt and limits. An optional web-search toggle relays
-  the top local SearXNG hits as context (with the engine's date hints; news-style
+  server, with a fixed simple prompt and limits. An optional web-search toggle
+  lets the model judge first whether the question needs current information
+  (greetings and small talk skip the search silently) and then relays the top
+  local SearXNG hits as context (with the engine's date hints; news-style
   questions search the news category first), shows a small note with the hit count
   or a clear error message, and lists the sources as links below the answer
   (needs the `json` format enabled in SearXNG);
@@ -35,6 +37,31 @@ versioning: [SemVer](https://semver.org/).
   (max 2.5 MB; the extracted text is context for one answer only, never stored in
   the chat; family devices are capped via the new `chat.family.doc_max_chars`,
   default 2000).
+- **Chat: refresh sign and model identity**: a small ⟳ above the web-search
+  toggle reloads the current chat and the chat list — messages written from
+  another device (phone) appear after pressing it (a running answer is never
+  touched). The server also appends a runtime line naming the active
+  engine/model, so the assistant can answer which model it is.
+- **Chat: three per-chat modes in the gear menu**, remembered per chat and
+  shown as small chips above the input while active:
+  *Research* digs deeper in the web search (more rounds, more hits as context,
+  sub-questions instead of a single query); *Detailed* asks for a long,
+  structured answer instead of the short-and-clear default; *CJK filter*
+  hard-bans Chinese/Japanese/Korean characters in the answer via Basalt's
+  per-request `script_filter: ban-cjk` (Basalt ≥ 0.7.2, older engines ignore
+  the field) — only for German-like questions, so a genuine Chinese question
+  keeps its Chinese answer.
+- **Chat: temperature slider** in the gear (0.0–1.5, stored in
+  `data/chat-settings.json`); with no value set the model keeps its own
+  default (Qwen4 thinking mode: 1.0, the officially recommended setting).
+- **Chat: large-document pipeline (admin)**: attachments longer than
+  `CHAT_DOC_MAX` (12,000) extracted characters are used in three parts — the
+  head verbatim, a keyword search over the remainder (diacritic-flat, 6-char
+  prefixes, hits keep their original line numbers) and, for overview questions
+  or when the search finds nothing, a bounded map-reduce summary of the
+  remainder. A marker line tells the model exactly which parts are visible, so
+  answers never claim more than they got. Family devices keep the capped
+  single-block behaviour.
 - **Umlaut suggestion chips** (German on an English keyboard): typing `ae`, `oe` or
   `ue` inside a word shows small chips with ä/ö/ü — tapping one replaces the tip,
   nothing changes automatically. Active in the chat input, the prompt field and the
@@ -45,6 +72,12 @@ versioning: [SemVer](https://semver.org/).
   exactly as before; every run still gets its own dated folder and nothing is deleted automatically.
 
 ### Changed
+- READMEs (EN/DE): a prominent note at the top recommends the easiest setup —
+  letting an AI coding agent install locAIdash using the repo's own
+  `AGENTS.md` instructions, with a link to the detailed section.
+- READMEs (EN/DE): the chat feature section gains screenshots (PC chat view,
+  phone gear menu) and documents the new gear toggles, the temperature slider
+  and the large-document pipeline.
 - READMEs (EN/DE): the feature section now shows every feature with a real screenshot (desktop and phone, German
   and English captures in `docs/screenshots/`), grouped by topic, with "new in 0.4.0" tags; the mock image stays
   only for the Overview tab.
@@ -52,6 +85,13 @@ versioning: [SemVer](https://semver.org/).
   assistant copies the `templates/` scripts into the configured folders (`paths.tools_dir`, `paths.owui_dir`,
   `paths.basalt_root`); existing scripts are never overwritten. Added a template-to-target table and a prominent
   "Use at your own risk" note at the top, linking to the detailed Disclaimer/Haftung section.
+
+### Fixed
+- Chat (phone layout): the gear menu no longer hangs off-screen — it is anchored
+  to the right edge of the chat tab row (wherever the ⚙ button wraps to), gets
+  a max height of 70dvh with inner scrolling, and the chat tab narrows on
+  narrow screens so the whole row (name, ✎, *Neuer Chat*, *Löschen*, ⚙) fits
+  on one line.
 
 ## [0.4.0] - 2026-12-08
 ### Added

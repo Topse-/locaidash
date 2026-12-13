@@ -20,6 +20,13 @@ Ein kleines, selbst gehostetes Steuerungs-Panel für einen Windows-PC, der lokal
 AI-Engines (Basalt, Strata) und Dienste (Open WebUI, SearXNG, OpenCode) ausführt.
 Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 
+> **Der einfachste Weg zur Einrichtung:** Lass ein KI-Coding-Tool (OpenCode,
+> Claude Code, Codex und ähnliche) die Installation für dich machen. Dieses
+> Repository bringt eigene Schritt-für-Schritt-Anweisungen für KI-Agenten mit
+> ([AGENTS.md](AGENTS.md)) — der Agent arbeitet die Checkliste ab, fragt vor
+> jeder Änderung an deinem System nach und zeigt Geheimnisse nie im Klartext.
+> Details: [Installation mit KI-Assistent](#installation-mit-ki-assistent).
+
 > **Nur fürs Heimnetz.** locAIdash kann Dienste starten und stoppen und den PC
 > herunterfahren. Niemals ins Internet stellen und niemals den Port am Router
 > freigeben (zum Beispiel in der Fritz!Box/MyFritz-App oder per UPnP-Portfreigabe).
@@ -228,6 +235,18 @@ Ein nativer Chat-Tab zwischen „Dienste" und „Verlauf": Er spricht direkt mit
 Modell, das gerade geladen ist (Basalt → Strata → deine eigenen Engines) — ohne
 Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
 
+<p align="center">
+  <img src="docs/screenshots/chat.png" alt="Chat-Tab am PC: eine Frage, beantwortet auf Deutsch mit Pinyin und Tonangaben" width="700">
+</p>
+<p align="center">
+  <sub><b>Chat</b> — Antwort, Modus-Chips und Eingabe am PC</sub>
+  &nbsp;
+  <img src="docs/screenshots/chat-gear-phone.png" alt="Chat-Tab am Phone: das Zahnrad-Menü mit allen Einträgen" width="220">
+</p>
+<p align="center">
+  <sub><b>Zahnrad-Menü</b> — alle Einträge am Phone komplett sichtbar</sub>
+</p>
+
 - **Streaming**: Antworten kommen Token für Token; der Stopp-Knopf bricht den
   Lauf ab. Pro Antwort zeigt der Tab Engine/Modell, Tokens, tok/s und die Zeit
   bis zum ersten Token (wie beim Speed-Test). Denk-Modelle bekommen einen
@@ -238,10 +257,23 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   Antwort als kurze Notiz zusammen; der „Memory"-Knopf schlägt einen Eintrag
   zum Behalten vor (siehe unten).
 - **Zahnrad-Menü (⚙)**: Prompt pro Chat (nur Admin), Chat-Ordner, die Web-Such-
-  „Quellen", die Memory-Liste und eine Volltext-Suche über alle gespeicherten
-  Chats; Drucken und Teilen hängen am Ende desselben Menüs. Prompts haben eine
-  Priorität: Chat-Prompt > persönlicher Standard (im Zahnrad gesetzt, liegt in
-  `data/chat-settings.json`) > mitgelieferter Standard.
+  „Quellen", die Memory-Liste, der Temperatur-Regler und eine Volltext-Suche
+  über alle gespeicherten Chats; Drucken und Teilen hängen am Ende desselben
+  Menüs. Prompts haben eine Priorität: Chat-Prompt > persönlicher Standard (im
+  Zahnrad gesetzt, liegt in `data/chat-settings.json`) > mitgelieferter Standard.
+- **Temperatur** (Zahnrad): Regler von 0,0 bis 1,5. Ohne eigenen Wert gilt der
+  Standard des Modells (bei Qwen4 im Thinking-Modell 1,0 — die offiziell
+  empfohlene Einstellung).
+- **Modi pro Chat (Zahnrad)**: drei Schalter, die pro Chat gemerkt werden und
+  als kleine Chips über dem Eingabefeld erscheinen, solange sie aktiv sind:
+  - „Recherche" gräbt in der Websuche tiefer: mehr Suchrunden, mehr Treffer als
+    Kontext und Teilfragen statt einer einzelnen Suche;
+  - „Ausführlich" erbittet eine lange, strukturierte Antwort statt der
+    kurz-und-knappen Vorgabe;
+  - „CJK-Filter" verbietet chinesische/japanische/koreanische Zeichen in der
+    Antwort (Basalt ≥ 0.7.2, pro Anfrage `script_filter: ban-cjk`; ältere
+    Engines ignorieren das Feld). Er wirkt nur bei deutschsprachigen Fragen —
+    eine echte chinesische Frage behält ihre chinesische Antwort.
 - **Admin-Chats** liegen auf dem PC in `data/chats/<id>/chat.json`: eine Reiter-
   Zeile für die letzten fünf Chats plus Dialog „Mehr …" für den Rest, lesbare
   Ordnernamen (der erste Prompt wird Titel), optionaler System-Prompt pro Chat,
@@ -252,8 +284,11 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   **niemals auf dem Server gespeichert** — nur im localStorage dieses Browsers —
   und nutzen einen festen, einfachen Prompt mit Limits für die Antwortlänge
   (`chat.family` in `config.json`).
-- **Websuche** (Schalter am Eingabefeld): Die Top-Treffer des lokalen SearXNG
-  werden als Kontext ergänzt — inklusive Datums-Hinweis der Suchmaschine.
+- **Websuche** (Schalter am Eingabefeld): Zuerst prüft das Modell, ob die Frage
+  überhaupt aktuelle Informationen braucht — Begrüßungen, Small Talk und reine
+  Wissensfragen überspringen die Suche still (wie die eingebaute Suche anderer
+  Chat-Apps). Bei echten Info-Fragen werden die Top-Treffer des lokalen
+  SearXNG als Kontext ergänzt — inklusive Datums-Hinweis der Suchmaschine.
   Eine kleine Zeile unter der Frage zeigt die Trefferzahl — oder eine klare
   Meldung, wenn keine Treffer da sind oder SearXNG nicht antwortet. Unter der
   Antwort erscheint eine Quellen-Liste mit Links zu den Treffern (wird pro
@@ -263,13 +298,25 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   werden auf reine Hostnamen gekürzt (je höchstens 20). Öffnet der Admin den
   Chat-Tab, während SearXNG gestoppt ist, startet locAIdash es einmal pro
   Sitzung automatisch; ein kurzer Hinweis erscheint vorher.
+- **Auffrischen & Identität:** Ein kleines ⟳ über dem Websuche-Schalter lädt
+  den aktuellen Chat und die Chat-Liste neu — Nachrichten von einem anderen
+  Gerät (Phone) erscheinen danach (laufende Antworten bleiben unberührt). Der
+  Server hängt außerdem eine Runtime-Zeile mit dem aktiven Engine/Modell an,
+  damit der Assistent sagen kann, welches Modell er ist.
 - **Memory**: Der „Memory"-Knopf unter einer Antwort schlägt ein oder zwei
   Sätze zum Behalten vor. Im Zahnrad listet „Memory" die gespeicherten Einträge
   auf — Ansehen, Bearbeiten und Löschen (Admin: `data/memory.json`;
   Familien-Geräte: der localStorage dieses Browsers).
 - **Dokumente**: Der 📎-Knopf nimmt auch `.txt`-, `.md`- und `.docx`-Dateien an
-  (max. 2,5 MB); der extrahierte Text ist Kontext nur für diese eine Antwort
-  und wird nie im Chat gespeichert. Auf Familien-Geräten ist der Anhang auf
+  (max. 2,5 MB). Große Dokumente (mehr als ~12.000 Zeichen extrahierter Text)
+  werden in drei Teilen genutzt: Der Anfang steht wörtlich im Kontext, eine
+  Stichwortsuche durchsucht den Rest (Treffer behalten ihre originalen
+  Zeilennummern), und Übersichtsfragen („worum geht es?") oder Fragen ohne
+  Suchtreffer bekommen stattdessen eine begrenzte Zusammenfassung des Rests.
+  Eine Marker-Zeile sagt dem Modell genau, welche Teile sichtbar sind — seine
+  Antwort behauptet deshalb nie mehr (oder weniger), als sie tatsächlich
+  bekommen hat. Der extrahierte Text ist Kontext nur für diese eine Antwort und
+  wird nie im Chat gespeichert. Auf Familien-Geräten ist der Anhang auf
   `chat.family.doc_max_chars` Zeichen begrenzt (Standard 2000).
 - **Umlaut-Chips**: Auf englischer Tastatur `ae`, `oe` oder `ue` im Wort tippen
   und den vorgeschlagenen Chip antippen für ä/ö/ü — im Chat-Eingabefeld, im

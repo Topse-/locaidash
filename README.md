@@ -20,6 +20,13 @@ A small, self-hosted control panel for a Windows PC that runs local AI engines
 (Basalt, Strata) and services (Open WebUI, SearXNG, OpenCode). Built for phone
 and desktop, with a dark UI, in German and English.
 
+> **The easiest way to set up:** let an AI coding agent (OpenCode, Claude Code,
+> Codex and similar) do the installation for you. This repository ships its own
+> step-by-step instructions for agents ([AGENTS.md](AGENTS.md)) — the agent
+> works through the checklist, asks before it touches anything on your system
+> and never shows secrets in plain text. Details:
+> [Install with an AI assistant](#install-with-an-ai-assistant).
+
 > **Home network only.** locAIdash can start and stop services and shut down the PC.
 > Never expose it to the internet, and never forward its port on your router
 > (for example in the Fritz!Box/MyFritz app or via UPnP port mapping).
@@ -222,6 +229,18 @@ A native chat tab between *Services* and *History*: it talks directly to the
 model that is loaded right now (Basalt → Strata → your added engines) — no Open
 WebUI needed. Everything stays on your PC and inside your LAN/VPN.
 
+<p align="center">
+  <img src="docs/screenshots/chat.png" alt="Chat tab on the PC: a question answered in German with pinyin and tone notes" width="700">
+</p>
+<p align="center">
+  <sub><b>Chat</b> — the answer, the mode chips and the input on the PC</sub>
+  &nbsp;
+  <img src="docs/screenshots/chat-gear-phone.png" alt="Chat tab on the phone: the gear menu with all entries" width="220">
+</p>
+<p align="center">
+  <sub><b>Gear menu</b> — all entries fully visible on the phone</sub>
+</p>
+
 - **Streaming**: answers arrive token by token and the stop button aborts the
   run. Per answer the tab shows engine/model, tokens, tok/s and the time to the
   first token (like the speed test). Reasoning models get a collapsible
@@ -231,10 +250,23 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   a *Summarize* button condenses it into a short note and a *Memory* button
   suggests an entry worth keeping (see below).
 - **Gear menu (⚙)**: the per-chat prompt (admin only), the chat folder, the web
-  search *sources*, the memory list and a full-text search over the saved chats;
-  print and share sit at the end of the same menu. Prompts follow a priority:
-  per-chat prompt > personal default (set in the gear, stored in
-  `data/chat-settings.json`) > bundled default.
+  search *sources*, the memory list, the temperature slider and a full-text
+  search over the saved chats; print and share sit at the end of the same menu.
+  Prompts follow a priority: per-chat prompt > personal default (set in the
+  gear, stored in `data/chat-settings.json`) > bundled default.
+- **Temperature** (gear): a slider from 0.0 to 1.5. With no value set the model
+  keeps its own default (for Qwen4's thinking mode that is 1.0 — the officially
+  recommended setting).
+- **Per-chat modes (gear)**: three toggles, remembered per chat and shown as
+  small chips above the input while active:
+  - *Research* digs deeper in the web search: more search rounds, more hits as
+    context and sub-questions instead of a single query;
+  - *Detailed* asks the model for a long, structured answer instead of the
+    short-and-clear default;
+  - *CJK filter* hard-bans Chinese/Japanese/Korean characters in the answer
+    (Basalt ≥ 0.7.2, per-request `script_filter: ban-cjk`; older engines ignore
+    it). It only applies to German-like questions — a genuine Chinese question
+    keeps its Chinese answer.
 - **Admin chats** are stored on the PC in `data/chats/<id>/chat.json`: a tab row
   for the last five chats plus a *More ...* dialog for the rest, readable folder
   names (the first prompt becomes the title), an optional per-chat system prompt,
@@ -244,7 +276,10 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   device on the *Devices* page (*Allow chat*). Family chats are **never stored
   on the server** — only in that browser's localStorage — and use a fixed,
   simple prompt with answer-length limits (`chat.family` in `config.json`).
-- **Web search** (toggle at the input): the top hits of your local SearXNG are
+- **Web search** (toggle at the input): the loaded model first judges whether
+  the question actually needs current information — greetings, small talk and
+  pure knowledge questions skip the search silently, like the built-in search
+  of other chat apps. When it does, the top hits of your local SearXNG are
   added as context, including the engine's date hints. A small note under your
   question shows the hit count — or a clear message when there are no hits or
   SearXNG is not answering. Below the answer a *Sources* list links the hits
@@ -254,14 +289,25 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   hostnames (up to 20 each). When an admin opens the chat tab while SearXNG is
   stopped, locAIdash starts it once per session automatically; a short hint
   appears before that.
+- **Refresh & identity**: a small ⟳ sign above the web-search toggle reloads
+  the current chat and the chat list — messages written from another device
+  (phone) appear after pressing it (a running answer is never touched). The
+  server also appends a runtime line naming the active engine/model, so the
+  assistant can answer which model it is.
 - **Memory**: the *Memory* button under an answer suggests a one/two-sentence
   entry worth keeping. The gear's *Memory* entry lists the saved entries — view,
   edit and delete (admin: `data/memory.json`; family devices: that browser's
   localStorage).
 - **Documents**: the 📎 button also accepts `.txt`, `.md` and `.docx` files
-  (max 2.5 MB); the extracted text is context for that one answer only and is
-  never stored in the chat. On family devices the attachment is capped at
-  `chat.family.doc_max_chars` characters (default 2000).
+  (max 2.5 MB). Big documents (more than ~12,000 characters of extracted text)
+  are used in three parts: the beginning goes in verbatim, a keyword search
+  digs through the rest (hits keep their original line numbers), and overview
+  questions („what is this about?") or questions without a search hit get a
+  bounded summary of the remainder instead. A marker line tells the model
+  exactly which parts are visible — so its answer never claims more (or less)
+  than it actually got. The extracted text is context for that one answer only
+  and is never stored in the chat. On family devices the attachment is capped
+  at `chat.family.doc_max_chars` characters (default 2000).
 - **Umlaut chips**: on an English keyboard type `ae`, `oe` or `ue` inside a word
   and tap the suggested chip to get ä/ö/ü — in the chat input, the prompt field
   and the memory text area. Nothing is replaced automatically.
