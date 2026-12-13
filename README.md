@@ -74,6 +74,7 @@ and desktop, with a dark UI, in German and English.
 - [HTTPS](#https)
 - [Requirements](#requirements)
 - [Setup](#setup)
+- [Scope, WSL module and script templates](#scope-wsl-module-and-script-templates)
 - [Install with an AI assistant](#install-with-an-ai-assistant)
 - [Start and stop](#start-and-stop)
 - [Firewall](#firewall)
@@ -90,6 +91,7 @@ and desktop, with a dark UI, in German and English.
 - [Configuration](#configuration)
 - [License](#license)
 - [Contributing and security](#contributing-and-security)
+- [Support](#support)
 
 ## Screenshots
 

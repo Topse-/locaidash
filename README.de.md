@@ -76,6 +76,7 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 - [HTTPS](#https)
 - [Voraussetzungen](#voraussetzungen)
 - [Einrichtung](#einrichtung)
+- [Umfang, WSL-Modul und Skript-Vorlagen](#umfang-wsl-modul-und-skript-vorlagen)
 - [Installation mit KI-Assistent](#installation-mit-ki-assistent)
 - [Starten und Stoppen](#starten-und-stoppen)
 - [Firewall](#firewall)
@@ -92,6 +93,7 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 - [Konfiguration](#konfiguration)
 - [Lizenz](#lizenz)
 - [Mitwirken und Sicherheit](#mitwirken-und-sicherheit)
+- [Unterstützung](#unterstützung)
 
 ## Screenshots
 
