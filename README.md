@@ -215,6 +215,54 @@ Each group below shows the matching tab.
   the generic hint is shown, without a link. An existing `links.fritzbox`
   entry is taken over as "Fritzbox".
 
+### Chat
+
+A native chat tab between *Services* and *History*: it talks directly to the
+model that is loaded right now (Basalt → Strata → your added engines) — no Open
+WebUI needed. Everything stays on your PC and inside your LAN/VPN.
+
+- **Streaming**: answers arrive token by token and the stop button aborts the
+  run. Per answer the tab shows engine/model, tokens, tok/s and the time to the
+  first token (like the speed test). Reasoning models get a collapsible
+  thinking area.
+- **Messages**: Markdown rendering (headings, bold, lists, code blocks, links),
+  copy per answer, *Regenerate* for the last answer, and share as text, `.md`
+  download or the system share menu.
+- **Gear menu (⚙)**: the per-chat prompt (admin only), the chat folder, the web
+  search *sources*, the memory list and a full-text search over the saved chats;
+  print and share sit at the end of the same menu. Prompts follow a priority:
+  per-chat prompt > personal default (set in the gear, stored in
+  `data/chat-settings.json`) > bundled default.
+- **Admin chats** are stored on the PC in `data/chats/<id>/chat.json`: a chat
+  list in the tab, an optional per-chat system prompt, delete, and an automatic
+  summary when a chat gets long (a dashed marker line replaces the old pages).
+- **Family devices**: chat is **off by default**. An admin enables it per
+  device on the *Devices* page (*Allow chat*). Family chats are **never stored
+  on the server** — only in that browser's localStorage — and use a fixed,
+  simple prompt with answer-length limits (`chat.family` in `config.json`).
+- **Web search** (toggle at the input): the top hits of your local SearXNG are
+  added as context, including the engine's date hints. A small note under your
+  question shows the hit count — or a clear message when there are no hits or
+  SearXNG is not answering. Below the answer a *Sources* list links the hits
+  (stored with the message). SearXNG must have the `json` format enabled;
+  without SearXNG or without hits the chat simply continues. The gear's *Sources*
+  (admin only) lists preferred and excluded sites — entries are reduced to bare
+  hostnames (up to 20 each). When an admin opens the chat tab while SearXNG is
+  stopped, locAIdash starts it once per session automatically; a short hint
+  appears before that.
+- **Memory**: the *Memory* button under an answer suggests a one/two-sentence
+  entry worth keeping. The gear's *Memory* entry lists the saved entries — view,
+  edit and delete (admin: `data/memory.json`; family devices: that browser's
+  localStorage).
+- **Documents**: the 📎 button also accepts `.txt`, `.md` and `.docx` files
+  (max 2.5 MB); the extracted text is context for that one answer only and is
+  never stored in the chat. On family devices the attachment is capped at
+  `chat.family.doc_max_chars` characters (default 2000).
+- **Images**: the image button only appears when the loaded model is listed in
+  `chat.vision_models` in `config.json`.
+- **One answer at a time**: while an answer runs, a second send is refused with
+  a *busy* hint (no queue). With no model loaded the tab points to *Engines*.
+
 ### History
 
 <p align="center">

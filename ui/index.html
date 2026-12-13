@@ -151,6 +151,89 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid var(--line2)}.sp-list div:first-child{border-top:0}
 .sp-list .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-list b{color:var(--cyan)}
 .ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
+.chatlog{max-height:65dvh;min-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding:2px}
+.cmsg{border-radius:12px;padding:8px 10px;font-size:14px;max-width:92%;word-break:break-word;line-height:1.45}
+.cmsg.user{align-self:flex-end;background:rgba(143,184,180,.14);border:1px solid rgba(143,184,180,.3);white-space:pre-wrap}
+.cmsg.assistant{align-self:flex-start;background:rgba(0,0,0,.25);border:1px solid var(--line2)}
+.cmsg .who{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.cmsg .think{font-size:12px;color:var(--muted);border-left:2px solid var(--line2);padding:2px 0 2px 8px;margin-bottom:6px;white-space:pre-wrap}
+.cmsg .think summary{cursor:pointer;font-weight:650}
+.cmsg code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;background:rgba(0,0,0,.3);border-radius:4px;padding:1px 4px}
+.cmsg pre{background:rgba(0,0,0,.3);border:1px solid var(--line2);border-radius:8px;padding:8px;overflow-x:auto;margin:6px 0}
+.cmsg pre code{background:none;padding:0}
+.cmsg ul,.cmsg ol{padding-left:20px;margin:4px 0}
+.cmsg p{margin:4px 0}
+.cmsg h3,.cmsg h4,.cmsg h5{font-size:14px;margin:6px 0 2px}
+.cmsg img{max-width:100%;border-radius:8px;margin-top:4px}
+.marker-line{align-self:center;font-size:11px;color:var(--muted);border:1px dashed var(--line2);border-radius:99px;padding:3px 10px;margin:2px 0;text-align:center}
+.ws-note{align-self:center;font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:99px;padding:3px 10px;text-align:center}
+.ws-sources{align-self:flex-start;font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:8px;padding:4px 10px;margin:2px 0;max-width:100%;word-break:break-word}
+.ws-sources b{display:block;margin-bottom:2px}
+.ws-sources a{display:block;color:var(--cyan)}
+.chat-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chat-tools .chk,.chat-input-row .chk{margin:0}
+.chat-acts{display:flex;gap:8px}
+.chat-acts .btn{flex:1}
+.chat-sum-note{margin-top:6px;padding:6px 10px;border-left:3px solid rgba(143,184,180,.4);background:rgba(143,184,180,.08);border-radius:0 8px 8px 0;font-size:13px;color:var(--muted)}
+.chat-input-row{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;position:sticky;bottom:0;z-index:3;background:var(--card2);padding:6px 0;border-radius:0 0 10px 10px}
+.chat-input-row textarea{flex:1;min-width:160px;min-height:44px;max-height:120px;resize:vertical;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);color:var(--text);padding:10px 12px;font:inherit}
+.chat-suggest{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 0 6px}
+.chat-suggest .cs-lab{font-size:12px;color:var(--muted)}
+.chat-suggest .cs-chip{border:1px solid rgba(143,184,180,.4);background:rgba(143,184,180,.12);color:var(--text);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
+.chat-suggest .cs-chip:hover{background:rgba(143,184,180,.2)}
+.chat-sel-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chat-tabs{display:flex;gap:4px;align-items:center;flex:1;min-width:140px;overflow-x:auto;scrollbar-width:none}
+.chat-tabs::-webkit-scrollbar{display:none}
+.chat-tab{flex:none;max-width:170px;min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font:inherit;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.chat-tab.on{background:rgba(143,184,180,.12);border-color:rgba(143,184,180,.4);color:var(--text)}
+.cmore{max-width:560px;max-height:70vh;display:flex;flex-direction:column}
+.cmore-list{overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:4px;min-height:0}
+.cmore-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;min-height:42px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);font:inherit;font-size:13px;cursor:pointer}
+.cmore-item.on{border-color:rgba(143,184,180,.4);background:rgba(143,184,180,.12)}
+.cmore-item .ti{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmore-item .mt{color:var(--muted);font-size:12px;white-space:nowrap}
+.chat-sys{width:100%;min-height:56px;resize:vertical;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);color:var(--text);padding:8px 10px;font:inherit;font-size:13px}
+.gear-wrap{position:relative;display:inline-flex}
+.gear-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:40;display:flex;flex-direction:column;gap:6px;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 10px 26px rgba(0,0,0,.45)}
+.gear-menu .btn{width:100%}
+.chat-mem-ta{width:100%;margin-top:8px;min-height:64px;resize:vertical;box-sizing:border-box;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);color:var(--text);padding:8px 10px;font:inherit;font-size:13px}
+.chat-lab{display:block;font-size:12px;color:var(--muted);margin:10px 0 2px}
+.chat-note{font-size:11.5px;color:var(--muted);margin-top:4px}
+.gear-menu .sep{border-top:1px solid var(--line2);margin:2px 0}
+.chat-doc-chip{display:inline-flex;align-items:center;gap:6px;max-width:280px;margin:0 0 6px;padding:3px 6px 3px 10px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:12px}
+.chat-doc-chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-doc-chip button{border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;padding:0 4px;line-height:1}
+.chat-search-row{display:flex;gap:6px;margin-top:8px}
+.chat-search-row input{flex:1;min-width:0;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);color:var(--text);padding:7px 10px;font:inherit;font-size:13px}
+mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 1px}
+.mem-item{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.04)}
+.mem-item .tx{font-size:13px;white-space:pre-wrap;word-break:break-word}
+.mem-item .mt{color:var(--muted);font-size:11px}
+.mem-item .acts{display:flex;gap:6px;justify-content:flex-end}
+.mem-item textarea{margin-top:0}
+.chat-stats{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-height:15px}
+.chat-empty{display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;color:var(--muted);padding:20px 8px}
+.print-title{font-size:17px;font-weight:750;margin:2px 0 8px}
+/* print view: the "Drucken" button adds .printing-chat to <body>, then only the chat text prints (light theme) */
+@media print{
+  body.printing-chat header.top,body.printing-chat .banners,body.printing-chat .hero,body.printing-chat .tabs,body.printing-chat .foot,body.printing-chat #msg{display:none!important}
+  body.printing-chat #pane-chat .sec-h,body.printing-chat #pane-chat .chat-sel-row,body.printing-chat #pane-chat .chat-stats,body.printing-chat #pane-chat .chat-acts,body.printing-chat #pane-chat .chat-input-row,body.printing-chat #pane-chat #chatSys,body.printing-chat #pane-chat #chatSysDefBox,body.printing-chat #pane-chat .chat-doc-chip,body.printing-chat #pane-chat #chatWebHint,body.printing-chat #pane-chat .chat-empty{display:none!important}
+  body.printing-chat{background:#fff}
+  body.printing-chat .app{max-width:none;padding:0;margin:0}
+  body.printing-chat #pane-chat .card{background:#fff;border:0;border-radius:0;padding:0}
+  body.printing-chat .chatlog{max-height:none;overflow:visible}
+  body.printing-chat a{color:#0a6bb5}
+  body.printing-chat .cmsg{color:#14181d;background:#fff;border:1px solid #c6ced8;max-width:100%;break-inside:avoid}
+  body.printing-chat .cmsg.user{background:#eef4f3}
+  body.printing-chat .cmsg .who,body.printing-chat .cmsg .think{color:#5a6675}
+  body.printing-chat .cmsg .think{border-left-color:#c6ced8}
+  body.printing-chat .cmsg code{background:#eef1f4;color:#14181d}
+  body.printing-chat .cmsg pre{background:#f5f7f9;border-color:#c6ced8}
+  body.printing-chat .marker-line{color:#5a6675;border-color:#c6ced8}
+  body.printing-chat .ws-note{color:#5a6675;border-color:#c6ced8}
+  body.printing-chat .ws-sources{color:#333c46;border-color:#c6ced8}
+  body.printing-chat .chat-sum-note{color:#333c46;background:#f2f6f5}
+}
 @media (min-width:1100px){
  .app{max-width:1080px}
  header.top h1{font-size:24px}
@@ -249,6 +332,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
     <button class="tab" type="button" data-tab="overview" data-i18n="tab_overview">Übersicht</button>
     <button class="tab" type="button" data-tab="engines" data-i18n="tab_engines">Engines</button>
     <button class="tab" type="button" data-tab="services" data-i18n="tab_services">Dienste</button>
+    <button class="tab" type="button" data-tab="chat" data-i18n="tab_chat">Chat</button>
     <button class="tab" type="button" data-tab="history" data-i18n="tab_history">Verlauf</button>
     <button class="tab" type="button" data-tab="logs" data-i18n="tab_logs">Protokoll</button>
   </nav>
@@ -350,6 +434,56 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
     </div>
   </section>
 
+  <section class="pane" id="pane-chat">
+    <div class="card">
+      <div class="sec-h"><span data-i18n="tab_chat">Chat</span> <span class="pill" id="chatPill" hidden>–</span></div>
+      <div class="chat-sel-row" id="chatSelRow">
+        <div class="chat-tabs" id="chatTabs" role="tablist" aria-label="Chats"></div>
+        <button class="btn sm" type="button" id="chatMore" hidden data-i18n="chat_more">Mehr …</button>
+        <button class="btn sm" type="button" id="chatNew" data-i18n="chat_new">Neuer Chat</button>
+        <button class="btn sm btn-red" type="button" id="chatDel" data-i18n="chat_del">Löschen</button>
+        <span class="gear-wrap">
+          <button class="btn sm" type="button" id="chatGear" data-i18n-title="chat_gear" title="Menü" aria-label="Menü">⚙</button>
+          <div class="gear-menu" id="chatGearMenu" hidden>
+            <button class="btn sm" type="button" id="chatSysT" data-admin="1" data-i18n="chat_sys">Prompt</button>
+            <button class="btn sm" type="button" id="chatFolder" data-admin="1" data-i18n="chat_folder">Chat-Ordner</button>
+            <button class="btn sm" type="button" id="chatSrc" data-admin="1" data-i18n="chat_src">Quellen</button>
+            <button class="btn sm" type="button" id="chatMemList" data-i18n="chat_mem_list">Memory</button>
+            <button class="btn sm" type="button" id="chatSearch" data-i18n="chat_search">Suchen</button>
+            <div class="sep"></div>
+            <button class="btn sm" type="button" id="chatPrint" data-i18n="chat_print">Drucken</button>
+            <button class="btn sm" type="button" id="chatShare" data-i18n="chat_share">Teilen</button>
+          </div>
+        </span>
+      </div>
+      <textarea id="chatSys" class="chat-sys" data-admin="1" hidden spellcheck="true" data-i18n-ph="chat_sys_ph" placeholder="Optionaler System-Prompt für diesen Chat"></textarea>
+      <div id="chatSysDefBox" data-admin="1" hidden>
+        <label class="chat-lab" for="chatSysDef" data-i18n="chat_sys_def">Mein Standard (für neue Chats)</label>
+        <textarea id="chatSysDef" class="chat-sys" spellcheck="true" data-i18n-ph="chat_sys_def_ph" placeholder="Gilt für alle neuen Chats – leer lässt den mitgelieferten Standard."></textarea>
+        <div class="chat-note" data-i18n="chat_sys_pri">Reihenfolge: Chat-Prompt › Mein Standard › mitgelieferter Standard.</div>
+      </div>
+      <div class="banner b-warn" id="chatBusy" hidden><div class="txt" data-i18n="chat_busy">Belegt: Es läuft schon eine Antwort. Warte kurz oder stoppe sie.</div></div>
+      <div class="lock" id="chatDisabled" hidden data-i18n="chat_disabled">Chat ist auf diesem Gerät nicht freigegeben.</div>
+      <div class="chat-empty" id="chatEmpty" hidden>
+        <p data-i18n="no_model">Kein Modell geladen</p>
+        <button class="btn btn-cyan" type="button" id="chatToEngines" data-i18n="chat_to_engines">Zu Engines</button>
+      </div>
+      <h2 id="chatPrintTitle" class="print-title" hidden></h2>
+      <div class="chatlog" id="chatLog" role="log" aria-live="polite"></div>
+      <div class="chat-stats" id="chatStats"></div>
+      <div class="chat-suggest" id="chatSuggest" hidden></div>
+      <div class="chat-doc-chip" id="chatDocChip" hidden><span class="nm" id="chatDocName"></span><button type="button" id="chatDocX" aria-label="entfernen">✕</button></div>
+      <div class="chat-input-row">
+        <textarea id="chatInput" rows="1" spellcheck="true" data-i18n-ph="chat_ph" placeholder="Nachricht …" aria-label="Chat"></textarea>
+        <label class="chk" id="chatWebRow"><input type="checkbox" id="chatWeb" checked> <span data-i18n="chat_web">Websuche</span></label>
+        <button class="btn sm" type="button" id="chatImg" data-i18n="chat_img" title="Bild">Bild</button>
+        <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx" hidden>
+        <button class="btn btn-cyan" type="button" id="chatSend" data-i18n="chat_send">Senden</button>
+      </div>
+      <div class="banner b-warn" id="chatWebHint" hidden><div class="txt" id="chatWebHintTxt"></div></div>
+    </div>
+  </section>
+
   <section class="pane" id="pane-history">
     <div class="card">
       <div class="sec-h"><span data-i18n="history">Verlauf</span> <span class="hint" id="hGraphs"></span></div>
@@ -378,6 +512,67 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
     </div>
   </section>
   <div class="foot" id="foot"></div>
+</div>
+<!-- All-chats picker ("Mehr"), opened from the chat tab row -->
+<div class="dlg-wrap" id="chatMoreWrap" hidden>
+  <div class="dlg cmore" role="dialog" aria-modal="true" aria-labelledby="chatMoreT">
+    <h3 id="chatMoreT" data-i18n="chat_more_title">Alle Chats</h3>
+    <div class="cmore-list" id="chatMoreList"></div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="chatMoreX" data-i18n="chat_more_close">Schließen</button>
+    </div>
+  </div>
+</div>
+<!-- Memory dialog ("Memory" button under an AI answer): model suggestion, editable, save -->
+<div class="dlg-wrap" id="chatMemWrap" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chatMemT">
+    <h3 id="chatMemT" data-i18n="chat_mem_title">Memory</h3>
+    <p class="dlg-note" data-i18n="chat_mem_hint">Prüfen, anpassen, speichern – ein bis zwei Sätze.</p>
+    <textarea id="chatMemText" class="chat-mem-ta" rows="4" spellcheck="true" data-i18n-ph="chat_mem_ph" placeholder="Kein Vorschlag – hier selbst 1–2 Sätze schreiben."></textarea>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="chatMemCancel" data-i18n="dlg_cancel">Abbrechen</button>
+      <button class="btn btn-cyan" type="button" id="chatMemSave" data-i18n="chat_mem_save">Speichern</button>
+    </div>
+  </div>
+</div>
+<!-- Sources dialog (gear menu): web-search source lists, one domain per line (admin) -->
+<div class="dlg-wrap" id="chatSrcWrap" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chatSrcT">
+    <h3 id="chatSrcT" data-i18n="chat_src">Quellen</h3>
+    <p class="dlg-note" data-i18n="chat_src_hint">Domains pro Zeile. Ausgeschlossene Treffer kommen nie ins Modell, bevorzugte stehen vorn.</p>
+    <label class="chat-lab" for="chatSrcPref" data-i18n="chat_src_pref">Bevorzugte Quellen</label>
+    <textarea id="chatSrcPref" class="chat-mem-ta" rows="3" spellcheck="false" placeholder="example.com"></textarea>
+    <label class="chat-lab" for="chatSrcExcl" data-i18n="chat_src_excl">Ausgeschlossene Quellen</label>
+    <textarea id="chatSrcExcl" class="chat-mem-ta" rows="3" spellcheck="false" placeholder="pinterest.com"></textarea>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="chatSrcX" data-i18n="chat_more_close">Schließen</button>
+      <button class="btn btn-cyan" type="button" id="chatSrcSave" data-i18n="chat_mem_save">Speichern</button>
+    </div>
+  </div>
+</div>
+<!-- Memory list dialog (gear menu): all entries with edit + delete -->
+<div class="dlg-wrap" id="chatMemListWrap" hidden>
+  <div class="dlg cmore" role="dialog" aria-modal="true" aria-labelledby="chatMemListT">
+    <h3 id="chatMemListT" data-i18n="chat_mem_list">Memory</h3>
+    <div class="cmore-list" id="chatMemListBox"></div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="chatMemListX" data-i18n="chat_more_close">Schließen</button>
+    </div>
+  </div>
+</div>
+<!-- Search dialog (gear menu): full-text search over old chats -->
+<div class="dlg-wrap" id="chatSearchWrap" hidden>
+  <div class="dlg cmore" role="dialog" aria-modal="true" aria-labelledby="chatSearchT">
+    <h3 id="chatSearchT" data-i18n="chat_search">Suchen</h3>
+    <div class="chat-search-row">
+      <input type="search" id="chatSearchQ" data-i18n-ph="chat_search_ph" placeholder="Wort aus alten Chats …" aria-label="Suche">
+      <button class="btn sm" type="button" id="chatSearchGo" data-i18n="chat_search_btn">Suchen</button>
+    </div>
+    <div class="cmore-list" id="chatSearchList"></div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="chatSearchX" data-i18n="chat_more_close">Schließen</button>
+    </div>
+  </div>
 </div>
 <!-- Backup selection dialog ("what should be backed up?"), opened by the backup button -->
 <div class="dlg-wrap" id="bkDlg" hidden>
@@ -448,7 +643,31 @@ const I18N = {
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
   history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen.",
-  tab_overview:"Übersicht",tab_engines:"Engines",tab_services:"Dienste",tab_history:"Verlauf",tab_logs:"Protokoll"},
+  tab_overview:"Übersicht",tab_engines:"Engines",tab_services:"Dienste",tab_chat:"Chat",tab_history:"Verlauf",tab_logs:"Protokoll",
+  chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
+  chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
+  chat_web:"Websuche",chat_img:"Bild",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",
+  chat_disabled:"Chat ist auf diesem Gerät nicht freigegeben. Ein Admin kann es am PC unter „Geräte“ erlauben.",
+  chat_busy:"Belegt: Es läuft schon eine Antwort. Warte kurz oder stoppe sie.",
+  chat_think:"Denken",chat_mem:"Memory",chat_sum:"Zusammenfassen",chat_sum_note:"Zusammenfassung",chat_stopped:"(gestoppt)",
+  chat_mem_title:"Memory",chat_mem_hint:"Prüfen, anpassen, speichern – ein bis zwei Sätze.",chat_sum_hint:"Tippen für die ganze Zusammenfassung",
+  chat_img_big:"Bild zu groß (max. 2,5 MB).",chat_share_copy:"Als Text kopiert.",chat_gear:"Menü",chat_suggest_lab:"Meintest du:",
+  chat_mem_ph:"Kein Vorschlag – hier selbst 1–2 Sätze schreiben.",chat_mem_save:"Speichern",
+  chat_mem_saved:"Im Memory gespeichert.",chat_mem_empty:"Bitte ein bis zwei Sätze schreiben.",
+  chat_share_fail:"Teilen nicht möglich – kopiert oder heruntergeladen.",chat_print_empty:"Kein Chat zum Drucken.",
+  chat_tokens:"Tokens",chat_ttft:"erstes Token",chat_you:"Du",chat_ai:"Assistent",
+  chat_ws_hits:"Websuche: {n} Treffer",chat_ws_none:"Websuche brachte keine Treffer.",chat_sources:"Quellen",
+   chat_src:"Quellen",chat_src_hint:"Domains pro Zeile. Ausgeschlossene Treffer kommen nie ins Modell, bevorzugte stehen vorn.",
+   chat_src_pref:"Bevorzugte Quellen",chat_src_excl:"Ausgeschlossene Quellen",chat_src_saved:"Quellen gespeichert.",
+   chat_mem_list:"Memory",chat_mem_empty_list:"Noch keine Memory-Einträge.",chat_mem_edit:"Bearbeiten",chat_mem_del:"Löschen",
+   chat_mem_edited:"Memory-Eintrag gespeichert.",chat_mem_del_q:"Diesen Eintrag löschen?",
+   chat_search:"Suchen",chat_search_ph:"Wort aus alten Chats …",chat_search_btn:"Suchen",chat_search_none:"Keine Treffer.",
+   chat_sys_def:"Mein Standard (für neue Chats)",chat_sys_def_ph:"Gilt für alle neuen Chats – leer lässt den mitgelieferten Standard.",
+   chat_sys_pri:"Reihenfolge: Chat-Prompt › Mein Standard › mitgelieferter Standard.",chat_sys_def_saved:"Standard gespeichert.",
+   chat_web_script_missing:"SearXNG-Startskript nicht gefunden.",chat_web_starting:"SearXNG startet …",
+   chat_web_down:"SearXNG läuft nicht – die Websuche ist gerade nicht verfügbar.",
+   chat_doc_big:"Dokument zu groß (max. 2,5 MB).",
+   chat_doc_removed:"Dokument entfernt."},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -495,8 +714,32 @@ const I18N = {
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
   history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired.",
-  tab_overview:"Overview",tab_engines:"Engines",tab_services:"Services",tab_history:"History",tab_logs:"Logs"}
-};
+  tab_overview:"Overview",tab_engines:"Engines",tab_services:"Services",tab_chat:"Chat",tab_history:"History",tab_logs:"Logs",
+  chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
+  chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
+  chat_web:"Web search",chat_img:"Image",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",
+  chat_disabled:"Chat is not enabled on this device. An admin can enable it on the PC under “Devices”.",
+  chat_busy:"Busy: an answer is already running. Wait a moment or stop it.",
+  chat_think:"Thinking",chat_mem:"Memory",chat_sum:"Summarize",chat_sum_note:"Summary",chat_stopped:"(stopped)",
+  chat_mem_title:"Memory",chat_mem_hint:"Check, adjust, save – one or two sentences.",chat_sum_hint:"Tap for the full summary",
+  chat_img_big:"Image too large (max. 2.5 MB).",chat_share_copy:"Copied as text.",chat_gear:"Menu",chat_suggest_lab:"Did you mean:",
+  chat_mem_ph:"No suggestion – write one or two sentences here.",chat_mem_save:"Save",
+  chat_mem_saved:"Saved to memory.",chat_mem_empty:"Please write one or two sentences.",
+  chat_share_fail:"Sharing not possible – copied or downloaded instead.",chat_print_empty:"No chat to print.",
+  chat_tokens:"tokens",chat_ttft:"first token",chat_you:"You",chat_ai:"Assistant",
+  chat_ws_hits:"Web search: {n} hits",chat_ws_none:"Web search brought no results.",chat_sources:"Sources",
+   chat_src:"Sources",chat_src_hint:"One domain per line. Excluded hits never reach the model; preferred ones come first.",
+   chat_src_pref:"Preferred sources",chat_src_excl:"Excluded sources",chat_src_saved:"Sources saved.",
+   chat_mem_list:"Memory",chat_mem_empty_list:"No memory entries yet.",chat_mem_edit:"Edit",chat_mem_del:"Delete",
+   chat_mem_edited:"Memory entry saved.",chat_mem_del_q:"Delete this entry?",
+   chat_search:"Search",chat_search_ph:"A word from old chats ...",chat_search_btn:"Search",chat_search_none:"No results.",
+   chat_sys_def:"My standard (for new chats)",chat_sys_def_ph:"Applies to all new chats - leave empty for the bundled standard.",
+   chat_sys_pri:"Order: chat prompt > my standard > bundled standard.",chat_sys_def_saved:"Standard saved.",
+   chat_web_script_missing:"SearXNG start script not found.",chat_web_starting:"SearXNG is starting ...",
+   chat_web_down:"SearXNG is not running - web search is currently unavailable.",
+   chat_doc_big:"Document too large (max. 2.5 MB).",
+   chat_doc_removed:"Document removed."}
+ };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
 try { lang = localStorage.getItem("aib_lang") || (document.cookie.match(/(?:^|; )aib_lang=(de|en)/)||[])[1] || navLang; } catch(e) { lang = navLang; }
@@ -509,8 +752,10 @@ let lastM = null, lastS = null, logsData = null, hist = [];
 function applyI18n(){
   document.documentElement.lang = lang;
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
+  document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
   $("langBtn").textContent = lang === "de" ? "EN" : "DE";
-  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist();
+  renderLinks(); if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist(); if (chatInited && !chatCtrl) chatRenderLog();
 }
 function setLang(l){
   lang = l; try { localStorage.setItem("aib_lang", l); } catch(e) {}
@@ -769,7 +1014,7 @@ function renderEst(){
   need.classList.toggle("bad", !!bad);
   $("pickSrc").textContent = e ? (it.src === "config" ? t("est_cfg") : t("est_size", {o: nf((mdl.overhead_mib||0)/1024,1)})) : "";
 }
-async function loadModels(holdKey){ try { mdl = await api("/api/models"); renderPicker(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }
+async function loadModels(holdKey){ try { mdl = await api("/api/models"); renderPicker(); if (typeof chatVisionUpdate === "function" && chatInited) chatVisionUpdate(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }
 $("pickSel").addEventListener("change", () => { mdlUserPick = $("pickSel").value; renderEst(); });
 $("pickBtn").addEventListener("click", async () => {
   const it = pickItems().find(x => x.key === $("pickSel").value); if (!it) return;
@@ -927,7 +1172,7 @@ $("speedBtn").addEventListener("click", async () => {
 $("logoutBtn").addEventListener("click", async () => { try { await api("/logout", {}); } catch(e) {} location.href = "/login"; });
 // tabs: one area at a time; the last used tab is remembered (localStorage aib_tab).
 // Areas hidden via config.json ("ui": {"hide"}) disappear here; if all are hidden, only the hero remains.
-const TABS = ["overview", "engines", "services", "history", "logs"];
+const TABS = ["overview", "engines", "services", "chat", "history", "logs"];
 const HIDDEN = new Set(BOOT.ui_hide || []);
 const VISIBLE = TABS.filter(t => !HIDDEN.has(t));
 document.querySelectorAll(".tab").forEach(b => { if (HIDDEN.has(b.dataset.tab)) b.hidden = true; });
@@ -940,8 +1185,10 @@ function showTab(id){
   document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== "pane-" + id);
   try { localStorage.setItem("aib_tab", id); } catch(e) {}
   if (id === "logs" && !logsData) loadLogs();
+  if (id === "chat" && typeof chatInit === "function") { chatInit(); chatVisionUpdate(); }   // chat tab: lazy init (defined by the chat block)
 }
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+$("chatToEngines").addEventListener("click", () => showTab("engines"));
 if (BOOT.local) $("devLink").hidden = false;
 // role: hide controls the server would refuse anyway (the server checks every request)
 const ALLOWED = new Set(BOOT.allowed || []);
@@ -970,6 +1217,906 @@ $("exLock").addEventListener("change", async function(){
   const eo = (S.order || []).filter(k => k === "basalt" || k === "strata");
   if (eo[0] === "strata") { const b = $("engBasalt"), s = $("engStrata"); b.parentNode.insertBefore(s, b); }
 })();
+// ---------------- chat tab (plan T7): streaming chat with the loaded model ----------------
+// Model texts are only ever rendered with createElement/textContent (never innerHTML).
+// Admin: chats live in data/chats/<id>/chat.json via /api/chats. Family: nothing is stored
+// on the server, the chat lives in this browser's localStorage (aib_chat_<id>).
+const CHAT = BOOT.chat || {};
+const chatFam = BOOT.role !== "admin";
+let chatInited = false, chatList = [], chatCur = null, chatCtrl = null, chatPendingImg = null, chatPendingDoc = null, chatRenderTimer = 0, chatPinned = true;
+
+function chatLsGet(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e) { return d; } }
+function chatLsSet(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} }
+function chatFamList(){ return chatLsGet("aib_chat_list", []); }
+function chatFamLoad(id){ return chatLsGet("aib_chat_" + id, null); }
+function chatFamSave(c){
+  if (!c || !c.id) return;
+  // keep localStorage small: image data URLs become a "[Bild]" text note
+  const msgs = (c.messages || []).map(m => {
+    if (m.role !== "user" || !Array.isArray(m.content)) return m;
+    const parts = m.content.map(p => p.type === "image_url" ? {type: "text", text: "[Bild]"} : p);
+    return {role: m.role, content: parts};
+  });
+  chatLsSet("aib_chat_" + c.id, Object.assign({}, c, {messages: msgs}));
+  const l = chatFamList().filter(x => x.id !== c.id);
+  l.unshift({id: c.id, title: (c.title || "Chat").slice(0, 60), updated: c.updated || "", count: msgs.length});
+  chatLsSet("aib_chat_list", l.slice(0, 50));
+}
+function chatFamDelete(id){
+  try { localStorage.removeItem("aib_chat_" + id); } catch(e) {}
+  chatLsSet("aib_chat_list", chatFamList().filter(x => x.id !== id));
+}
+
+// minimal Markdown renderer: headings, bold, italic, code, code blocks, lists, links — DOM only
+function mdInline(text, parent){
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+    if (m[1]) { const c = document.createElement("code"); c.textContent = m[1].slice(1, -1); parent.appendChild(c); }
+    else if (m[2]) { const b = document.createElement("b"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
+    else if (m[3] || m[4]) { const i = document.createElement("i"); i.textContent = (m[3] || m[4]).slice(1, -1); parent.appendChild(i); }
+    else if (m[5]) { const a = document.createElement("a"); a.textContent = m[5]; a.href = m[6]; a.target = "_blank"; a.rel = "noopener noreferrer"; parent.appendChild(a); }
+    last = re.lastIndex;
+  }
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+function mdRender(box, text){
+  box.textContent = "";
+  const lines = String(text || "").split("\n");
+  let i = 0, list = null;
+  const closeList = () => { if (list) { box.appendChild(list); list = null; } };
+  while (i < lines.length) {
+    const ln = lines[i];
+    if (/^\s*```/.test(ln)) {                       // code block until the closing fence
+      closeList();
+      const pre = document.createElement("pre"), code = document.createElement("code"), buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++;
+      code.textContent = buf.join("\n"); pre.appendChild(code); box.appendChild(pre);
+      continue;
+    }
+    const h = ln.match(/^\s*(#{1,3})\s+(.*)/);
+    if (h) {
+      closeList();
+      const el = document.createElement(h[1].length === 1 ? "h3" : h[1].length === 2 ? "h4" : "h5");
+      mdInline(h[2], el); box.appendChild(el); i++; continue;
+    }
+    const ul = ln.match(/^\s*[-*]\s+(.*)/), ol = ln.match(/^\s*\d+\.\s+(.*)/);
+    if (ul || ol) {
+      const tag = ol ? "OL" : "UL";
+      if (!list || list.tagName !== tag) { closeList(); list = document.createElement(tag); }
+      const item = document.createElement("li");
+      mdInline((ol || ul)[1], item); list.appendChild(item); i++; continue;
+    }
+    if (!ln.trim()) { closeList(); i++; continue; }
+    closeList();
+    const p = document.createElement("p"); mdInline(ln, p); box.appendChild(p); i++;
+  }
+  closeList();
+}
+
+// chat state: list + current chat + rendering
+function chatMsgText(m){
+  const c = m && m.content;
+  if (typeof c === "string") return c;
+  if (Array.isArray(c)) return c.filter(p => p && p.type === "text").map(p => p.text).join(" ");
+  return String((m && m.summary) || "");
+}
+async function chatLoadList(){
+  if (chatFam) chatList = chatFamList().filter(c => (c.count || 0) > 0);   // hide stale empty entries
+  else { try { chatList = (await api("/api/chats")).chats || []; } catch(e) { chatList = []; } }
+  renderChatTabs();
+}
+// register-style tabs for the 5 most recent chats; the open chat is always shown
+function renderChatTabs(){
+  const box = $("chatTabs"); while (box.firstChild) box.removeChild(box.firstChild);
+  const shown = chatList.slice(0, 5);
+  if (chatCur && !shown.some(c => c.id === chatCur.id))
+    shown.unshift({id: chatCur.id, title: chatCur.title || "", count: (chatCur.messages || []).length});
+  shown.forEach(c => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chat-tab" + (chatCur && c.id === chatCur.id ? " on" : "");
+    b.dataset.id = c.id;
+    b.textContent = ((c.title || t("tab_chat")) + (c.count ? " · " + c.count : "")).slice(0, 40);
+    b.title = b.textContent;
+    box.appendChild(b);
+  });
+  $("chatDel").disabled = !chatCur;
+  $("chatMore").hidden = chatList.length <= 5;   // picker only for chats beyond the 5 tabs
+}
+// "Mehr" picker: all chats beyond the 5 tabs, so any old chat can be reopened and continued
+function chatMoreRender(){
+  const box = $("chatMoreList"); while (box.firstChild) box.removeChild(box.firstChild);
+  chatList.forEach(c => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "cmore-item" + (chatCur && c.id === chatCur.id ? " on" : "");
+    b.dataset.id = c.id;
+    const ti = document.createElement("span"); ti.className = "ti";
+    ti.textContent = (c.title || t("tab_chat")).slice(0, 80);
+    const mt = document.createElement("span"); mt.className = "mt";
+    mt.textContent = ((c.count || 0) + " · " + String(c.updated || "").slice(0, 16)).trim();
+    b.appendChild(ti); b.appendChild(mt);
+    box.appendChild(b);
+  });
+}
+function chatMoreOpen(){ chatMoreRender(); $("chatMoreWrap").hidden = false; }
+function chatMoreClose(){ $("chatMoreWrap").hidden = true; }
+async function chatOpen(id){
+  if (!id) { chatCur = null; }
+  else if (chatFam) chatCur = chatFamLoad(id);
+  else { try { const r = await api("/api/chats/" + encodeURIComponent(id)); chatCur = r.chat || null; } catch(e) { chatCur = null; } }
+  if (chatCur) $("chatSys").value = chatCur.system_prompt || "";
+  chatRenderLog();
+  renderChatTabs();   // keep the active tab and the delete-button state in sync after switching
+}
+function chatNewBubble(cls, who){
+  const d = document.createElement("div"); d.className = "cmsg " + cls;
+  const w = document.createElement("span"); w.className = "who"; w.textContent = who; d.appendChild(w);
+  return d;
+}
+function chatAppendUserBubble(ud, userMsg){
+  // userMsg is a plain string, a parts array (send path) or a stored message object
+  // (render path) - for the object form the text/images live in .content
+  const arr = Array.isArray(userMsg) ? userMsg : (userMsg && Array.isArray(userMsg.content) ? userMsg.content : null);
+  const text = typeof userMsg === "string" ? userMsg
+             : Array.isArray(userMsg) ? chatMsgText({content: userMsg})
+             : chatMsgText(userMsg);
+  if (arr) {
+    arr.filter(p => p && p.type === "image_url").forEach(p => {
+      const img = document.createElement("img"); img.src = p.image_url.url; img.alt = ""; ud.appendChild(img);
+    });
+  }
+  if (text) { const b = document.createElement("div"); mdInline(text, b); ud.appendChild(b); }
+}
+function chatSourcesBlock(sources){
+  // web-search sources below an answer: numbered links (title + date hint), text only
+  const d = document.createElement("div"); d.className = "ws-sources";
+  const h = document.createElement("b"); h.textContent = t("chat_sources"); d.appendChild(h);
+  (sources || []).forEach((s, i) => {
+    const url = String((s && s.url) || "");
+    const label = (i + 1) + ". " + String((s && s.title) || url) + (s && s.date ? " (" + s.date + ")" : "");
+    if (/^https?:\/\//i.test(url)) {
+      const a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+      a.textContent = label; d.appendChild(a);
+    } else {
+      const sp = document.createElement("span"); sp.textContent = label; d.appendChild(sp);
+    }
+  });
+  return d;
+}
+function chatRenderLog(){
+  const log = $("chatLog"); while (log.firstChild) log.removeChild(log.firstChild);
+  const msgs = (chatCur && chatCur.messages) || [];
+  msgs.forEach((m, i) => {
+    if (m.marker) {
+      const d = document.createElement("div"); d.className = "marker-line";
+      const full = chatMsgText(m);
+      const short = full.length > 160 ? full.slice(0, 160) + "…" : full;
+      d.textContent = "… " + short;
+      if (full.length > 160) {   // long summaries: tap to expand/collapse
+        d.style.cursor = "pointer"; d.title = t("chat_sum_hint");
+        let open = false;
+        d.addEventListener("click", () => { open = !open; d.textContent = "… " + (open ? full : short); });
+      }
+      log.appendChild(d); return;
+    }
+    const d = chatNewBubble(m.role === "user" ? "user" : "assistant", m.role === "user" ? t("chat_you") : t("chat_ai"));
+    if (m.role === "user") chatAppendUserBubble(d, m);
+    else {
+      const body = document.createElement("div"); mdRender(body, chatMsgText(m)); d.appendChild(body);
+      if (m.sum_short) {
+        const sn = document.createElement("div"); sn.className = "chat-sum-note";
+        const sb = document.createElement("b"); sb.textContent = t("chat_sum_note") + ":";
+        sn.appendChild(sb); sn.appendChild(document.createTextNode(" " + m.sum_short));
+        d.appendChild(sn);
+      }
+      const acts = document.createElement("div"); acts.className = "chat-acts"; acts.style.marginTop = "6px";
+      const mb = document.createElement("button"); mb.type = "button"; mb.className = "btn sm"; mb.textContent = t("chat_mem");
+      mb.addEventListener("click", () => chatMemOpen(i));
+      acts.appendChild(mb);
+      if (chatMsgText(m).trim()) {
+        const sm = document.createElement("button"); sm.type = "button"; sm.className = "btn sm"; sm.textContent = t("chat_sum");
+        sm.addEventListener("click", () => chatSumMsg(i, sm));
+        acts.appendChild(sm);
+      }
+      d.appendChild(acts);
+    }
+    log.appendChild(d);
+    if (m.role === "assistant" && m.sources && m.sources.length) log.appendChild(chatSourcesBlock(m.sources));
+  });
+  chatScroll(true);
+}
+function chatScroll(force){
+  const log = $("chatLog");
+  if (force || chatPinned) log.scrollTop = log.scrollHeight;
+}
+
+// chat send + SSE client (same pattern as the spike: fetch + getReader + TextDecoder)
+function chatThrottledRender(st){
+  if (chatRenderTimer) return;
+  chatRenderTimer = setTimeout(() => {
+    chatRenderTimer = 0;
+    st.body.textContent = ""; mdRender(st.body, st.raw);
+    chatScroll(false);
+  }, 250);
+}
+function chatSendFromInput(){
+  if (chatCtrl) return;
+  const ta = $("chatInput"), text = ta.value.trim();
+  if (!text && !chatPendingImg && !chatPendingDoc) return;
+  let userMsg;
+  if (chatPendingImg) {
+    const parts = [];
+    if (text) parts.push({type: "text", text: text});
+    parts.push({type: "image_url", image_url: {url: chatPendingImg}});
+    userMsg = parts;
+  } else userMsg = text;
+  const doc = chatPendingDoc;
+  ta.value = ""; chatPendingImg = null; $("chatImg").textContent = t("chat_img"); chatSuggestHide();
+  chatPendingDoc = null; chatDocChipUpd();
+  chatSend(userMsg, doc);
+}
+async function chatSend(userMsg, doc){
+  if (chatCtrl || !userMsg) return;
+  if (!chatFam && !chatCur) {
+    const ft = typeof userMsg === "string" ? userMsg : ((userMsg || []).find(p => p && p.type === "text") || {}).text || "";
+    await chatCreate(ft); if (!chatCur) return;
+  }
+  $("chatBusy").hidden = true;
+  const log = $("chatLog");
+  const ud = chatNewBubble("user", t("chat_you")); chatAppendUserBubble(ud, userMsg); log.appendChild(ud);
+  const ad = chatNewBubble("assistant", t("chat_ai"));
+  const think = document.createElement("details"); think.className = "think"; think.hidden = true;
+  const ts = document.createElement("summary"); ts.textContent = t("chat_think"); think.appendChild(ts);
+  const tb = document.createElement("div"); think.appendChild(tb); ad.appendChild(think);
+  const body = document.createElement("div"); ad.appendChild(body); log.appendChild(ad);
+  chatScroll(true);
+  $("chatStats").textContent = "";
+  const sendBtn = $("chatSend");
+  sendBtn.textContent = t("chat_stop"); sendBtn.classList.remove("btn-cyan"); sendBtn.classList.add("btn-red");
+  $("chatInput").disabled = true;
+  const ctrl = new AbortController(); chatCtrl = ctrl;
+  const st = {raw: "", thinkRaw: "", body: body, tb: tb, think: think, ad: ad, ud: ud, sentMsg: userMsg, done: null, marker: false, sources: []};
+  const req = {};
+  if (chatFam) {
+    const lim = (CHAT.family && CHAT.family.context_messages) || 20;
+    req.messages = ((chatCur && chatCur.messages) || []).slice(-lim);
+    req.memory = chatLsGet("aib_memory", []).map(e => (e && e.text) || "").filter(Boolean).slice(-40);
+  } else req.chat_id = chatCur.id;
+  req.message = userMsg;
+  req.web_search = !!$("chatWeb").checked && !$("chatWebRow").hidden;
+  if (doc && doc.data) req.doc = doc;   // txt/md/docx: server extracts the text for this answer only
+  try {
+    const r = await fetch("/api/chat/send", {method: "POST", cache: "no-store",
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": BOOT.csrf},
+      body: JSON.stringify(req), signal: ctrl.signal});
+    if (!r.ok) {
+      let j = {}; try { j = await r.json(); } catch(e) {}
+      if (r.status === 409) $("chatBusy").hidden = false;
+      else if (j.code === "no_model") $("chatEmpty").hidden = false;
+      else if (j.code === "chat_disabled") $("chatDisabled").hidden = false;
+      else msg(j.message || t("err_conn"), false);
+      ad.remove(); ud.remove();     // nothing was sent: drop the local bubbles
+      return;
+    }
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buf += dec.decode(chunk.value, {stream: true});
+      let ix;
+      while ((ix = buf.indexOf("\n\n")) >= 0) {
+        const part = buf.slice(0, ix); buf = buf.slice(ix + 2);
+        for (const line of part.split("\n")) {
+          if (!line.startsWith("data:")) continue;
+          let ev; try { ev = JSON.parse(line.slice(5).trim()); } catch(e) { continue; }
+          chatEvent(ev, st);
+        }
+      }
+    }
+  } catch(e) {
+    if (!ctrl.signal.aborted) msg(t("err_conn"), false);
+  } finally {
+    chatCtrl = null;
+    sendBtn.textContent = t("chat_send"); sendBtn.classList.remove("btn-red"); sendBtn.classList.add("btn-cyan");
+    $("chatInput").disabled = false;
+    await chatFinish(st, ctrl.signal.aborted);
+  }
+}
+function chatEvent(ev, st){
+  if (ev.type === "meta") {
+    $("chatPill").hidden = false;
+    $("chatPill").textContent = [ev.engine, ev.model].filter(Boolean).join(" · ");
+  } else if (ev.type === "token") {
+    st.raw += ev.text || "";
+    chatThrottledRender(st);
+    chatScroll(false);
+  } else if (ev.type === "reasoning") {
+    st.thinkRaw += ev.text || "";
+    st.think.hidden = false; st.tb.textContent = st.thinkRaw;
+    chatScroll(false);
+  } else if (ev.type === "marker") {
+    st.marker = true;
+    const d = document.createElement("div"); d.className = "marker-line";
+    d.textContent = "… " + String(ev.summary || "").slice(0, 160);
+    $("chatLog").insertBefore(d, $("chatLog").firstChild);
+  } else if (ev.type === "websearch") {
+    const d = document.createElement("div"); d.className = "ws-note";
+    d.textContent = ev.hits ? t("chat_ws_hits", {n: ev.hits}) : String(ev.message || t("chat_ws_none"));
+    $("chatLog").insertBefore(d, st.ad);
+    if (ev.hits && ev.sources && ev.sources.length) {   // links below the answer; kept in st for saving
+      st.sources = ev.sources;
+      $("chatLog").insertBefore(chatSourcesBlock(ev.sources), st.ad.nextSibling);
+    }
+    chatScroll(false);
+  } else if (ev.type === "done") {
+    st.done = ev;
+    const s = [];
+    if (ev.tokens) s.push(ev.tokens + " " + t("chat_tokens"));
+    if (ev.tok_s) s.push(nf(ev.tok_s, 1) + " tok/s");
+    if (ev.ttft_ms != null) s.push(t("chat_ttft") + " " + ev.ttft_ms + " ms");
+    $("chatStats").textContent = [ev.engine, ev.model].filter(Boolean).join(" · ") +
+      (s.length ? " · " + s.join(" · ") : "") + (ev.approx ? " " + t("approx") : "");
+  } else if (ev.type === "error") {
+    st.err = String(ev.message || "error");
+  }
+}
+async function chatFinish(st, stopped){
+  st.body.textContent = "";
+  if (st.err && !stopped) {                                  // upstream error: show it; nothing was saved
+    const s = document.createElement("span");
+    s.textContent = st.err; s.style.color = "var(--red)";
+    st.body.appendChild(s);
+    chatScroll(true);
+    return;
+  }
+  mdRender(st.body, st.raw);       // final Markdown render
+  if (stopped) {
+    const s = document.createElement("span");
+    s.textContent = " " + t("chat_stopped"); s.style.color = "var(--muted)";
+    st.body.appendChild(s);
+    return;                                                   // stopped: nothing was saved, keep the bubbles
+  }
+  if (chatFam) {
+    if (st.raw) {
+      if (!chatCur) chatCur = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        title: "", created: new Date().toISOString(), updated: "", system_prompt: "", messages: []};
+      chatCur.messages = chatCur.messages || [];
+      const am = {role: "assistant", content: st.raw};
+      if (st.sources && st.sources.length) am.sources = st.sources;
+      chatCur.messages.push(st.sentMsg, am);
+      // strip image data URLs from the stored/context copy (localStorage stays small,
+      // the bubbles already shown keep their image until the next render)
+      const lu = chatCur.messages[chatCur.messages.length - 2];
+      if (lu && Array.isArray(lu.content))
+        lu.content = lu.content.map(p => p.type === "image_url" ? {type: "text", text: "[Bild]"} : p);
+      const lim = (CHAT.family && CHAT.family.context_messages) || 20;
+      if (chatCur.messages.length > lim * 4) chatCur.messages = chatCur.messages.slice(-lim * 4);
+      chatFamSave(chatCur);
+      renderChatTabs();
+    }
+  } else if (chatCur) {
+    // sync with the server (it appended the exchange and may have compacted)
+    try { const r = await api("/api/chats/" + encodeURIComponent(chatCur.id)); if (r.chat) chatCur = r.chat; } catch(e) {}
+    chatRenderLog();
+    await chatLoadList();   // refresh the tab labels (title/count/updated)
+  }
+  chatScroll(true);
+}
+// "Zusammenfassen" under an AI answer: a one/two-sentence summary of just that
+// message, shown under it and kept with the chat (admin: server stores sum_short).
+async function chatSumMsg(idx, btn){
+  if (chatCtrl || !chatCur) return;
+  const m = (chatCur.messages || [])[idx];
+  if (!m) return;
+  btn.disabled = true; btn.textContent = "…";
+  try {
+    const r = chatFam
+      ? await api("/api/chat/sum-msg", {text: chatMsgText(m)})
+      : await api("/api/chat/sum-msg", {chat_id: chatCur.id, index: idx});
+    if (!r.ok || !r.summary) { msg(r.message || t("err_conn"), false); return; }
+    m.sum_short = r.summary;
+    if (chatFam) chatFamSave(chatCur);
+    chatRenderLog();
+  } catch(e) { msg(t("err_conn"), false); }
+  finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = t("chat_sum"); } }
+}
+
+// "Memory" under an AI answer: the model distils the message into one or two sentences
+// (editable in the dialog). Admin: saved to data/memory.json, injected into chats from then on.
+// Family: kept in localStorage (aib_memory) and sent along with each message.
+let chatMemIdx = -1;
+function chatFamMemAdd(text){
+  const l = chatLsGet("aib_memory", []);
+  const d = new Date(), pad = n => String(n).padStart(2, "0");
+  l.push({datum: pad(d.getDate()) + "." + pad(d.getMonth() + 1) + "." + d.getFullYear() + " " +
+                pad(d.getHours()) + ":" + pad(d.getMinutes()),
+          text: text, chat: (chatCur && chatCur.title) || ""});
+  chatLsSet("aib_memory", l.slice(-40));
+}
+function chatMemOpen(idx){
+  if (chatCtrl || !chatCur) return;
+  const m = (chatCur.messages || [])[idx];
+  if (!m || m.role !== "assistant") return;
+  chatMemIdx = idx;
+  const ta = $("chatMemText");
+  ta.value = ""; ta.disabled = true;
+  $("chatMemWrap").hidden = false;
+  ta.focus();
+  (async () => {
+    try {
+      const r = chatFam
+        ? await api("/api/chat/memory-suggest", {text: chatMsgText(m)})
+        : await api("/api/chat/memory-suggest", {chat_id: chatCur.id, index: idx});
+      if (r.ok && r.suggestion) ta.value = String(r.suggestion).slice(0, 400);
+    } catch(e) { /* no suggestion: the user writes the entry themselves */ }
+    ta.disabled = false; ta.focus();
+  })();
+}
+function chatMemClose(){ $("chatMemWrap").hidden = true; chatMemIdx = -1; }
+async function chatMemSave(){
+  const ta = $("chatMemText");
+  const text = ta.value.trim().slice(0, 400);
+  if (!text) { msg(t("chat_mem_empty"), false); return; }
+  try {
+    if (chatFam) chatFamMemAdd(text);
+    else {
+      const r = await api("/api/chat/memory-save", {chat_id: (chatCur && chatCur.id) || "", text: text});
+      if (!r.ok) { msg(r.message || t("err_conn"), false); return; }
+    }
+  } catch(e) { msg(t("err_conn"), false); return; }
+  chatMemClose();
+  msg(t("chat_mem_saved"), true);
+}
+
+// ---- gear menu: personal standard prompt, sources, memory list, full-text search ----
+async function chatSysDefLoad(){
+  try {
+    const r = await api("/api/chat/settings");
+    $("chatSysDef").value = (r.settings && r.settings.default_prompt) || "";
+  } catch(e) {}
+}
+// document attachment chip (txt/md/docx pending for the next message)
+function chatDocChipUpd(){
+  const c = $("chatDocChip");
+  if (!chatPendingDoc) { c.hidden = true; return; }
+  c.hidden = false; $("chatDocName").textContent = chatPendingDoc.name;
+}
+// memory list (gear): admin reads data/memory.json, family reads localStorage; edit + delete
+let chatMemEditId = null;
+async function chatMemListRender(){
+  const box = $("chatMemListBox"); while (box.firstChild) box.removeChild(box.firstChild);
+  let entries = [];
+  try {
+    if (chatFam) entries = chatLsGet("aib_memory", []).map((e, i) => ({id: String(i), text: (e && e.text) || "", datum: (e && e.datum) || "", chat: (e && e.chat) || ""}));
+    else entries = (((await api("/api/chat/memory")).entries) || []).map(e => ({id: String(e.id || ""), text: e.text || "", datum: e.datum || "", chat: e.chat || ""}));
+  } catch(e) {}
+  if (!entries.length) {
+    const p = document.createElement("p"); p.className = "dlg-note"; p.textContent = t("chat_mem_empty_list"); box.appendChild(p); return;
+  }
+  entries.forEach(e => {
+    const row = document.createElement("div"); row.className = "mem-item";
+    const acts = document.createElement("div"); acts.className = "acts";
+    if (chatMemEditId === e.id) {
+      const ta = document.createElement("textarea"); ta.className = "chat-mem-ta"; ta.rows = 3; ta.value = e.text; ta.spellcheck = true;
+      const sv = document.createElement("button"); sv.type = "button"; sv.className = "btn sm btn-cyan"; sv.textContent = t("chat_mem_save");
+      sv.addEventListener("click", async () => {
+        const text = ta.value.trim();
+        if (!text) { msg(t("chat_mem_empty"), false); return; }
+        let ok = false;
+        try {
+          if (chatFam) {
+            const l = chatLsGet("aib_memory", []), ix = parseInt(e.id, 10);
+            if (l[ix]) { l[ix].text = text.slice(0, 400); chatLsSet("aib_memory", l); ok = true; }
+          } else {
+            const r = await api("/api/chat/memory-update", {id: e.id, text: text});
+            ok = !!r.ok; if (!ok) msg(r.message || t("err_conn"), false);
+          }
+        } catch(err) { msg(t("err_conn"), false); }
+        if (ok) { chatMemEditId = null; msg(t("chat_mem_edited"), true); chatMemListRender(); }
+      });
+      const cx = document.createElement("button"); cx.type = "button"; cx.className = "btn sm"; cx.textContent = t("dlg_cancel");
+      cx.addEventListener("click", () => { chatMemEditId = null; chatMemListRender(); });
+      acts.appendChild(sv); acts.appendChild(cx);
+      row.appendChild(ta); row.appendChild(acts);
+    } else {
+      const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = e.text;
+      const mt = document.createElement("div"); mt.className = "mt";
+      mt.textContent = [e.datum, e.chat].filter(Boolean).join(" · ");
+      const eb = document.createElement("button"); eb.type = "button"; eb.className = "btn sm"; eb.textContent = t("chat_mem_edit");
+      eb.addEventListener("click", () => { chatMemEditId = e.id; chatMemListRender(); });
+      const db = document.createElement("button"); db.type = "button"; db.className = "btn sm btn-red"; db.textContent = t("chat_mem_del");
+      db.addEventListener("click", async () => {
+        if (!confirm(t("chat_mem_del_q"))) return;
+        let ok = false;
+        try {
+          if (chatFam) {
+            const l = chatLsGet("aib_memory", []), ix = parseInt(e.id, 10);
+            if (l[ix]) { l.splice(ix, 1); chatLsSet("aib_memory", l); ok = true; }
+          } else {
+            const r = await api("/api/chat/memory-delete", {id: e.id});
+            ok = !!r.ok; if (!ok) msg(r.message || t("err_conn"), false);
+          }
+        } catch(err) { msg(t("err_conn"), false); }
+        if (ok) { chatMemEditId = null; chatMemListRender(); }
+      });
+      acts.appendChild(eb); acts.appendChild(db);
+      row.appendChild(tx); if (mt.textContent) row.appendChild(mt); row.appendChild(acts);
+    }
+    box.appendChild(row);
+  });
+}
+async function chatMemListOpen(){
+  $("chatGearMenu").hidden = true; chatMemEditId = null;
+  $("chatMemListWrap").hidden = false;
+  await chatMemListRender();
+}
+// search: mark the matches inside a snippet (DOM only, never innerHTML)
+function chatHl(parent, text, q){
+  const tl = text.toLowerCase(), ql = (q || "").toLowerCase();
+  let last = 0, ix;
+  while (ql && (ix = tl.indexOf(ql, last)) >= 0) {
+    if (ix > last) parent.appendChild(document.createTextNode(text.slice(last, ix)));
+    const mk = document.createElement("mark"); mk.textContent = text.slice(ix, ix + ql.length); parent.appendChild(mk);
+    last = ix + ql.length;
+  }
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+}
+// family search: same rules as the server (3 matches per chat, 40 total), over localStorage
+function chatFamSearch(q){
+  const out = [], ql = q.toLowerCase();
+  chatFamList().forEach(c => {
+    if (out.length >= 40) return;
+    const chat = chatFamLoad(c.id); if (!chat) return;
+    let per = 0;
+    (chat.messages || []).forEach(m => {
+      if (per >= 3 || out.length >= 40 || !m || m.marker) return;
+      const text = chatMsgText(m), ix = text.toLowerCase().indexOf(ql);
+      if (ix < 0) return;
+      per++;
+      const s = Math.max(0, ix - 70), en = Math.min(text.length, s + 140);
+      out.push({id: c.id, title: c.title || "", role: m.role === "user" ? "user" : "assistant",
+                snippet: (s > 0 ? "…" : "") + text.slice(s, en).replace(/\n/g, " ") + (en < text.length ? "…" : "")});
+    });
+  });
+  return out;
+}
+async function chatSearchGo(){
+  const q = $("chatSearchQ").value.trim();
+  const box = $("chatSearchList"); while (box.firstChild) box.removeChild(box.firstChild);
+  if (q.length < 2) return;
+  let results = [];
+  try {
+    if (chatFam) results = chatFamSearch(q);
+    else results = ((await api("/api/chats/search?q=" + encodeURIComponent(q))).results) || [];
+  } catch(e) {}
+  if (!results.length) {
+    const p = document.createElement("p"); p.className = "dlg-note"; p.textContent = t("chat_search_none"); box.appendChild(p); return;
+  }
+  results.forEach(r => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "cmore-item"; b.dataset.id = r.id;
+    const wrap = document.createElement("div"); wrap.style.cssText = "flex:1;min-width:0;display:flex;flex-direction:column;gap:2px";
+    const ti = document.createElement("span");
+    ti.textContent = ((r.title || t("tab_chat")) + " · " + (r.role === "user" ? t("chat_you") : t("chat_ai"))).slice(0, 90);
+    const sn = document.createElement("span"); sn.className = "mt"; sn.style.whiteSpace = "normal";
+    chatHl(sn, r.snippet || "", q);
+    wrap.appendChild(ti); wrap.appendChild(sn); b.appendChild(wrap);
+    box.appendChild(b);
+  });
+}
+// web-search hint: live SearXNG status + one auto-start per browser session (admin)
+async function chatWebStatus(){
+  const row = $("chatWebRow"), hint = $("chatWebHint"), htxt = $("chatWebHintTxt");
+  if (!CHAT.enabled) { if (hint) hint.hidden = true; return; }   // chat off: no SearXNG hint (review 13.12.)
+  if (!row || row.hidden || !$("chatWeb").checked) { hint.hidden = true; return; }
+  let st = null;
+  try { st = await api("/api/chat/searxng"); } catch(e) { return; }
+  if (!st || st.ok === false || st.running) { hint.hidden = true; return; }   // 403 (chat off): no hint
+  hint.hidden = false;
+  if (st.script_missing) { htxt.textContent = t("chat_web_script_missing"); return; }
+  let auto = false;
+  try { auto = sessionStorage.getItem("aib_searxng_auto") === "1"; } catch(e) {}
+  if (!auto && !chatFam) {
+    try { sessionStorage.setItem("aib_searxng_auto", "1"); } catch(e) {}
+    htxt.textContent = t("chat_web_starting");
+    try { await api("/api/chat/searxng-ensure", {}); } catch(e) {}
+    setTimeout(chatWebStatus, 15000); setTimeout(chatWebStatus, 40000);   // re-check while it starts
+  } else {
+    htxt.textContent = t("chat_web_down");
+  }
+}
+
+// chat controls wiring + init
+// "Neuer Chat" is purely local: nothing is stored until the first message is sent.
+function chatReset(){
+  chatCur = null; chatPendingImg = null; chatPendingDoc = null; chatDocChipUpd();
+  $("chatFile").value = ""; $("chatImg").textContent = t("chat_img");
+  $("chatSys").value = ""; $("chatInput").value = "";
+  $("chatLog").textContent = ""; $("chatStats").textContent = "";
+  renderChatTabs(); chatSuggestHide();
+}
+// Umlaut-Hilfe fuer Tastaturen ohne ae/oe/ue-Tasten: Schladgt ä/ö/ü als Chips vor.
+// Sichere Variante: es wird nur vorgeschlagen, der Nutzer tippt an. Nie automatisch ersetzen.
+const CHAT_UMLAUT = {ae: "ä", oe: "ö", ue: "ü"};
+function chatWordRange(ta){
+  if (ta.selectionStart == null || ta.selectionStart !== ta.selectionEnd) return null;
+  const pos = ta.selectionStart, v = ta.value;
+  let s = pos; while (s > 0 && /[A-Za-zÄÖÜäöüß]/.test(v[s-1])) s--;
+  let e = pos; while (e < v.length && /[A-Za-zÄÖÜäöüß]/.test(v[e])) e++;
+  if (e <= s) return null;
+  return {start: s, end: e, word: v.slice(s, e)};
+}
+function chatUmlautCandidates(word){
+  const lower = word.toLowerCase(), out = [], seen = {};
+  ["ae", "oe", "ue"].forEach(key => {
+    const idx = lower.indexOf(key);
+    if (idx < 0) return;
+    let um = CHAT_UMLAUT[key];
+    if (word[idx] === word[idx].toUpperCase()) um = um.toUpperCase();
+    const cand = word.slice(0, idx) + um + word.slice(idx + key.length);
+    if (cand !== word && !seen[cand]) { seen[cand] = 1; out.push(cand); }
+  });
+  return out;
+}
+function chatSuggestHide(){
+  const w = $("chatSuggest"); if (!w) return;
+  w.hidden = true; while (w.firstChild) w.removeChild(w.firstChild);
+}
+function chatSuggestUpdate(){
+  const w = $("chatSuggest"), ta = $("chatInput");
+  if (!w || !ta || ta.disabled) { chatSuggestHide(); return; }
+  const r = chatWordRange(ta);
+  const cands = r ? chatUmlautCandidates(r.word) : [];
+  while (w.firstChild) w.removeChild(w.firstChild);
+  if (!cands.length) { w.hidden = true; return; }
+  const lab = document.createElement("span"); lab.className = "cs-lab"; lab.textContent = t("chat_suggest_lab"); w.appendChild(lab);
+  cands.forEach(c => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "cs-chip"; b.textContent = c;
+    b.addEventListener("mousedown", e => e.preventDefault()); // Fokus in der Textzone lassen
+    b.addEventListener("click", () => {
+      const v = ta.value;
+      ta.value = v.slice(0, r.start) + c + v.slice(r.end);
+      const caret = r.start + c.length;
+      ta.focus(); ta.setSelectionRange(caret, caret);
+      chatSuggestUpdate();
+    });
+    w.appendChild(b);
+  });
+  w.hidden = false;
+}
+// admin only, called by chatSend when the first message of a new chat is sent
+// the server names the chat folder after the first prompt + date/time
+async function chatCreate(firstText){
+  const r = await api("/api/chats", {title: "", first: firstText || ""});
+  if (!r.ok || !r.chat) { msg(t("err_conn"), false); return; }
+  chatCur = r.chat;
+  await chatLoadList();
+  renderChatTabs(); $("chatSys").value = ""; chatRenderLog();
+}
+function chatShareText(){
+  const lines = ["# " + ((chatCur && chatCur.title) || "Chat"), ""];
+  ((chatCur && chatCur.messages) || []).forEach(m => {
+    if (m.marker) { lines.push("> " + String(m.summary || "").replace(/\n/g, "\n> "), ""); return; }
+    lines.push("**" + (m.role === "user" ? t("chat_you") : t("chat_ai")) + ":** " + chatMsgText(m), "");
+  });
+  return lines.join("\n");
+}
+async function chatShare(){
+  if (!chatCur || !((chatCur.messages || []).length)) { msg(t("chat_share_fail"), false); return; }
+  const text = chatShareText(), title = (chatCur.title || "Chat").slice(0, 60);
+  if (navigator.share) {
+    try { await navigator.share({title: title, text: text}); return; } catch(e) { /* fallback below */ }
+  }
+  try {
+    const blob = new Blob([text], {type: "text/markdown"});
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (title.replace(/[^\w\-]+/g, "_") || "chat") + ".md";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return;
+  } catch(e) { /* fall through to copy */ }
+  try { await navigator.clipboard.writeText(text); msg(t("chat_share_copy"), true); }
+  catch(e2) { msg(t("chat_share_fail"), false); }
+}
+function chatLoadedModels(){
+  const out = new Set();
+  if (mdl) {
+    (mdl.basalt || []).forEach(m => { if (m.loaded) { out.add(String(m.file || "").toLowerCase()); out.add(String(m.alias || "").toLowerCase()); } });
+    (mdl.engines || []).forEach(e => (e.loaded || []).forEach(id => out.add(String(id).toLowerCase())));
+  }
+  out.delete("");
+  return out;
+}
+function chatVisionUpdate(){
+  const list = (CHAT.vision_models || []).map(v => String(v).toLowerCase());
+  const loaded = chatLoadedModels();
+  $("chatImg").hidden = !(list.length && [...loaded].some(m => list.indexOf(m) >= 0));
+  $("chatEmpty").hidden = loaded.size > 0;
+}
+async function chatInit(){
+  if (chatInited) return;
+  chatInited = true;
+  if (!CHAT.searxng_on) $("chatWebRow").hidden = true;
+  if (!CHAT.enabled) {
+    $("chatDisabled").hidden = false;
+    $("chatInput").disabled = true; $("chatSend").disabled = true; $("chatPrint").disabled = true;
+  }
+  await chatLoadList();
+  if (chatList.length) await chatOpen(chatList[0].id);
+  else chatReset();
+  chatVisionUpdate();
+  chatSysDefLoad();   // personal standard prompt (admin; family has no settings box)
+  chatWebStatus();    // web-search hint + one SearXNG auto-start per session (admin)
+}
+$("chatSend").addEventListener("click", () => { if (chatCtrl) chatCtrl.abort(); else chatSendFromInput(); });
+$("chatInput").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatSendFromInput(); }
+});
+$("chatInput").addEventListener("focus", () => {
+  setTimeout(() => { const row = $("chatInput").closest(".chat-input-row"); if (row) row.scrollIntoView({block: "end", behavior: "smooth"}); }, 250);
+});
+$("chatInput").addEventListener("input", chatSuggestUpdate);
+$("chatInput").addEventListener("click", chatSuggestUpdate);
+$("chatInput").addEventListener("keyup", chatSuggestUpdate);
+$("chatInput").addEventListener("blur", chatSuggestHide);
+$("chatLog").addEventListener("scroll", () => {
+  const log = $("chatLog");
+  chatPinned = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
+});
+$("chatTabs").addEventListener("click", function(e){
+  const b = e.target.closest(".chat-tab"); if (!b || chatCtrl) return;
+  if (chatCur && b.dataset.id === chatCur.id) return;
+  chatOpen(b.dataset.id);
+});
+$("chatNew").addEventListener("click", () => { if (!chatCtrl) chatReset(); });
+$("chatMore").addEventListener("click", chatMoreOpen);
+$("chatMoreX").addEventListener("click", chatMoreClose);
+$("chatMoreWrap").addEventListener("click", e => { if (e.target === $("chatMoreWrap")) chatMoreClose(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") {
+  if (!$("chatMoreWrap").hidden) chatMoreClose();
+  $("chatGearMenu").hidden = true;
+  if (!$("chatMemWrap").hidden) chatMemClose();
+  $("chatSrcWrap").hidden = true; $("chatMemListWrap").hidden = true; $("chatSearchWrap").hidden = true;
+} });
+$("chatMoreList").addEventListener("click", function(e){
+  const b = e.target.closest(".cmore-item"); if (!b || chatCtrl) return;
+  chatMoreClose();
+  if (!chatCur || b.dataset.id !== chatCur.id) chatOpen(b.dataset.id);
+});
+// gear menu: Drucken/Teilen moved here (sources settings come later)
+$("chatGear").addEventListener("click", e => { e.stopPropagation(); const g = $("chatGearMenu"); g.hidden = !g.hidden; });
+document.addEventListener("click", e => { const g = $("chatGearMenu"); if (!g.hidden && !g.contains(e.target)) g.hidden = true; });
+$("chatMemSave").addEventListener("click", chatMemSave);
+$("chatMemCancel").addEventListener("click", chatMemClose);
+$("chatMemWrap").addEventListener("click", e => { if (e.target === $("chatMemWrap")) chatMemClose(); });
+$("chatFolder").addEventListener("click", async () => {
+  const r = await api("/api/chats/open-folder", {});
+  if (!r.ok) msg(r.message || t("err_conn"), false);
+});
+$("chatDel").addEventListener("click", async () => {
+  if (chatCtrl || !chatCur) return;
+  if (!confirm(t("c_chat_del"))) return;
+  const id = chatCur.id;
+  if (chatFam) chatFamDelete(id);
+  else {
+    const r = await api("/api/chats/" + encodeURIComponent(id) + "/delete", {});
+    if (!r.ok) { msg(r.message || t("err_conn"), false); return; }   // keep the chat, show why it failed
+  }
+  chatCur = null;
+  await chatLoadList();
+  if (chatList.length) await chatOpen(chatList[0].id);
+  else chatReset();
+});
+$("chatSysT").addEventListener("click", () => {
+  $("chatGearMenu").hidden = true;
+  const x = $("chatSys"), box = $("chatSysDefBox");
+  const show = x.hidden;
+  x.hidden = !show; box.hidden = !show;
+  if (show) x.focus();
+});
+$("chatSysDef").addEventListener("change", async function(){
+  try {
+    const r = await api("/api/chat/settings", {default_prompt: this.value.trim()});
+    if (!r.ok) { msg(r.message || t("err_conn"), false); return; }
+    msg(t("chat_sys_def_saved"), true);
+  } catch(e) { msg(t("err_conn"), false); }
+});
+// gear menu: sources (admin), memory list, full-text search
+$("chatSrc").addEventListener("click", async () => {
+  $("chatGearMenu").hidden = true;
+  try {
+    const r = await api("/api/chat/settings");
+    const s = r.settings || {};
+    $("chatSrcPref").value = (s.web_preferred || []).join("\n");
+    $("chatSrcExcl").value = (s.web_excluded || []).join("\n");
+  } catch(e) {}
+  $("chatSrcWrap").hidden = false;
+});
+function chatSrcClose(){ $("chatSrcWrap").hidden = true; }
+$("chatSrcX").addEventListener("click", chatSrcClose);
+$("chatSrcWrap").addEventListener("click", e => { if (e.target === $("chatSrcWrap")) chatSrcClose(); });
+$("chatSrcSave").addEventListener("click", async () => {
+  const lines = v => v.split("\n").map(x => x.trim()).filter(Boolean);
+  try {
+    const r = await api("/api/chat/settings",
+      {web_preferred: lines($("chatSrcPref").value), web_excluded: lines($("chatSrcExcl").value)});
+    if (!r.ok) { msg(r.message || t("err_conn"), false); return; }
+    chatSrcClose();
+    msg(t("chat_src_saved"), true);
+  } catch(e) { msg(t("err_conn"), false); }
+});
+function chatMemListClose(){ $("chatMemListWrap").hidden = true; chatMemEditId = null; }
+$("chatMemList").addEventListener("click", chatMemListOpen);
+$("chatMemListX").addEventListener("click", chatMemListClose);
+$("chatMemListWrap").addEventListener("click", e => { if (e.target === $("chatMemListWrap")) chatMemListClose(); });
+function chatSearchClose(){ $("chatSearchWrap").hidden = true; }
+$("chatSearch").addEventListener("click", () => {
+  $("chatGearMenu").hidden = true;
+  $("chatSearchWrap").hidden = false;
+  $("chatSearchQ").focus();
+});
+$("chatSearchX").addEventListener("click", chatSearchClose);
+$("chatSearchWrap").addEventListener("click", e => { if (e.target === $("chatSearchWrap")) chatSearchClose(); });
+$("chatSearchGo").addEventListener("click", chatSearchGo);
+$("chatSearchQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); chatSearchGo(); } });
+$("chatWeb").addEventListener("change", chatWebStatus);
+$("chatSys").addEventListener("change", async function(){
+  if (!chatCur) return;
+  chatCur.system_prompt = this.value;
+  if (chatFam) chatFamSave(chatCur);
+  else {
+    const r = await api("/api/chats/" + encodeURIComponent(chatCur.id) + "/save",
+      {messages: chatCur.messages || [], title: chatCur.title || "", system_prompt: this.value});
+    if (r.ok && r.chat) chatCur = r.chat;
+    else if (r.code === "busy") msg(r.message, false);
+  }
+});
+$("chatImg").addEventListener("click", () => $("chatFile").click());
+$("chatDocX").addEventListener("click", () => { chatPendingDoc = null; chatDocChipUpd(); msg(t("chat_doc_removed"), true); });
+$("chatFile").addEventListener("change", function(){
+  const f = this.files && this.files[0];
+  this.value = "";
+  if (!f) return;
+  // same cap as the server (CHAT_DOC_MAX_BYTES = 2 500 000 bytes raw); base64 stays under the 4 MB body limit
+  if (f.size > 2500000) {
+    msg(/\.(txt|md|docx)$/i.test(f.name) ? t("chat_doc_big") : t("chat_img_big"), false);
+    return;
+  }
+  const rd = new FileReader();
+  if (/\.(txt|md|docx)$/i.test(f.name)) {
+    // document (txt/md/docx): base64 without the data-URL prefix, sent as req.doc with the next message
+    rd.onload = () => {
+      chatPendingDoc = {name: f.name, data: String(rd.result).replace(/^data:[^;]*;base64,/, "")};
+      chatDocChipUpd();
+    };
+    rd.onerror = () => msg(t("err_conn"), false);
+    rd.readAsDataURL(f);
+    return;
+  }
+  rd.onload = () => { chatPendingImg = String(rd.result); $("chatImg").textContent = t("chat_img") + " · 1"; };
+  rd.onerror = () => msg(t("err_conn"), false);
+  rd.readAsDataURL(f);
+});
+// "Drucken": print the current chat's text (title + messages) via the browser's print dialog.
+// .printing-chat switches the print stylesheet to a light, chat-only view.
+$("chatPrint").addEventListener("click", () => {
+  $("chatGearMenu").hidden = true;
+  if (!chatCur || !((chatCur.messages || []).length)) { msg(t("chat_print_empty"), false); return; }
+  const pt = $("chatPrintTitle");
+  pt.textContent = (chatCur.title || t("tab_chat"));
+  pt.hidden = false;
+  document.body.classList.add("printing-chat");
+  window.addEventListener("afterprint", () => {
+    pt.hidden = true; document.body.classList.remove("printing-chat");
+  }, {once: true});
+  window.print();
+});
+$("chatShare").addEventListener("click", () => { $("chatGearMenu").hidden = true; chatShare(); });
+
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
 let t0 = "overview"; try { t0 = localStorage.getItem("aib_tab") || "overview"; } catch(e) {}
 showTab(t0); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();

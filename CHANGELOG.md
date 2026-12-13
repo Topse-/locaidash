@@ -4,6 +4,34 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 ### Added
+- **Native chat tab** (between Services and History): talk directly to the model that
+  is loaded right now (Basalt → Strata → added engines) without Open WebUI. Streaming
+  answers with a stop button and per-answer stats (tokens, tok/s, time to first token),
+  a collapsible thinking area for reasoning models, Markdown rendering, copy and
+  *Regenerate* per answer, and share (text, `.md` download, system share). Admin chats
+  are stored on the PC (`data/chats/<id>/chat.json`) with a chat list, a per-chat system
+  prompt and automatic summarization (marker line) when the context window gets long;
+  family devices get chat only when an admin enables it per device on *Devices*
+  (*Allow chat*) — family chats stay in the browser's localStorage, never on the
+  server, with a fixed simple prompt and limits. An optional web-search toggle relays
+  the top local SearXNG hits as context (with the engine's date hints; news-style
+  questions search the news category first), shows a small note with the hit count
+  or a clear error message, and lists the sources as links below the answer
+  (needs the `json` format enabled in SearXNG);
+  the image button appears only for models listed in the new `chat.vision_models`.
+  New config section `chat` (`vision_models`, `searxng_url`, `family`). One answer at
+  a time (busy hint, no queue); LAN/VPN only.
+- **Chat tab: gear menu, memory and documents**: the ⚙ menu collects the per-chat
+  prompt (admin only), the chat folder, the web-search *sources* filter
+  (preferred/excluded sites, normalised to bare hostnames), a *Memory* list to
+  edit/delete saved entries, and a full-text search over the old chats. A *Memory*
+  button under an answer suggests a one/two-sentence entry to keep. Prompt
+  priority: per-chat prompt > personal default (`data/chat-settings.json`, set in
+  the gear) > bundled default. Web search starts a stopped SearXNG automatically
+  once per session (with a hint). `.txt`/`.md`/`.docx` documents can be attached
+  (max 2.5 MB; the extracted text is context for one answer only, never stored in
+  the chat; family devices are capped via the new `chat.family.doc_max_chars`,
+  default 2000).
 - **Backup selection dialog (admin only, optional)**: when `backup.options` in `config.json` maps the switches of
   your backup script (`basalt_all`, `qwen_skip`, `wsl`), the backup button asks on every run what should be
   backed up and passes the chosen switches to the script. Without `backup.options` the button starts the script

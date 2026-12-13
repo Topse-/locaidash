@@ -12,11 +12,13 @@ License: AGPL-3.0-only (see LICENSE).
 """
 from __future__ import annotations
 
+import base64
 import ctypes
 import hashlib
 import hmac
 import html as htmlmod
 import ipaddress
+import io
 import json
 import os
 import re
@@ -30,11 +32,12 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from datetime import datetime
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = Path(os.environ.get("LOCAIDASH_CONFIG") or (APP_DIR / "config.json"))
@@ -170,7 +173,7 @@ CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odyss
 WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
 # Dashboard areas (home tabs) that can be hidden via "ui": {"hide": [...]} in config.json.
 # Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
-UI_TABS = ("overview", "engines", "services", "history", "logs")
+UI_TABS = ("overview", "engines", "services", "chat", "history", "logs")
 UI_HIDE = [t for t in UI_TABS if t in set((CFG.get("ui") or {}).get("hide") or [])]
 SEARXNG_RESUME_TASK = str(CFG.get("searxng_resume_task", "") or "").strip()
 VRAM_WARN_MIB = int(CFG.get("vram_warn_mib", 2048))
@@ -188,6 +191,37 @@ DRY_RUN = bool(CFG.get("dry_run", False))
 ROLES_CFG = CFG.get("roles") or {}
 FAMILY_CAN_START_MODELS = bool(ROLES_CFG.get("family_can_start_models", False))
 FAMILY_CAN_SPEEDTEST = bool(ROLES_CFG.get("family_can_speedtest", False))
+# Chat tab: local chat with the model that is currently loaded (never a cloud service).
+# vision_models: model ids that may receive an image. searxng_url: local SearXNG for web search
+# (loopback only). family: fixed system prompt + hard limits for family devices (no server storage).
+CHAT_CFG = CFG.get("chat") or {}
+CHAT_VISION = [str(m) for m in (CHAT_CFG.get("vision_models") or [])]
+def _searxng_url_cfg() -> str:
+    """chat.searxng_url must stay on loopback: web search is local-only (plan T4)."""
+    default = f"http://127.0.0.1:{PORTS['searxng']}"
+    u = str(CHAT_CFG.get("searxng_url") or "").strip()
+    if not u:
+        return default
+    try:
+        p = urlsplit(u)
+        if p.scheme in ("http", "https") and (p.hostname or "").lower() in ("127.0.0.1", "localhost", "::1"):
+            return u
+    except ValueError:
+        pass
+    return default
+
+
+CHAT_SEARXNG_URL = _searxng_url_cfg()
+_FAM = CHAT_CFG.get("family") or {}
+CHAT_FAMILY = {
+    "system_prompt": str(_FAM.get("system_prompt")
+                         or "Du bist ein hilfsbereiter Assistent fuer die Familie. Antworte kurz und in einfacher Sprache."),
+    "max_answer_tokens": max(64, int(_FAM.get("max_answer_tokens", 400))),
+    "max_message_chars": max(80, int(_FAM.get("max_message_chars", 500))),
+    "context_messages": max(2, int(_FAM.get("context_messages", 10))),
+    # a document attachment must not exceed the family context limits (review 13.12.)
+    "doc_max_chars": max(200, int(_FAM.get("doc_max_chars", 2000))),
+}
 # history graphs: nvidia-smi + RAM sampled into a ring buffer (persisted in data/)
 HIST_CFG = CFG.get("history") or {}
 HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
@@ -1439,6 +1473,20 @@ def device_set_role(dev_id: str, role: str) -> bool:
     return True
 
 
+def device_set_chat(dev_id: str, allowed: bool) -> bool:
+    """Per-device chat permission for family devices (field 'chat', default off).
+    Admin devices always have chat, the flag only matters for family."""
+    with _DEV_LOCK:
+        d = devices_load()
+        hit = [x for x in d["devices"] if x.get("id") == dev_id]
+        if not hit:
+            return False
+        hit[0]["chat"] = bool(allowed)
+        devices_save(d)
+    log_action(f"Chat-Freigabe {hit[0].get('label') or dev_id}: {'an' if allowed else 'aus'}")
+    return True
+
+
 def device_revoke(dev_id: str) -> bool:
     with _DEV_LOCK:
         d = devices_load()
@@ -2055,6 +2103,861 @@ def engines_status() -> list[dict]:
     return [engine_probe(e) for e in engines_ordered() if source_enabled(e["id"])]
 
 
+# ---------------------------------------------------------------- chat (local chat with the loaded model)
+# Admin chats are stored server-side in data/chats/<id>/chat.json (data/ is git-ignored and never
+# leaves the PC). Family chats are never stored here - the family device keeps them in its own
+# localStorage. Only one chat stream runs at a time (CHAT_LOCK, no queue -> "busy" hint).
+CHAT_LOCK = threading.Lock()
+CHAT_DIR = DATA_DIR / "chats"
+CHAT_MAX_MESSAGES = 40            # admin window: last N messages sent to the model
+CHAT_MAX_CHARS = 48000            # admin window: character budget for the same history
+CHAT_SUMMARY_AT = 0.85            # auto-compact once this fraction of the window is used
+CHAT_KEEP_RECENT = 10             # messages kept verbatim when compacting
+CHAT_BODY_MAX = 4 * 1024 * 1024   # chat/send body limit (base64 image for vision models)
+CHAT_MSG_MAX_CHARS = 20000        # per-message cap when storing/loading admin chats
+CHAT_SUMMARY_PROMPT = ("Fasse die folgenden Chat-Nachrichten zusammen (unter 200 Woerter). "
+                       "Behalte Fakten, Namen, Zahlen und Entscheidungen bei. "
+                       "Antworte nur mit der Zusammenfassung, keine Einleitung.")
+CHAT_SUMMARY_MAX_IN = 16000       # characters of old history sent to the model in one go
+CHAT_SUMMARY_MAX_OUT = 600        # tokens for a summary request
+CHAT_SUMMARY_SHORT_PROMPT = ("Fasse die folgende Chat-Nachricht in ein bis zwei kurzen Saetzen zusammen. "
+                             "Behalte wichtige Fakten, Namen und Zahlen bei. "
+                             "Antworte nur mit der Zusammenfassung, keine Einleitung.")
+CHAT_SUMMARY_SHORT_OUT = 150      # tokens for the per-message summary
+# memory ("Gedaechtnis"): short entries distilled from single AI answers, stored in data/memory.json
+# and injected into admin chats (family sends bring their own entries from localStorage) as a small
+# "Aus frueheren Gespraechen" system block.
+CHAT_MEMORY_PROMPT = ("Fasse die folgende KI-Antwort als Memory-Notiz zusammen: ein bis zwei kurze Saetze auf Deutsch. "
+                      "Nur die wichtigste Entscheidung, Tatsache oder Vorliebe. "
+                      "Antworte nur mit der Notiz, keine Einleitung. "
+                      "Wenn nichts Merkbares enthalten ist, antworte genau mit: KEIN_EINTRAG")
+CHAT_MEMORY_OUT = 150             # tokens for the memory suggestion
+MEMORY_FILE = DATA_DIR / "memory.json"
+MEMORY_MAX_ENTRIES = 40           # storage cap: the oldest entries are dropped
+MEMORY_ENTRY_MAX = 400            # characters per entry (one or two sentences)
+MEMORY_BLOCK_MAX = 4000           # character budget of the injected block
+# gear-menu chat settings (personal, stored in data/chat-settings.json - not config.json):
+# personal standard prompt for new chats + web-search source lists.
+CHAT_SETTINGS_FILE = DATA_DIR / "chat-settings.json"
+CHAT_DEFAULT_PROMPT = (           # bundled standard: general and language-neutral, English in code
+    "You are a helpful local assistant. Follow these rules:\n"
+    "1. Answer in the language the user writes in.\n"
+    "2. Keep answers short and clear. Simple language is fine, but do not overdo it: "
+    "use proper technical terms where they fit.\n"
+    "3. Stay fact-based. Never invent facts, names, numbers or sources.\n"
+    "4. If you do not know something, say so clearly instead of guessing.")
+# prompt priority for admin chats: chat prompt > personal standard > bundled standard
+# document attachments (txt/md/docx): text goes into the context as a system block
+CHAT_DOC_EXTS = (".txt", ".md", ".docx")
+CHAT_DOC_MAX_BYTES = 2_500_000    # upload cap, same as images (base64 stays under CHAT_BODY_MAX)
+CHAT_DOC_MAX = 12000              # characters of extracted document text used as context
+# full-text search over old chats (gear menu): simple substring search, admin side
+CHAT_SEARCH_MAX = 40              # total matches returned
+CHAT_SEARCH_PER_CHAT = 3          # matches shown per chat
+CHAT_SEARCH_SNIPPET = 140         # characters of context around the match
+
+
+def chat_slug(text: str) -> str:
+    """Short filesystem-safe label from a prompt (prefix of the folder name)."""
+    t = re.sub(r"\s+", "_", str(text or ""))
+    t = re.sub(r"[^\w.-]", "", t)        # word chars (umlauts included), dots and hyphens only
+    return t[:40].strip("._") or "chat"
+
+
+def chat_id_ok(cid: str) -> bool:
+    """True for readable ids (prompt_shortform_date_time) and old random hex ids (existing chats)."""
+    if not cid or len(cid) > 80:
+        return False
+    if len(cid) <= 32 and all(c in "0123456789abcdef" for c in cid):
+        return True
+    return bool(re.fullmatch(r"[\w.-]{1,48}_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:_\w{1,8})?", cid))
+
+
+def _chat_path(cid: str) -> Path:
+    return CHAT_DIR / cid / "chat.json"
+
+
+def _chat_msg_text(m: dict) -> str:
+    """Plain text of a stored message (string content or vision content parts)."""
+    c = m.get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return " ".join(str(p.get("text") or "") for p in c if isinstance(p, dict) and p.get("type") == "text")
+    return str(m.get("summary") or "") if m.get("marker") else ""
+
+
+def _chat_clean_sources(src) -> list[dict]:
+    """Validate the web-search source list of an assistant message (top 8, http(s) only).
+    Used for client-sent messages, messages loaded from disk and the SSE event."""
+    out = []
+    if not isinstance(src, list):
+        return out
+    for s in src[:8]:
+        if not isinstance(s, dict):
+            continue
+        u = str(s.get("url") or "")[:500]
+        if not u.startswith(("http://", "https://")):
+            continue
+        out.append({"title": str(s.get("title") or "")[:200], "url": u,
+                    "date": str(s.get("date") or "")[:40]})
+    return out
+
+
+def _chat_clean_messages(msgs) -> list:
+    """Validate/limit messages coming from a client. Unknown shapes are dropped."""
+    out = []
+    if not isinstance(msgs, list):
+        return out
+    for m in msgs[-200:]:
+        if not isinstance(m, dict):
+            continue
+        role = m.get("role")
+        if role == "system" and m.get("marker"):
+            s = str(m.get("summary") or "")[:4000]
+            if s:
+                out.append({"role": "system", "marker": True, "summary": s})
+            continue
+        if role not in ("user", "assistant"):
+            continue
+        content = m.get("content")
+        if isinstance(content, str):
+            content = content[:CHAT_MSG_MAX_CHARS]
+        elif isinstance(content, list):
+            parts = []
+            for p in content[:8]:
+                if not isinstance(p, dict):
+                    continue
+                if p.get("type") == "text" and isinstance(p.get("text"), str):
+                    parts.append({"type": "text", "text": p["text"][:CHAT_MSG_MAX_CHARS]})
+                elif p.get("type") == "image_url" and isinstance(p.get("image_url"), dict):
+                    u = str(p["image_url"].get("url") or "")
+                    if u.startswith("data:image/") and len(u) <= CHAT_BODY_MAX:
+                        parts.append({"type": "image_url", "image_url": {"url": u}})
+            if not parts:
+                continue
+            content = parts
+        else:
+            continue
+        cleaned = {"role": role, "content": content}
+        if role == "assistant":
+            src = _chat_clean_sources(m.get("sources"))
+            if src:
+                cleaned["sources"] = src
+        out.append(cleaned)
+    return out
+
+
+def _chat_upd_key(x: dict) -> datetime:
+    """Sort key for chats_list: now_str() strings are not lexicographically sortable."""
+    try:
+        return datetime.strptime(str(x.get("updated") or ""), "%d.%m.%Y %H:%M:%S")
+    except ValueError:
+        return datetime.min
+
+
+def chats_list() -> list[dict]:
+    """Admin: metadata of all stored chats, newest first (never the message contents).
+    Empty chats are skipped: they are only created lazily with the first message."""
+    out = []
+    try:
+        entries = list(CHAT_DIR.iterdir())
+    except OSError:
+        return out
+    for d in entries:
+        try:
+            if not d.is_dir() or not chat_id_ok(d.name):
+                continue
+            c = json.loads((d / "chat.json").read_text(encoding="utf-8"))
+            if not isinstance(c, dict):
+                continue
+            msgs = c.get("messages") or []
+            if not isinstance(msgs, list) or not msgs:
+                continue
+            out.append({"id": d.name, "title": str(c.get("title") or "")[:80],
+                        "updated": str(c.get("updated") or ""), "count": len(msgs)})
+        except Exception:
+            continue
+    out.sort(key=_chat_upd_key, reverse=True)
+    return out[:100]
+
+
+def chats_search(q: str, limit: int = CHAT_SEARCH_MAX) -> list[dict]:
+    """Full-text search over all stored admin chats (gear menu). Plain case-insensitive
+    substring match over the message texts - no embedding/RAG. Newest chats first, up to
+    CHAT_SEARCH_PER_CHAT matches per chat and CHAT_SEARCH_MAX in total. Read-only."""
+    q = (q or "").strip().lower()
+    if len(q) < 2:
+        return []
+    out: list[dict] = []
+    try:
+        entries = list(CHAT_DIR.iterdir())
+    except OSError:
+        return out
+    rows: list[tuple[dict, Path]] = []
+    for d in entries:
+        try:
+            if not d.is_dir() or not chat_id_ok(d.name):
+                continue
+            c = json.loads((d / "chat.json").read_text(encoding="utf-8"))
+            if not isinstance(c, dict):
+                continue
+            rows.append((c, d))
+        except Exception:
+            continue
+    rows.sort(key=lambda r: _chat_upd_key(r[0]), reverse=True)
+    for c, d in rows:
+        if len(out) >= limit:
+            break
+        title = str(c.get("title") or "")[:80]
+        updated = str(c.get("updated") or "")
+        per = 0
+        for m in (c.get("messages") or []):
+            if per >= CHAT_SEARCH_PER_CHAT or len(out) >= limit:
+                break
+            if not isinstance(m, dict) or m.get("marker"):
+                continue
+            text = _chat_msg_text(m)
+            low = text.lower()
+            ix = low.find(q)
+            if ix < 0:
+                continue
+            per += 1
+            # snippet centred on the match, with a marker so the client can highlight it
+            s = max(0, ix - CHAT_SEARCH_SNIPPET // 2)
+            e = min(len(text), s + CHAT_SEARCH_SNIPPET)
+            snip = ("…" if s > 0 else "") + text[s:e].replace("\n", " ") + ("…" if e < len(text) else "")
+            out.append({"id": d.name, "title": title, "updated": updated,
+                        "role": "user" if m.get("role") == "user" else "assistant",
+                        "snippet": snip})
+    return out
+
+
+def chat_load(cid: str) -> dict | None:
+    if not chat_id_ok(cid):
+        return None
+    try:
+        c = json.loads(_chat_path(cid).read_text(encoding="utf-8"))
+        if isinstance(c, dict) and isinstance(c.get("messages"), list):
+            c["id"] = cid
+            c["messages"] = _chat_clean_messages(c["messages"])
+            return c
+    except Exception:
+        pass
+    return None
+
+
+def chat_txt(c: dict) -> str:
+    """Human-readable text version of a chat (chat.txt next to chat.json, folder view)."""
+    lines = ["# " + (str(c.get("title") or "").strip() or "Chat")]
+    sp = str(c.get("system_prompt") or "").strip()
+    if sp:
+        lines += ["", "System-Prompt:", sp]
+    for m in c.get("messages") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("marker"):
+            lines += ["", "---", "Zusammenfassung:", str(m.get("summary") or "").strip()]
+            continue
+        role = m.get("role")
+        who = "Du" if role == "user" else ("KI" if role == "assistant" else str(role or "?"))
+        content = m.get("content")
+        if isinstance(content, list):
+            parts = []
+            for p in content:
+                if isinstance(p, dict):
+                    parts.append("[Bild]" if p.get("type") == "image_url" else str(p.get("text") or ""))
+                elif p:
+                    parts.append(str(p))
+            content = " ".join(parts)
+        lines += ["", who + ":", str(content or "").strip()]
+    return "\n".join(lines).rstrip("\n") + "\n"
+
+
+def chat_save(c: dict) -> None:
+    """Atomic write, same pattern as devices_save/speed_record."""
+    cid = str(c.get("id") or "")
+    if not chat_id_ok(cid):
+        raise ValueError("bad chat id")
+    d = CHAT_DIR / cid
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / "chat.json.tmp"
+    tmp.write_text(json.dumps(c, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, d / "chat.json")
+    try:                                          # readable copy for the folder view; never blocks the save
+        (d / "chat.txt").write_text(chat_txt(c), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def chat_txt_refresh() -> None:
+    """Write chat.txt for older chats that have none yet (runs once at startup)."""
+    try:
+        entries = list(CHAT_DIR.iterdir())
+    except OSError:
+        return
+    for d in entries:
+        try:
+            if not d.is_dir() or not chat_id_ok(d.name) or (d / "chat.txt").exists():
+                continue
+            cj = d / "chat.json"
+            if not cj.exists():
+                continue
+            c = json.loads(cj.read_text(encoding="utf-8"))
+            if isinstance(c, dict):
+                (d / "chat.txt").write_text(chat_txt(c), encoding="utf-8")
+        except Exception:
+            continue
+
+
+def chat_folder_migrate() -> None:
+    """Rename old random-id folders to readable names: prompt short form + date (once at startup).
+    Only the 'id' field inside chat.json changes; the content stays untouched."""
+    try:
+        entries = list(CHAT_DIR.iterdir())
+    except OSError:
+        return
+    for d in entries:
+        try:
+            if not d.is_dir() or not chat_id_ok(d.name):
+                continue
+            if not (len(d.name) <= 32 and all(c in "0123456789abcdef" for c in d.name)):
+                continue                    # already a readable name
+            cj = d / "chat.json"
+            if not cj.exists():
+                continue
+            c = json.loads(cj.read_text(encoding="utf-8"))
+            if not isinstance(c, dict):
+                continue
+            src = str(c.get("title") or "").strip()
+            if not src:
+                for m in c.get("messages") or []:
+                    if isinstance(m, dict) and m.get("role") == "user":
+                        src = _chat_msg_text(m).strip()
+                        break
+            ts = datetime.now().strftime("%Y-%m-%d_%H-%M")
+            try:
+                ts = datetime.strptime(str(c.get("created") or "")[:16],
+                                       "%d.%m.%Y %H:%M").strftime("%Y-%m-%d_%H-%M")
+            except ValueError:
+                pass
+            base = chat_slug(src)
+            new = base + "_" + ts
+            while (CHAT_DIR / new).exists():
+                new = base + "_" + ts + "_" + secrets.token_hex(2)
+            d.rename(CHAT_DIR / new)
+            c["id"] = new
+            chat_save(c)
+        except Exception:
+            continue
+
+
+def chat_folder_open() -> bool:
+    """Open the chats folder in the PC's file explorer; True when it could be started."""
+    try:
+        CHAT_DIR.mkdir(parents=True, exist_ok=True)
+        subprocess.Popen(["explorer.exe", str(CHAT_DIR)])
+        return True
+    except Exception:
+        return False
+
+
+chat_folder_migrate()
+chat_txt_refresh()
+
+
+def chat_new(title: str = "", first: str = "") -> dict:
+    """New chat. Id/folder name: short form of the first prompt + date_time (readable in Explorer)."""
+    base = chat_slug(first or title)
+    ts = datetime.now().strftime("%Y-%m-%d_%H-%M")
+    cid = base + "_" + ts
+    while (CHAT_DIR / cid).exists():     # same prompt in the same minute: short suffix
+        cid = base + "_" + ts + "_" + secrets.token_hex(2)
+    c = {"id": cid, "title": (title or "").strip()[:80], "created": now_str(),
+         "updated": now_str(), "system_prompt": "", "messages": []}
+    chat_save(c)
+    return c
+
+
+def chat_delete(cid: str) -> bool:
+    if not chat_id_ok(cid) or not _chat_path(cid).exists():
+        return False
+    try:
+        _chat_path(cid).unlink()
+        shutil.rmtree(CHAT_DIR / cid)   # the folder also holds chat.txt (and possibly a .tmp)
+    except OSError:
+        return False
+    return True
+
+
+def chat_allowed(ctx: dict) -> bool:
+    """Chat access: admin devices always; family devices only with the per-device 'chat'
+    flag (default off, set on /devices by an admin)."""
+    if ctx_role(ctx) == "admin":
+        return True
+    return bool((ctx.get("device") or {}).get("chat"))
+
+
+def chat_engine_pick() -> tuple[str | None, str, str | None, dict]:
+    """The chat target is the model that is loaded right now - same order and key handling as
+    speed_test(): Basalt -> Strata -> user engines. Returns (engine, base_url, model, headers);
+    engine is None when nothing is loaded. API keys stay server-side and are never returned."""
+    code, body = http_get(f"http://127.0.0.1:{PORTS['basalt']}/health", timeout=3)
+    try:
+        b = json.loads(body) if code == 200 else {}
+    except Exception:
+        b = {}
+    if b.get("loaded") and b.get("model"):
+        headers = {}
+        if BASALT_KEY.exists():
+            headers["Authorization"] = "Bearer " + BASALT_KEY.read_text(encoding="utf-8-sig").strip()
+        return "Basalt", f"http://127.0.0.1:{PORTS['basalt']}", str(b["model"]), headers
+    st = strata_model()
+    if st.get("model"):
+        port, key = _strata_endpoint()
+        return "Strata", f"http://127.0.0.1:{port}", str(st["model"]), ({"Authorization": f"Bearer {key}"} if key else {})
+    held = next(((e, pr) for e in ENGINES if source_enabled(e["id"])
+                 for pr in [engine_probe(e)] if pr["loaded"]), None)
+    if held:
+        e, pr = held
+        return e["name"], e["base_url"], str(pr["loaded"][0]), _engine_headers(e)
+    return None, "", None, {}
+
+
+def _chat_window(msgs: list, max_messages: int = CHAT_MAX_MESSAGES, max_chars: int = CHAT_MAX_CHARS) -> list:
+    """Admin context window: leading summary markers stay, then the last max_messages
+    messages within the character budget. Never starts with an orphan assistant reply."""
+    # markers go upstream as plain system notes (OpenAI contract: every message needs content)
+    head = [{"role": "system", "content": s} for s in
+            (str(m.get("summary") or "").strip()[:4000] for m in msgs if m.get("marker")) if s]
+    body = [m for m in msgs if not m.get("marker")][-max_messages:]
+    while body and sum(len(_chat_msg_text(m)) for m in body) > max_chars:
+        body = body[1:]
+    if body and body[0].get("role") == "assistant":
+        body = body[1:]
+    return head + body
+
+
+def chat_has_old(msgs: list) -> bool:
+    """True when there are more than CHAT_KEEP_RECENT real messages (something to summarize)."""
+    return sum(1 for m in msgs if not m.get("marker")) > CHAT_KEEP_RECENT
+
+
+# News-intent hints for chat_websearch: when the question contains one of these
+# (case-insensitive substring), the search tries SearXNG's news category first —
+# for plain "top news" queries search engines rank portal homepages far too high.
+# The list is deliberately conservative; an empty news search falls back to the
+# plain one.
+_CHAT_NEWS_HINTS = ("news", "nachricht", "schlagzeil", "eilmeldung", "aktuell",
+                    "heute", "neuest", "headlin", "breaking", "today")
+
+
+def _searxng_search(q: str, extra: dict) -> tuple[list[dict], str | None]:
+    """One SearXNG JSON search (top-5 results, error key). Helper of chat_websearch."""
+    params = {"q": q, "format": "json"}
+    params.update(extra)
+    url = CHAT_SEARXNG_URL.rstrip("/") + "/search?" + urlencode(params)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "locaidash-chat"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            data = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        return [], "json_disabled" if e.code in (403, 501) else "unavailable"
+    except Exception:
+        return [], "unavailable"
+    results = []
+    try:
+        for item in (data.get("results") or [])[:5]:
+            if not isinstance(item, dict):
+                continue
+            u = str(item.get("url") or "")
+            if not u.startswith(("http://", "https://")):
+                continue
+            # pubdate/publishedDate: the engine's freshness hint ("vor 1 Tag" / ISO date);
+            # it goes into the context block and the client's source list
+            results.append({"title": str(item.get("title") or "")[:200], "url": u[:500],
+                            "snippet": str(item.get("content") or "")[:400],
+                            "date": str(item.get("pubdate") or item.get("publishedDate") or "")[:40]})
+    except Exception:
+        pass
+    if not results:
+        return [], "empty"
+    return results, None
+
+
+def _chat_url_host(url: str) -> str:
+    """Lowercase hostname of a result URL ('' when it cannot be parsed)."""
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _chat_host_match(host: str, domain: str) -> bool:
+    """True when host is the domain itself or a subdomain of it (www.x.com matches x.com)."""
+    return bool(host) and bool(domain) and (host == domain or host.endswith("." + domain))
+
+
+def chat_websearch(query: str) -> tuple[list[dict], str | None]:
+    """Local SearXNG JSON API on loopback (plan T4). SearXNG must have the json format
+    enabled, otherwise it answers 403/501. Returns (top-5 results, error key); the error
+    key is one of None, "no_query", "unavailable", "json_disabled", "empty", "all_excluded".
+    News-style questions search with categories=news first (real articles instead of
+    portal homepages); when that stays empty the plain search runs as a fallback.
+    The gear's source lists post-filter the hits: excluded domains never reach the model,
+    preferred domains are moved to the front (the rest stays behind them)."""
+    q = (query or "").strip()
+    if not q:
+        return [], "no_query"
+    extra = {"categories": "news"} if any(h in q.lower() for h in _CHAT_NEWS_HINTS) else {}
+    hits, err = _searxng_search(q, extra)
+    if extra and not hits:
+        hits, err = _searxng_search(q, {})
+    st = chat_settings_get()
+    pref, excl = st["web_preferred"], st["web_excluded"]
+    if hits and (pref or excl):
+        kept = [r for r in hits
+                if not any(_chat_host_match(_chat_url_host(r.get("url", "")), d) for d in excl)]
+        if pref:   # stable sort: preferred sources first, the rest stays behind them
+            kept.sort(key=lambda r: 0 if any(_chat_host_match(_chat_url_host(r.get("url", "")), d)
+                                             for d in pref) else 1)
+        if not kept:
+            return [], "all_excluded"
+        hits = kept
+    return hits, err
+
+
+def _chat_model_call(base: str, model: str, headers: dict, messages: list, max_tokens: int,
+                     timeout: float = 120) -> str | None:
+    """One non-streaming completion against the already-picked engine. None on any error
+    (the caller decides how to report it). Keys stay server-side."""
+    payload = {"model": model, "stream": False, "max_tokens": max_tokens, "messages": messages}
+    req = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
+                                 headers={**headers, "Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            obj = json.loads(r.read().decode("utf-8", "replace"))
+        return str(obj["choices"][0]["message"].get("content") or "").strip() or None
+    except Exception:
+        return None
+
+
+def chat_summarize(msgs: list) -> str | None:
+    """Summarize the old page of a chat (plan T3): everything before the last
+    CHAT_KEEP_RECENT real messages, older marker summaries included. Very long
+    histories are summarized in bounded chunks and the chunk summaries are
+    merged. None when there is nothing to summarize or the model fails."""
+    idx = [i for i, m in enumerate(msgs) if not m.get("marker")]
+    if len(idx) <= CHAT_KEEP_RECENT:
+        return None
+    old = msgs[:idx[-CHAT_KEEP_RECENT]]
+
+    def lines(ms):
+        out = []
+        for m in ms:
+            t = _chat_msg_text(m).strip()
+            if not t:
+                continue
+            if m.get("marker"):
+                out.append("Zusammenfassung (aelterer Chat): " + t)
+            else:
+                out.append(("Nutzer" if m.get("role") == "user" else "Assistent") + ": " + t)
+        return "\n".join(out)
+
+    text = lines(old)
+    if not text:
+        return None
+    engine, base, model, headers = chat_engine_pick()
+    if not base or not model:
+        return None
+    sys_msg = {"role": "system", "content": CHAT_SUMMARY_PROMPT}
+
+    def ask(txt: str) -> str | None:
+        return _chat_model_call(base, model, headers, [sys_msg, {"role": "user", "content": txt}],
+                                CHAT_SUMMARY_MAX_OUT)
+
+    if len(text) <= CHAT_SUMMARY_MAX_IN:
+        return ask(text)
+    # bounded chunks at message boundaries, then merge the chunk summaries
+    chunks, cur, cur_len = [], [], 0
+    for m in old:
+        t = len(_chat_msg_text(m))
+        if cur and cur_len + t > CHAT_SUMMARY_MAX_IN:
+            chunks.append(cur)
+            cur, cur_len = [], 0
+        cur.append(m)
+        cur_len += t
+    if cur:
+        chunks.append(cur)
+    parts = [s for s in (ask(lines(ch)) for ch in chunks) if s]
+    if not parts:
+        return None
+    merged = "\n".join("- " + p for p in parts)
+    if len(merged) <= CHAT_SUMMARY_MAX_IN:
+        return ask(merged)
+    return merged[:4000]
+
+
+def chat_sum_short(text: str) -> str | None:
+    """One- or two-sentence summary of a single message (the button under an AI
+    answer). None when no engine is loaded or the model fails."""
+    engine, base, model, headers = chat_engine_pick()
+    if not base or not model:
+        return None
+    sys_msg = {"role": "system", "content": CHAT_SUMMARY_SHORT_PROMPT}
+    out = _chat_model_call(base, model, headers,
+                           [sys_msg, {"role": "user", "content": text[:CHAT_SUMMARY_MAX_IN]}],
+                           CHAT_SUMMARY_SHORT_OUT)
+    return out[:1000] if out else None
+
+
+def chat_apply_summary(c: dict, summary: str) -> bool:
+    """Replace the summarized old page with one marker message (plan T3) and save.
+    Returns True when the chat changed."""
+    if not summary or not chat_has_old(c.get("messages") or []):
+        return False
+    idx = [i for i, m in enumerate(c["messages"]) if not m.get("marker")]
+    cut = idx[-CHAT_KEEP_RECENT]
+    c["messages"] = [{"role": "system", "marker": True, "summary": summary[:4000]}] + c["messages"][cut:]
+    c["updated"] = now_str()
+    chat_save(c)
+    return True
+
+
+# ---------------------------------------------------------------- memory ("Gedaechtnis")
+def _memory_block_from(texts) -> str:
+    """"Aus frueheren Gespraechen" system block from plain entry texts: the newest entries that
+    fit the character budget, returned in chronological order. "" when nothing fits."""
+    picked: list[str] = []
+    budget = MEMORY_BLOCK_MAX
+    for t in reversed([x.strip()[:MEMORY_ENTRY_MAX]
+                       for x in (texts if isinstance(texts, list) else [])
+                       if isinstance(x, str) and x.strip()][-MEMORY_MAX_ENTRIES:]):
+        if budget - len(t) - 2 < 32:      # keep room for the header and at least one entry
+            break
+        picked.append(t)
+        budget -= len(t) + 2
+    if not picked:
+        return ""
+    picked.reverse()
+    return "Aus frueheren Gespraechen (Memory):\n" + "\n".join("- " + t for t in picked)
+
+
+def memory_load() -> list[dict]:
+    """Memory entries from data/memory.json (admin side only, never leaves the PC).
+    A broken or missing file simply means an empty memory."""
+    try:
+        d = json.loads(MEMORY_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    out = []
+    if isinstance(d, dict):
+        for e in (d.get("entries") or [])[-MEMORY_MAX_ENTRIES:]:
+            if not isinstance(e, dict):
+                continue
+            t = str(e.get("text") or "").strip()[:MEMORY_ENTRY_MAX]
+            if not t:
+                continue
+            out.append({"id": str(e.get("id") or "")[:16], "datum": str(e.get("datum") or "")[:20],
+                        "text": t, "chat": str(e.get("chat") or "")[:80]})
+    return out
+
+
+def memory_save(entries: list[dict]) -> None:
+    try:
+        MEMORY_FILE.write_text(json.dumps({"entries": entries[-MEMORY_MAX_ENTRIES:]},
+                                          ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def memory_add(text: str, chat_id: str = "") -> dict:
+    """One new entry (the "Memory" button under an AI answer). Once MEMORY_MAX_ENTRIES is
+    reached, the oldest entries are dropped."""
+    e = {"id": secrets.token_hex(4), "datum": now_str(),
+         "text": str(text).strip()[:MEMORY_ENTRY_MAX], "chat": str(chat_id or "")[:80]}
+    entries = memory_load()
+    entries.append(e)
+    memory_save(entries)
+    return e
+
+
+def memory_update(entry_id: str, text: str) -> dict | None:
+    """Edit one entry by id (gear memory list). None when the id is unknown or the text empty."""
+    text = str(text).strip()[:MEMORY_ENTRY_MAX]
+    if not entry_id or not text:
+        return None
+    entries = memory_load()
+    for e in entries:
+        if e.get("id") == entry_id:
+            e["text"] = text
+            memory_save(entries)
+            return e
+    return None
+
+
+def memory_delete(entry_id: str) -> bool:
+    """Remove one entry by id (gear memory list). False when the id is unknown."""
+    entries = memory_load()
+    kept = [e for e in entries if e.get("id") != entry_id]
+    if len(kept) == len(entries):
+        return False
+    memory_save(kept)
+    return True
+
+
+def memory_block() -> str:
+    """The injection block for admin chats ("" when the memory is empty)."""
+    return _memory_block_from([e.get("text", "") for e in memory_load()])
+
+
+def chat_memory_suggest(text: str) -> str | None:
+    """One or two sentences to remember from a single AI answer (the "Memory" button).
+    None when no engine is loaded, the model fails, or it finds nothing worth remembering."""
+    engine, base, model, headers = chat_engine_pick()
+    if not base or not model:
+        return None
+    out = _chat_model_call(base, model, headers,
+                           [{"role": "system", "content": CHAT_MEMORY_PROMPT},
+                            {"role": "user", "content": text[:CHAT_SUMMARY_MAX_IN]}],
+                           CHAT_MEMORY_OUT)
+    out = (out or "").strip()
+    if not out or out.upper().startswith("KEIN_EINTRAG"):
+        return None
+    return out[:MEMORY_ENTRY_MAX]
+
+
+# ---------------------------------------------------------------- chat gear settings + documents
+def _chat_domain_clean(x) -> str:
+    """Normalise one source-list entry to a bare lowercase hostname (review 13.12.):
+    'https://X.com/pfad' -> 'x.com', '.y.com' -> 'y.com', 'z.org:8080' -> 'z.org'.
+    '' when nothing usable remains - such entries are dropped instead of silently
+    never matching a search result."""
+    s = str(x or "").strip().lower()
+    s = re.sub(r"^[a-z][a-z0-9+.-]*://", "", s)          # scheme
+    for sep in ("/", "?", "#", ":"):
+        s = s.split(sep, 1)[0]                            # path, query, fragment, port
+    s = s.strip().strip(".")
+    return "" if (not s or " " in s) else s
+
+
+def chat_settings_get() -> dict:
+    """The gear's chat settings (personal standard prompt + web-search source lists) from
+    data/chat-settings.json. A missing/broken file simply means the defaults (all empty)."""
+    try:
+        d = json.loads(CHAT_SETTINGS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        d = {}
+    if not isinstance(d, dict):
+        d = {}
+    return {"default_prompt": str(d.get("default_prompt") or "").strip()[:4000],
+            "web_preferred": [c for c in (_chat_domain_clean(x) for x in (d.get("web_preferred") or [])) if c][:20],
+            "web_excluded": [c for c in (_chat_domain_clean(x) for x in (d.get("web_excluded") or [])) if c][:20]}
+
+
+def chat_settings_set(body: dict) -> dict:
+    """Write the gear settings (admin). Only the three known keys are stored; unknown keys
+    are ignored. Source lists are normalised to bare hostnames (review 13.12.).
+    Returns the fresh settings."""
+    d = {}
+    try:
+        d = json.loads(CHAT_SETTINGS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(d, dict):
+            d = {}
+    except Exception:
+        d = {}
+    if "default_prompt" in body:
+        d["default_prompt"] = str(body.get("default_prompt") or "").strip()[:4000]
+    if "web_preferred" in body:
+        v = body.get("web_preferred")
+        d["web_preferred"] = [c for c in (_chat_domain_clean(x) for x in (v if isinstance(v, list) else [])) if c][:20]
+    if "web_excluded" in body:
+        v = body.get("web_excluded")
+        d["web_excluded"] = [c for c in (_chat_domain_clean(x) for x in (v if isinstance(v, list) else [])) if c][:20]
+    try:
+        CHAT_SETTINGS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    return chat_settings_get()
+
+
+def _chat_pick_prompt(chat: dict | None) -> str:
+    """Prompt priority (review 13.12., extracted for tests): chat prompt > personal
+    standard (gear, data/chat-settings.json) > bundled standard."""
+    sp = str((chat or {}).get("system_prompt") or "").strip()
+    if not sp:
+        sp = chat_settings_get()["default_prompt"]
+    if not sp:
+        sp = CHAT_DEFAULT_PROMPT
+    return sp
+
+
+def chat_doc_extract(name: str, data_b64: str) -> tuple[str, str | None]:
+    """Text of an attached document (txt/md/docx) for the chat context. docx is unzipped and
+    its word/document.xml reduced to plain text (stdlib only). Returns (text, error); the
+    error is one of None, "bad_ext", "too_large", "unreadable". Text is capped at CHAT_DOC_MAX."""
+    ext = os.path.splitext(str(name or ""))[1].lower()
+    if ext not in CHAT_DOC_EXTS:
+        return "", "bad_ext"
+    data_b64 = str(data_b64 or "")
+    # encoded length first, so an oversized upload is rejected before any decode work
+    # (base64 of CHAT_DOC_MAX_BYTES needs about 4/3 of that many characters)
+    if len(data_b64) > 4 * ((CHAT_DOC_MAX_BYTES + 2) // 3) + 8:
+        return "", "too_large"
+    try:
+        raw = base64.b64decode(data_b64, validate=True)
+    except Exception:
+        return "", "unreadable"
+    if len(raw) > CHAT_DOC_MAX_BYTES:
+        return "", "too_large"
+    if not raw:
+        return "", "unreadable"
+    if ext == ".docx":
+        text = _docx_text(raw)
+    else:
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            try:
+                text = raw.decode("cp1252")   # common Windows fallback for txt
+            except Exception:
+                return "", "unreadable"
+    text = re.sub(r"\r\n?", "\n", text).strip()
+    if not text:
+        return "", "unreadable"
+    return text[:CHAT_DOC_MAX], None
+
+
+def _docx_text(raw: bytes) -> str:
+    """Plain text from a .docx zip: the paragraphs of word/document.xml, tab/line aware.
+    Returns '' when the zip or the XML cannot be read."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            xml = z.read("word/document.xml").decode("utf-8", "replace")
+    except Exception:
+        return ""
+    # paragraph breaks -> newlines; tabs -> a space; then strip every remaining tag
+    xml = xml.replace("</w:p>", "\n").replace("<w:tab/>", "\t").replace("<w:br/>", "\n")
+    text = re.sub(r"<[^>]+>", "", xml)
+    text = (text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", '"').replace("&apos;", "'"))
+    lines = [ln.strip() for ln in text.split("\n")]
+    return "\n".join(ln for ln in lines if ln)
+
+
+def _chat_doc_context(dname: str, data_b64, family: bool) -> tuple[str, str | None]:
+    """Document attachment as the system-block text 'Dokument-Anhang: <name>' + extracted
+    content ('' when nothing usable). Family: capped at CHAT_FAMILY['doc_max_chars'] so an
+    attachment cannot exceed the family context limits (review 13.12.). Errors pass through
+    from chat_doc_extract."""
+    dtext, derr = chat_doc_extract(dname, data_b64)
+    if derr or not dtext:
+        return "", derr
+    if family:
+        dtext = dtext[:CHAT_FAMILY["doc_max_chars"]]
+    return "Dokument-Anhang: " + dname + "\n" + dtext, None
+
+
 # ---------------------------------------------------------------- exclusivity across all engines
 def other_holders(exclude: str, include_builtin: bool = True) -> list[dict]:
     """Every engine except `exclude` that currently holds a model (read-only checks)."""
@@ -2632,6 +3535,28 @@ def act_searxng(kind: str = "restart") -> dict:
     return _start_script("SearXNG", SEARX_START, "searxng", 8888, "searxng", "neu gestartet", 90)
 
 
+def chat_searxng_status() -> dict:
+    """Is the local SearXNG up, and is its start script there? Cheap port check (no HTTP
+    probe): drives the chat tab's web-search hint and the auto-start on tab selection."""
+    return {"running": PORTS["searxng"] in listeners(),
+            "script_missing": not SEARX_START.is_file()}
+
+
+def chat_searxng_ensure() -> dict:
+    """Chat tab selected with web search on: start SearXNG in the background when it is not
+    running (once per browser session - the client throttles the call via sessionStorage).
+    Starting a service stays an admin action; dry_run only reports."""
+    st = chat_searxng_status()
+    if st["running"]:
+        return {"ok": True, "starting": False, **st}
+    if st["script_missing"]:
+        return {"ok": False, "starting": False, "code": "script_missing", **st}
+    if DRY_RUN:
+        return {"ok": True, "starting": False, "dry_run": True, **st}
+    threading.Thread(target=act_searxng, args=("start",), daemon=True).start()
+    return {"ok": True, "starting": True, **st}
+
+
 def act_power(kind: str) -> dict:
     if kind == "standby":
         # S3-Standby (Ruhezustand ist auf diesem PC deaktiviert)
@@ -3003,6 +3928,33 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Diese Adresse ist schon eingetragen\.", "This address is already configured."),
     (r"Basalt wuerde gestartet: Modell (.+?) \((start|switch)\)", r"Basalt would be started: model \1 (\2)"),
     (r"(\w+): Stopp fehlgeschlagen\.", r"\1: stop failed."),
+    (r"Chat ist auf diesem Geraet nicht freigegeben\.", "Chat is not enabled on this device."),
+    (r"Belegt: erst die laufende Antwort abwarten oder stoppen\.", "Busy: wait for or stop the running answer first."),
+    (r"Kein Modell geladen\.", "No model loaded."),
+    (r"Leere Nachricht\.", "Empty message."),
+    (r"Nichts zusammenzufassen\.", "Nothing to summarize."),
+    (r"Nachricht nicht gefunden\.", "Message not found."),
+    (r"Zusammenfassung fehlgeschlagen\.", "Summarizing failed."),
+    (r"Kein Text zum Merken\.", "No text to remember."),
+    (r"Leerer Memory-Text\.", "Empty memory text."),
+    (r"Nur der Admin kann Memory speichern\.", "Only the admin can save memory."),
+    (r"Frage fehlt\.", "No question given."),
+    (r"Websuche nicht verfuegbar: SearXNG antwortet nicht\.", "Web search unavailable: SearXNG is not answering."),
+    (r"Websuche braucht das json-Format in SearXNG \(in der SearXNG-Config aktivieren\)\.",
+     "Web search needs the json format enabled in SearXNG (activate it in the SearXNG config)."),
+    (r"Websuche brachte keine Treffer\.", "Web search returned no results."),
+    (r"Alle Suchtreffer waren ausgeschlossen\.", "All search hits were excluded."),
+    (r"Dokument-Typ nicht unterstuetzt \(erlaubt: txt, md, docx\)\.", "Unsupported document type (allowed: txt, md, docx)."),
+    (r"Dokument zu gross \(max\. 2,5 MB\)\.", "Document too large (max. 2.5 MB)."),
+    (r"Dokument konnte nicht gelesen werden\.", "The document could not be read."),
+    (r"Nur der Admin kann die Chat-Einstellungen aendern\.", "Only the admin can change the chat settings."),
+    (r"Nur der Admin kann Memory aendern\.", "Only the admin can edit memory."),
+    (r"Nur der Admin kann Memory loeschen\.", "Only the admin can delete memory."),
+    (r"Memory-Eintrag nicht gefunden\.", "Memory entry not found."),
+    (r"Nur der Admin kann SearXNG starten\.", "Only the admin can start SearXNG."),
+    (r"SearXNG-Startskript nicht gefunden\.", "SearXNG start script not found."),
+    (r"SearXNG startet im Hintergrund\.", "SearXNG is starting in the background."),
+    (r"Ordner liess sich nicht oeffnen\.", "Folder could not be opened."),
     (r"Zuerst ", "First "),
     (r" stoppen, dann ", " stop, then "),
     (r"wuerde gestoppt", "would be stopped"),
@@ -3690,7 +4642,7 @@ T = {
         "dev_title": "Geräte", "dev_pending": "Wartende Anfragen", "dev_none_p": "Keine wartenden Anfragen.",
         "dev_approved": "Freigegebene Geräte", "dev_none_a": "Noch keine Geräte freigegeben.",
         "dev_approve": "Freigeben", "dev_reject": "Ablehnen", "dev_revoke": "Sperren", "dev_label": "Name (optional)", "dev_role": "Rolle", "role_admin": "Admin",
-        "role_family": "Familie", "dev_setrole": "Rolle setzen", "dev_viaqr": "via QR",
+        "role_family": "Familie", "dev_setrole": "Rolle setzen", "dev_viaqr": "via QR", "dev_chat": "Chat erlauben", "dev_chat_apply": "Übernehmen",
         "only_admin": "Nur für Admin-Geräte.", "set_title": "Quellen", "set_hint": "Gefundene Quellen an- und ausschalten und die Reihenfolge ändern. Pfade und Ports lassen sich nur direkt am PC (127.0.0.1) ändern.",
         "set_found": "gefunden", "set_missing": "nicht gefunden",
         "set_hint_owui": "start-owui.ps1 fehlt im Open-WebUI-Ordner: Vorlage aus templates/open-webui/ kopieren (siehe AGENTS.md)", "set_port_up": "Port {p} offen", "set_port_down": "Port {p} zu",
@@ -3712,7 +4664,7 @@ T = {
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
         "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Das Hero mit Leistung, aktuellem Modell und AI Full Stop sowie Meldungen bleiben immer sichtbar.",
-        "set_hide_overview": "Übersicht", "set_hide_engines": "Engines", "set_hide_services": "Dienste",
+        "set_hide_overview": "Übersicht", "set_hide_engines": "Engines", "set_hide_services": "Dienste", "set_hide_chat": "Chat",
         "set_hide_history": "Verlauf", "set_hide_logs": "Protokoll",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
@@ -3740,7 +4692,7 @@ T = {
         "dev_title": "Devices", "dev_pending": "Pending requests", "dev_none_p": "No pending requests.",
         "dev_approved": "Approved devices", "dev_none_a": "No devices approved yet.",
         "dev_approve": "Approve", "dev_reject": "Reject", "dev_revoke": "Revoke", "dev_label": "Name (optional)", "dev_role": "Role", "role_admin": "Admin",
-        "role_family": "Family", "dev_setrole": "Set role", "dev_viaqr": "via QR",
+        "role_family": "Family", "dev_setrole": "Set role", "dev_viaqr": "via QR", "dev_chat": "Allow chat", "dev_chat_apply": "Apply",
         "only_admin": "Admin devices only.", "set_title": "Sources", "set_hint": "Turn detected sources on or off and change their order. Paths and ports can only be changed directly at the PC (127.0.0.1).",
         "set_found": "found", "set_missing": "not found",
         "set_hint_owui": "start-owui.ps1 is missing in the Open WebUI folder: copy the template from templates/open-webui/ (see AGENTS.md)", "set_port_up": "port {p} open", "set_port_down": "port {p} closed",
@@ -3762,7 +4714,7 @@ T = {
         "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
         "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The hero with performance, active model and AI Full Stop, and messages, always stay visible.",
-        "set_hide_overview": "Overview", "set_hide_engines": "Engines", "set_hide_services": "Services",
+        "set_hide_overview": "Overview", "set_hide_engines": "Engines", "set_hide_services": "Services", "set_hide_chat": "Chat",
         "set_hide_history": "History", "set_hide_logs": "Logs",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
@@ -3919,6 +4871,16 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
         opts = "".join(f'<option value="{r}"{" selected" if r == cur else ""}>{t["role_" + r]}</option>' for r in ROLES)
         return f'<select name="role" aria-label="{t["dev_role"]}">{opts}</select>'
 
+    def chat_form(d: dict) -> str:
+        # chat permission per family device (default off); admin devices always have chat
+        if device_role(d) == "admin":
+            return ""
+        # no inline JS (CSP: script-src nonce only, no unsafe-inline) -> explicit submit button
+        return (f'<form method="post" action="/devices/chat"><input type="hidden" name="csrf" value="{csrf}">'
+                f'<input type="hidden" name="id" value="{e(d.get("id", ""))}">'
+                f'<label><input type="checkbox" name="chat" value="1"{" checked" if d.get("chat") else ""}> {t["dev_chat"]}</label>'
+                f'<button type="submit">{t["dev_chat_apply"]}</button></form>')
+
     rows_p = "".join(
         f'<div class="row"><span class="mono">{e(p["code"])}</span><div class="grow">{e(p["label"])}'
         f'{"<span class=role>" + t["dev_viaqr"] + "</span>" if p.get("via") else ""}'
@@ -3935,6 +4897,7 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
         f'<form method="post" action="/devices/role"><input type="hidden" name="csrf" value="{csrf}">'
         f'<input type="hidden" name="id" value="{e(d.get("id", ""))}">{role_sel(device_role(d))}'
         f'<button type="submit">{t["dev_setrole"]}</button></form>'
+        f'{chat_form(d)}'
         f'<form method="post" action="/devices/revoke"><input type="hidden" name="csrf" value="{csrf}">'
         f'<input type="hidden" name="id" value="{e(d.get("id", ""))}"><button class="red" type="submit">{t["dev_revoke"]}</button></form></div>'
         for d in devs) or f'<p>{t["dev_none_a"]}</p>'
@@ -3965,7 +4928,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
             "set_hide_t", "set_hide_hint", "set_hide_overview", "set_hide_engines", "set_hide_services",
-            "set_hide_history", "set_hide_logs", "tt_http", "tt_tcp", "tt_service", "tt_process")
+            "set_hide_chat", "set_hide_history", "set_hide_logs", "tt_http", "tt_tcp", "tt_service", "tt_process")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
             f'<p id="exp" style="border:1px solid #b98a1e;border-radius:10px;padding:8px 10px;color:#f0c35a">⚠ {t["set_exp"]}</p>'
@@ -3995,7 +4958,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
               "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
               "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
-              "var HT=[['overview','set_hide_overview'],['engines','set_hide_engines'],['services','set_hide_services'],['history','set_hide_history'],['logs','set_hide_logs']];"
+              "var HT=[['overview','set_hide_overview'],['engines','set_hide_engines'],['services','set_hide_services'],['chat','set_hide_chat'],['history','set_hide_history'],['logs','set_hide_logs']];"
               "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
               "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
               "cb.addEventListener('change',async function(){var hs=[];Array.prototype.forEach.call(HB.querySelectorAll('input'),function(x){if(x.checked)hs.push(x.dataset.tab);});"
@@ -4075,12 +5038,18 @@ PWA_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme
             '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">')
 
 
-def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin") -> str:
+def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin", chat_on: bool = True) -> str:
     allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
             "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER, "wsl": WSL_ENABLED,
-            "ui_hide": list(UI_HIDE), "ocpc_projects": oc_pc_projects(), "ocpc_project": oc_pc_default()}
+            "ui_hide": list(UI_HIDE), "ocpc_projects": oc_pc_projects(), "ocpc_project": oc_pc_default(),
+            # chat tab config (plan T5): only non-sensitive limits/prompts, no keys
+            "chat": {"enabled": chat_on, "vision_models": CHAT_VISION,
+                     "family": {k: CHAT_FAMILY[k] for k in ("max_answer_tokens", "max_message_chars", "context_messages")},
+                     # row visibility follows the source being enabled; the web-search hint
+                     # uses the live /api/chat/searxng status (including script_missing)
+                     "searxng_on": "searxng" not in SOURCES_STATE["disabled"]}}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
 
@@ -4161,6 +5130,496 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    # ------------------------------------------------ chat (SSE)
+    def send_sse_start(self) -> None:
+        """Start an SSE response. No Content-Length: the stream ends when this handler
+        returns and the connection closes (protocol is HTTP/1.0, so close_connection is
+        always True and the browser sees a clean end-of-stream). Proven in the spike."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+
+    def sse(self, obj: dict) -> None:
+        self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
+
+    def chat_send(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/send: SSE relay of the loaded model's answer (spike pattern).
+        Admin: history comes from data/chats/<id>/chat.json and the answer is appended
+        there after a clean run. Family: the client sends its own context (localStorage),
+        the fixed system prompt and the hard limits apply, nothing is stored server-side.
+        Stop = the client aborts -> this loop breaks -> the upstream connection closes
+        -> the engine aborts."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        family = ctx_role(ctx) != "admin"
+        user = _chat_clean_messages([{"role": "user", "content": body.get("message")}])
+        if not user:
+            self.send_json(400, {"ok": False, "message": tr("Leere Nachricht.", lang)})
+            return
+        u0 = user[0]
+        has_text = isinstance(u0["content"], str) and bool(u0["content"].strip())
+        has_img = isinstance(u0["content"], list) and any(p.get("type") == "image_url" for p in u0["content"])
+        if not has_text and not has_img:
+            self.send_json(400, {"ok": False, "message": tr("Leere Nachricht.", lang)})
+            return
+        chat = None
+        msgs: list = []
+        if family:
+            prompt = CHAT_FAMILY["system_prompt"]
+            if prompt:
+                msgs.append({"role": "system", "content": prompt})
+            fblock = _memory_block_from(body.get("memory"))   # family memory lives in localStorage
+            if fblock:
+                msgs.append({"role": "system", "content": fblock})
+            lim = CHAT_FAMILY["max_message_chars"]
+
+            def _fam_cap(m: dict) -> dict:
+                # markers become a plain system note; every text part respects the family limit
+                if m.get("marker"):
+                    return {"role": "system", "content": str(m.get("summary") or "")[:4000]}
+                if isinstance(m["content"], str):
+                    m["content"] = m["content"][:lim]
+                elif isinstance(m["content"], list):
+                    m["content"] = [(p if p.get("type") == "image_url"
+                                     else {"type": "text", "text": str(p.get("text") or "")[:lim]})
+                                    for p in m["content"]]
+                return m
+
+            for m in _chat_clean_messages(body.get("messages"))[-CHAT_FAMILY["context_messages"]:]:
+                msgs.append(_fam_cap(m))
+            _fam_cap(u0)   # the current question respects the same per-message limit
+        else:
+            cid = str(body.get("chat_id") or "")
+            if cid:
+                chat = chat_load(cid)
+                if chat is None:
+                    self.send_json(404, {"ok": False, "message": "not_found"})
+                    return
+            sp = _chat_pick_prompt(chat)   # chat prompt > personal standard (gear) > bundled standard
+            if sp:
+                msgs.append({"role": "system", "content": sp})
+            mem = memory_block()   # "Aus frueheren Gespraechen" from data/memory.json (new chats too)
+            if mem:
+                msgs.append({"role": "system", "content": mem})
+            if chat:
+                msgs.extend(_chat_window(chat.get("messages") or []))
+        # document attachment (txt/md/docx): extracted text goes in as a system block right
+        # before the question. Not stored in the chat file - context for this one answer.
+        # Family: the block is capped (CHAT_FAMILY doc_max_chars) so uploads cannot exceed
+        # the family context limits (review 13.12.).
+        doc = body.get("doc")
+        if isinstance(doc, dict):
+            dblock, derr = _chat_doc_context(str(doc.get("name") or "")[:120], doc.get("data"), family)
+            if derr:
+                self.send_json(400, {"ok": False, "code": derr,
+                                     "message": tr({"bad_ext": "Dokument-Typ nicht unterstuetzt (erlaubt: txt, md, docx).",
+                                                    "too_large": "Dokument zu gross (max. 2,5 MB).",
+                                                    "unreadable": "Dokument konnte nicht gelesen werden."}.get(derr, "Dokument konnte nicht gelesen werden."), lang)})
+                return
+            if dblock:
+                msgs.append({"role": "system", "content": dblock})
+        msgs.append(u0)
+
+        if not CHAT_LOCK.acquire(blocking=False):
+            self.send_json(409, {"ok": False, "code": "busy",
+                                 "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+            return
+        try:
+            engine, base, model, headers = chat_engine_pick()
+            if not base or not model:
+                self.send_json(503, {"ok": False, "code": "no_model",
+                                     "message": tr("Kein Modell geladen.", lang)})
+                return
+            # web search (plan T4): top local SearXNG hits become a context block right
+            # before the user question. A "websearch" SSE event right after meta tells the
+            # client what happened: hit count, no hits, or a clear SearXNG error message.
+            ws_info = None
+            if body.get("web_search"):
+                query = _chat_msg_text(u0).strip()
+                if query:
+                    hits, werr = chat_websearch(query)
+                    ws_info = (hits, werr)
+                    if hits:
+                        block = "Websuche (lokal) zur Frage: " + query[:200] + "\n" + "\n".join(
+                            f"{i}. {r['title']} - {r['url']}" + (f" ({r['date']})" if r.get("date") else "")
+                            + (f"\n   {r['snippet']}" if r["snippet"] else "")
+                            for i, r in enumerate(hits, 1))
+                        msgs.insert(-1, {"role": "system", "content": block[:4000]})
+            payload = {"model": model, "stream": True, "stream_options": {"include_usage": True},
+                       "messages": msgs}
+            if family:
+                payload["max_tokens"] = CHAT_FAMILY["max_answer_tokens"]
+            req = urllib.request.Request(base + "/v1/chat/completions",
+                                         data=json.dumps(payload).encode("utf-8"),
+                                         headers={**headers, "Content-Type": "application/json"},
+                                         method="POST")
+            self.send_sse_start()
+            t_start = time.time()
+            first = last = None
+            usage_tokens = None
+            chunks = 0
+            answer: list[str] = []
+            self.sse({"type": "meta", "engine": engine, "model": model, "t_start": int(t_start * 1000)})
+            if ws_info:
+                ws_hits, ws_err = ws_info
+                if ws_hits:
+                    self.sse({"type": "websearch", "hits": len(ws_hits),
+                              "sources": _chat_clean_sources(ws_hits)})
+                elif ws_err == "unavailable":
+                    self.sse({"type": "websearch", "hits": 0,
+                              "message": tr("Websuche nicht verfuegbar: SearXNG antwortet nicht.", lang)})
+                elif ws_err == "json_disabled":
+                    self.sse({"type": "websearch", "hits": 0,
+                              "message": tr("Websuche braucht das json-Format in SearXNG "
+                                            "(in der SearXNG-Config aktivieren).", lang)})
+                elif ws_err == "all_excluded":
+                    self.sse({"type": "websearch", "hits": 0,
+                              "message": tr("Alle Suchtreffer waren ausgeschlossen.", lang)})
+                else:
+                    self.sse({"type": "websearch", "hits": 0,
+                              "message": tr("Websuche brachte keine Treffer.", lang)})
+            stopped = False
+            try:
+                with urllib.request.urlopen(req, timeout=300) as r:
+                    for raw in r:
+                        line = raw.decode("utf-8", "replace").strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            obj = json.loads(data)
+                        except Exception:
+                            continue
+                        if obj.get("usage") and obj["usage"].get("completion_tokens"):
+                            usage_tokens = int(obj["usage"]["completion_tokens"]) or None
+                        for ch in obj.get("choices") or []:
+                            d = ch.get("delta") or {}
+                            rt = d.get("reasoning_content") or d.get("reasoning")
+                            if rt:
+                                self.sse({"type": "reasoning", "text": rt})
+                            if d.get("content"):
+                                chunks += 1
+                                last = time.time()
+                                if first is None:
+                                    first = last
+                                answer.append(d["content"])
+                                self.sse({"type": "token", "text": d["content"]})
+            except Exception as e:
+                # a client abort shows up as a write error here; the upstream connection
+                # closes with this loop, so the engine aborts too
+                stopped = True
+                emsg = type(e).__name__
+                if isinstance(e, urllib.error.HTTPError):
+                    emsg += f" (HTTP {e.code})"
+                try:
+                    self.sse({"type": "error", "message": emsg})
+                except Exception:
+                    pass
+            text = "".join(answer)
+            tokens = usage_tokens if usage_tokens is not None else (chunks or None)
+            if not stopped:
+                tok_s = (round((tokens - 1) / max(last - first, 1e-3), 1)
+                         if tokens and tokens > 1 and first is not None and last is not None else None)
+                self.sse({"type": "done", "tokens": tokens, "tok_s": tok_s,
+                          "approx": usage_tokens is None, "engine": engine, "model": model,
+                          "ttft_ms": int((first - t_start) * 1000) if first is not None else None})
+                # admin: append user + answer to the chat file (clean runs only)
+                if chat is not None and text:
+                    chat["messages"].append(u0)
+                    am = {"role": "assistant", "content": text}
+                    if ws_info and ws_info[0]:
+                        am["sources"] = _chat_clean_sources(ws_info[0])
+                    chat["messages"].append(am)
+                    chat["updated"] = now_str()
+                    if not chat.get("title"):
+                        chat["title"] = _chat_msg_text(u0).strip()[:60] or "Chat"
+                    # auto-compact at ~85 % of the window, then send a marker event (plan T3)
+                    saved = False
+                    real = [m for m in chat["messages"] if not m.get("marker")]
+                    if (len(real) >= CHAT_MAX_MESSAGES * CHAT_SUMMARY_AT
+                            or sum(len(_chat_msg_text(m)) for m in real) >= CHAT_MAX_CHARS * CHAT_SUMMARY_AT):
+                        try:
+                            summary = chat_summarize(chat["messages"])
+                            if summary and chat_apply_summary(chat, summary):
+                                saved = True
+                                try:
+                                    self.sse({"type": "marker", "summary": summary[:4000]})
+                                except Exception:
+                                    pass
+                        except Exception:
+                            pass
+                    if not saved:
+                        try:
+                            chat_save(chat)
+                        except Exception:
+                            pass
+        finally:
+            CHAT_LOCK.release()
+
+    def chat_summarize_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/summarize (plan T3): the manual "summarize" button. Admin: the
+        server-side chat is summarized and saved. Family: the client-sent context is
+        summarized and only the text is returned (the client stores it in localStorage)."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        family = ctx_role(ctx) != "admin"
+        chat = None
+        cid = ""
+        if family:
+            msgs = _chat_clean_messages(body.get("messages"))
+        else:
+            cid = str(body.get("chat_id") or "")
+            chat = chat_load(cid) if cid else None
+            if not chat:
+                self.send_json(404, {"ok": False, "message": "not_found"})
+                return
+            msgs = chat.get("messages") or []
+        if not chat_has_old(msgs):
+            self.send_json(400, {"ok": False, "message": tr("Nichts zusammenzufassen.", lang)})
+            return
+        if not CHAT_LOCK.acquire(blocking=False):
+            self.send_json(409, {"ok": False, "code": "busy",
+                                 "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+            return
+        try:
+            summary = chat_summarize(msgs)
+        finally:
+            CHAT_LOCK.release()
+        if not summary:
+            self.send_json(502, {"ok": False, "message": tr("Zusammenfassung fehlgeschlagen.", lang)})
+            return
+        if family:
+            self.send_json(200, {"ok": True, "summary": summary[:4000], "saved": False})
+            return
+        try:
+            chat_apply_summary(chat, summary)
+        except Exception:
+            self.send_json(500, {"ok": False, "message": tr("Zusammenfassung fehlgeschlagen.", lang)})
+            return
+        self.send_json(200, {"ok": True, "summary": summary[:4000], "saved": True, "chat": chat})
+
+    def chat_sum_msg_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/sum-msg: a one/two-sentence summary of a single assistant
+        message (the button under the answer). Admin: stored as sum_short on the
+        message (never part of the model context). Family: client-sent text, the
+        summary is only returned (the client keeps it in localStorage)."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        family = ctx_role(ctx) != "admin"
+        chat = None
+        idx = -1
+        if family:
+            text = str(body.get("text") or "")[:CHAT_MSG_MAX_CHARS]
+        else:
+            cid = str(body.get("chat_id") or "")
+            chat = chat_load(cid) if cid else None
+            if not chat:
+                self.send_json(404, {"ok": False, "message": "not_found"})
+                return
+            try:
+                idx = int(body.get("index"))
+            except (TypeError, ValueError):
+                idx = -1
+            msgs = chat.get("messages") or []
+            if not 0 <= idx < len(msgs):
+                self.send_json(400, {"ok": False, "message": tr("Nachricht nicht gefunden.", lang)})
+                return
+            m = msgs[idx]
+            if m.get("role") != "assistant" or m.get("marker"):
+                self.send_json(400, {"ok": False, "message": tr("Nachricht nicht gefunden.", lang)})
+                return
+            text = _chat_msg_text(m)
+        if not text.strip():
+            self.send_json(400, {"ok": False, "message": tr("Nichts zusammenzufassen.", lang)})
+            return
+        if not CHAT_LOCK.acquire(blocking=False):
+            self.send_json(409, {"ok": False, "code": "busy",
+                                 "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+            return
+        try:
+            summary = chat_sum_short(text)
+        finally:
+            CHAT_LOCK.release()
+        if not summary:
+            self.send_json(502, {"ok": False, "message": tr("Zusammenfassung fehlgeschlagen.", lang)})
+            return
+        if family:
+            self.send_json(200, {"ok": True, "summary": summary[:1000], "saved": False})
+            return
+        chat["messages"][idx]["sum_short"] = summary[:1000]
+        chat["updated"] = now_str()
+        chat_save(chat)
+        self.send_json(200, {"ok": True, "summary": summary[:1000], "saved": True})
+
+    def chat_mem_suggest_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/memory-suggest: the "Memory" button under an AI answer. The model
+        distils the message into one or two sentences to remember. Nothing is stored here -
+        the client shows the suggestion; saving goes through /api/chat/memory-save (admin) or
+        stays in localStorage (family). No model or nothing worth remembering: an empty
+        suggestion, the client then lets the user write the entry themselves."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        family = ctx_role(ctx) != "admin"
+        if family:
+            text = str(body.get("text") or "")[:CHAT_SUMMARY_MAX_IN]
+        else:
+            cid = str(body.get("chat_id") or "")
+            chat = chat_load(cid) if cid else None
+            if not chat:
+                self.send_json(404, {"ok": False, "message": "not_found"})
+                return
+            try:
+                idx = int(body.get("index"))
+            except (TypeError, ValueError):
+                idx = -1
+            msgs = chat.get("messages") or []
+            if not 0 <= idx < len(msgs):
+                self.send_json(400, {"ok": False, "message": tr("Nachricht nicht gefunden.", lang)})
+                return
+            m = msgs[idx]
+            if m.get("role") != "assistant" or m.get("marker"):
+                self.send_json(400, {"ok": False, "message": tr("Nachricht nicht gefunden.", lang)})
+                return
+            text = _chat_msg_text(m)
+        if not text.strip():
+            self.send_json(400, {"ok": False, "message": tr("Kein Text zum Merken.", lang)})
+            return
+        if not CHAT_LOCK.acquire(blocking=False):
+            self.send_json(409, {"ok": False, "code": "busy",
+                                 "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+            return
+        try:
+            suggestion = chat_memory_suggest(text)
+        finally:
+            CHAT_LOCK.release()
+        self.send_json(200, {"ok": True, "suggestion": suggestion or ""})
+
+    def chat_mem_save_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/memory-save (admin only): one entry into data/memory.json, with the
+        chat id as its source. Family devices keep their entries in localStorage and never
+        call this."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann Memory speichern.", lang)})
+            return
+        text = str(body.get("text") or "").strip()[:MEMORY_ENTRY_MAX]
+        if not text:
+            self.send_json(400, {"ok": False, "message": tr("Leerer Memory-Text.", lang)})
+            return
+        cid = str(body.get("chat_id") or "")
+        entry = memory_add(text, cid if chat_id_ok(cid) else "")
+        self.send_json(200, {"ok": True, "entry": entry})
+
+    def chat_websearch_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/websearch (plan T4): the local SearXNG JSON API relay for the
+        chat's web-search switch. Errors and empty results are reported clearly."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        q = str(body.get("q") or body.get("query") or "")[:300]
+        if not q.strip():
+            self.send_json(400, {"ok": False, "message": tr("Frage fehlt.", lang)})
+            return
+        hits, err = chat_websearch(q)
+        if err == "unavailable":
+            self.send_json(502, {"ok": False,
+                                 "message": tr("Websuche nicht verfuegbar: SearXNG antwortet nicht.", lang)})
+            return
+        if err == "json_disabled":
+            self.send_json(502, {"ok": False,
+                                 "message": tr("Websuche braucht das json-Format in SearXNG "
+                                               "(in der SearXNG-Config aktivieren).", lang)})
+            return
+        if err == "all_excluded":
+            self.send_json(200, {"ok": False,
+                                 "message": tr("Alle Suchtreffer waren ausgeschlossen.", lang)})
+            return
+        if not hits:
+            self.send_json(200, {"ok": False, "message": tr("Websuche brachte keine Treffer.", lang)})
+            return
+        self.send_json(200, {"ok": True, "results": hits})
+
+    def chat_settings_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/settings (admin only): the gear's chat settings (personal standard
+        prompt + web-search source lists). Unknown keys are ignored; the fresh settings come
+        back so the client can show what is stored."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann die Chat-Einstellungen aendern.", lang)})
+            return
+        self.send_json(200, {"ok": True, "settings": chat_settings_set(body)})
+
+    def chat_mem_update_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/memory-update (admin only): edit one entry in data/memory.json."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann Memory aendern.", lang)})
+            return
+        entry = memory_update(str(body.get("id") or ""), str(body.get("text") or ""))
+        if entry is None:
+            self.send_json(404, {"ok": False, "message": tr("Memory-Eintrag nicht gefunden.", lang)})
+            return
+        self.send_json(200, {"ok": True, "entry": entry})
+
+    def chat_mem_delete_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/memory-delete (admin only): remove one entry from data/memory.json."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann Memory loeschen.", lang)})
+            return
+        if not memory_delete(str(body.get("id") or "")):
+            self.send_json(404, {"ok": False, "message": tr("Memory-Eintrag nicht gefunden.", lang)})
+            return
+        self.send_json(200, {"ok": True})
+
+    def chat_searxng_ep(self, body: dict, ctx: dict, lang: str, ensure: bool = False) -> None:
+        """GET /api/chat/searxng: is the local SearXNG up (drives the chat tab's web-search
+        hint). POST /api/chat/searxng-ensure (admin only): start it in the background when
+        the chat tab is selected with web search on. Missing start script: clear hint."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ensure:
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann SearXNG starten.", lang)})
+                return
+            r = chat_searxng_ensure()
+            if r.get("code") == "script_missing":
+                r["message"] = tr("SearXNG-Startskript nicht gefunden.", lang)
+            elif r.get("starting"):
+                r["message"] = tr("SearXNG startet im Hintergrund.", lang)
+            self.send_json(200, r)
+            return
+        self.send_json(200, {"ok": True, **chat_searxng_status()})
+
     def redirect(self, where: str, set_cookies: list[str] | None = None) -> None:
         self.send_response(303)
         self.send_header("Location", where)
@@ -4206,12 +5665,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    def read_body(self) -> bytes:
+    def read_body(self, limit: int = 65536) -> bytes:
         try:
             n = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             n = 0
-        return self.rfile.read(min(n, 65536)) if n > 0 else b""
+        return self.rfile.read(min(n, limit)) if n > 0 else b""
 
     @staticmethod
     def mk_cookie(name: str, value: str, max_age: int) -> str:
@@ -4355,7 +5814,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/":
             nonce = secrets.token_urlsafe(16)
-            self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"], ctx_role(ctx)), nonce)
+            self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"], ctx_role(ctx), chat_allowed(ctx)), nonce)
         elif path == "/api/metrics":
             self.send_json(200, metrics(lang))
         elif path == "/api/history":
@@ -4379,6 +5838,41 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, models_payload())
         elif path == "/api/speedhistory":
             self.send_json(200, {"items": speed_history()})
+        elif path == "/api/chat/memory":
+            # memory list (admin only; family entries live in the device's localStorage)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": "admin_only"})
+                return
+            self.send_json(200, {"ok": True, "entries": memory_load()})
+        elif path == "/api/chat/settings":
+            # gear chat settings (admin only; personal standard prompt + source lists)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": "admin_only"})
+                return
+            self.send_json(200, {"ok": True, "settings": chat_settings_get()})
+        elif path == "/api/chat/searxng":
+            # live SearXNG status for the chat tab's web-search hint (read-only, any role)
+            self.chat_searxng_ep({}, ctx, lang)
+        elif path == "/api/chats" or path.startswith("/api/chats/"):
+            # admin chat storage (family chats live in the device's localStorage, never here)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": "admin_only"})
+                return
+            if path == "/api/chats":
+                self.send_json(200, {"ok": True, "chats": chats_list()})
+                return
+            if path == "/api/chats/search":
+                # full-text search over old chats (gear menu); q comes from the query string,
+                # capped like the web-search query (review 13.12.)
+                q = (parse_qs(urlsplit(self.path).query).get("q") or [""])[0][:200]
+                self.send_json(200, {"ok": True, "results": chats_search(q)})
+                return
+            cid = unquote(urlsplit(self.path).path[len("/api/chats/"):])
+            c = chat_load(cid)
+            if not c:
+                self.send_json(404, {"ok": False, "message": "not_found"})
+                return
+            self.send_json(200, {"ok": True, "chat": c})
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
@@ -4433,7 +5927,8 @@ class Handler(BaseHTTPRequestHandler):
         if not s:
             self.send_json(401, {"ok": False, "login": True})
             return
-        body_raw = self.read_body()
+        # chat bodies can carry a base64 image (vision models); everything else stays small
+        body_raw = self.read_body(CHAT_BODY_MAX if path.startswith("/api/chat") else 65536)
         ctype = (self.headers.get("Content-Type") or "").lower()
         form = parse_qs(body_raw.decode("utf-8", "replace")) if "application/x-www-form-urlencoded" in ctype else {}
         supplied = self.headers.get("X-CSRF-Token") or (form.get("csrf") or [""])[0]
@@ -4519,6 +6014,152 @@ class Handler(BaseHTTPRequestHandler):
                 res["message"] = tr(res["message"], lang)
             self.send_json(200, res)
             return
+        if path == "/api/chat/send":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_send(body, ctx, lang)
+            return
+        if path == "/api/chat/summarize":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_summarize_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/sum-msg":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_sum_msg_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/memory-suggest":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_mem_suggest_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/memory-save":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_mem_save_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/memory-update":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_mem_update_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/memory-delete":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_mem_delete_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/settings":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_settings_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/searxng-ensure":
+            # chat tab selected with web search on: start SearXNG in the background (admin)
+            self.chat_searxng_ep({}, ctx, lang, ensure=True)
+            return
+        if path == "/api/chat/websearch":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_websearch_ep(body, ctx, lang)
+            return
+        if path == "/api/chats" or path.startswith("/api/chats/"):
+            # admin chat storage (family chats live in the device's localStorage, never here)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            if path == "/api/chats/open-folder":
+                # convenience button: open the chats folder in the PC's explorer (PC itself only)
+                if not (ctx["local"] and s["local"]):
+                    self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
+                    return
+                if chat_folder_open():
+                    self.send_json(200, {"ok": True})
+                else:
+                    self.send_json(500, {"ok": False, "message": tr("Ordner liess sich nicht oeffnen.", lang)})
+                return
+            if path == "/api/chats":
+                self.send_json(200, {"ok": True, "chat": chat_new(str(body.get("title") or ""), str(body.get("first") or "")[:200])})
+                return
+            rest = path[len("/api/chats/"):]
+            cid, _, op = rest.rpartition("/")
+            cid = unquote(cid)
+            if op == "save" and cid:
+                # same lock as chat/send: never overwrite a chat a running stream is appending to
+                if not CHAT_LOCK.acquire(blocking=False):
+                    self.send_json(409, {"ok": False, "code": "busy",
+                                         "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+                    return
+                try:
+                    c = chat_load(cid)
+                    if not c:
+                        self.send_json(404, {"ok": False, "message": "not_found"})
+                        return
+                    msgs = _chat_clean_messages(body.get("messages"))
+                    c["messages"] = msgs
+                    title = str(body.get("title") or "").strip()[:80]
+                    if title:
+                        c["title"] = title
+                    elif not c.get("title"):
+                        c["title"] = (_chat_msg_text(msgs[0]).strip()[:60] if msgs else "") or "Chat"
+                    c["system_prompt"] = str(body.get("system_prompt") or "")[:4000]
+                    c["updated"] = now_str()
+                    try:
+                        chat_save(c)
+                    except Exception:
+                        self.send_json(500, {"ok": False, "message": "save_failed"})
+                        return
+                    self.send_json(200, {"ok": True, "chat": c})
+                finally:
+                    CHAT_LOCK.release()
+                return
+            if op == "delete" and cid and chat_delete(cid):
+                self.send_json(200, {"ok": True})
+                return
+            self.send_json(404, {"ok": False, "message": "not_found"})
+            return
         if path.startswith("/devices/"):
             if not ctx["local"] or not s["local"]:
                 self.send_html(403, T[lang]["only_local"])
@@ -4528,6 +6169,8 @@ class Handler(BaseHTTPRequestHandler):
                 pair_approve(item, (form.get("label") or [""])[0], (form.get("role") or ["admin"])[0])
             elif path == "/devices/role":
                 device_set_role(item, (form.get("role") or [""])[0])
+            elif path == "/devices/chat":
+                device_set_chat(item, bool((form.get("chat") or [""])[0]))
             elif path == "/devices/reject":
                 pair_reject(item)
             elif path == "/devices/revoke":

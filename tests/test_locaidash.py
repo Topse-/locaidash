@@ -5,6 +5,8 @@ platform helpers are replaced with stubs and dry_run is on.
 Run:  python -m unittest discover -s tests -v"""
 import importlib
 import inspect
+import base64
+import io
 import json
 import os
 import re
@@ -15,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -423,7 +426,7 @@ class T(unittest.TestCase):
         self.assertIn("const holdKey = JSON.stringify([(sv.basalt || {}).model || null,", html)
         self.assertIn("(s.engines || []).map(e => (e.loaded || []).join(\"|\"))", html)
         self.assertIn("if (holdKey !== mdlHoldKey) { mdlUserPick = null; loadModels(holdKey); }", html)
-        self.assertIn("async function loadModels(holdKey){ try { mdl = await api(\"/api/models\"); renderPicker(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }", html)
+        self.assertIn("async function loadModels(holdKey){ try { mdl = await api(\"/api/models\"); renderPicker(); if (typeof chatVisionUpdate === \"function\" && chatInited) chatVisionUpdate(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }", html)
 
     def test_picker_shows_loaded_model_first(self):
         """The loaded model must be visible without opening the picker: loaded entries sort to
@@ -1947,6 +1950,289 @@ class WindowsCore(unittest.TestCase):
         self.assertIn("wsl.enabled", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
         for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md"):
             self.assertNotIn("Hand" + "y", self.text(p), p.name)
+
+
+class Memory(unittest.TestCase):
+    """memory.json store + injection block (offline; data_dir is the temp dir from the top)."""
+
+    def setUp(self):
+        try:
+            L.MEMORY_FILE.unlink()
+        except OSError:
+            pass
+
+    def test_broken_file_is_empty(self):
+        L.MEMORY_FILE.write_text("{junk", encoding="utf-8")
+        self.assertEqual(L.memory_load(), [])
+        self.assertEqual(L.memory_block(), "")
+
+    def test_add_load_roundtrip(self):
+        e = L.memory_add("  Wir nutzen Strata fuer alles.  ", "test_2026-12-13_00-00")
+        entries = L.memory_load()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["text"], "Wir nutzen Strata fuer alles.")   # trimmed
+        self.assertEqual(entries[0]["chat"], "test_2026-12-13_00-00")
+        self.assertEqual(entries[0]["id"], e["id"])
+        blk = L.memory_block()
+        self.assertTrue(blk.startswith("Aus frueheren Gespraechen"))
+        self.assertIn("- Wir nutzen Strata fuer alles.", blk)
+
+    def test_entry_and_block_limits(self):
+        for i in range(60):
+            L.memory_add("Eintrag Nr. " + str(i) + " " + "x" * 380)
+        entries = L.memory_load()
+        self.assertLessEqual(len(entries), L.MEMORY_MAX_ENTRIES)
+        self.assertTrue(entries[-1]["text"].startswith("Eintrag Nr. 59"))   # newest kept, oldest dropped
+        self.assertTrue(all(len(e["text"]) <= L.MEMORY_ENTRY_MAX for e in entries))
+        blk = L.memory_block()
+        self.assertLessEqual(len(blk), L.MEMORY_BLOCK_MAX + 64)             # header on top of the budget
+        self.assertIn("Eintrag Nr. 59", blk)
+        self.assertNotIn("Eintrag Nr. 10 ", blk)                            # far too old to fit
+
+    def test_family_block_chronological_and_garbage(self):
+        self.assertEqual(L._memory_block_from([]), "")
+        self.assertEqual(L._memory_block_from(None), "")
+        fam = L._memory_block_from(["Erster Satz.", 42, "", "Zweiter Satz."])
+        self.assertIn("- Erster Satz.", fam)
+        self.assertIn("- Zweiter Satz.", fam)
+        self.assertNotIn("42", fam)                                         # only real strings
+        self.assertLess(fam.index("Erster Satz."), fam.index("Zweiter Satz."))
+
+    def test_suggest_without_engine(self):
+        saved = L.chat_engine_pick
+        L.chat_engine_pick = lambda: (None, "", None, {})
+        try:
+            self.assertIsNone(L.chat_memory_suggest("Die Hauptstadt von Frankreich ist Paris."))
+        finally:
+            L.chat_engine_pick = saved
+
+
+class ChatExtras(unittest.TestCase):
+    """Gear-batch: chat settings, memory update/delete, full-text search, document
+    extraction (txt/md/docx) and the web-search source post-filter (offline)."""
+
+    def setUp(self):
+        for p in (L.CHAT_SETTINGS_FILE, L.MEMORY_FILE):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+    def tearDown(self):
+        for p in (L.CHAT_SETTINGS_FILE, L.MEMORY_FILE):
+            try:
+                p.unlink()
+            except OSError:
+                pass
+
+    # ---- settings roundtrip ----
+    def test_settings_roundtrip(self):
+        r = L.chat_settings_set({"default_prompt": "  Keep it short.  ",
+                                 "web_preferred": ["x.com", "", "  y.com  "],
+                                 "web_excluded": ["z.com"],
+                                 "bogus": "ignored"})
+        self.assertEqual(r["default_prompt"], "Keep it short.")
+        self.assertEqual(r["web_preferred"], ["x.com", "y.com"])
+        self.assertEqual(r["web_excluded"], ["z.com"])
+        self.assertNotIn("bogus", L.chat_settings_get())
+
+    def test_settings_limits_and_broken_file(self):
+        L.chat_settings_set({"default_prompt": "p" * 5000,
+                             "web_preferred": ["d%02d.com" % i for i in range(25)]})
+        st = L.chat_settings_get()
+        self.assertEqual(len(st["default_prompt"]), 4000)
+        self.assertEqual(len(st["web_preferred"]), 20)
+        L.CHAT_SETTINGS_FILE.write_text("{junk", encoding="utf-8")
+        self.assertEqual(L.chat_settings_get(), {"default_prompt": "", "web_preferred": [], "web_excluded": []})
+
+    # ---- memory update / delete ----
+    def test_memory_update_delete(self):
+        a = L.memory_add("Erster Eintrag.", "test_2026-12-13_10-00")
+        b = L.memory_add("Zweiter Eintrag.", "test_2026-12-13_10-01")
+        e = L.memory_update(a["id"], "  Neuer Text  ")
+        self.assertIsNotNone(e)
+        self.assertEqual(e["text"], "Neuer Text")
+        self.assertEqual([x["text"] for x in L.memory_load()], ["Neuer Text", "Zweiter Eintrag."])
+        self.assertIsNone(L.memory_update("does_not_exist", "x"))
+        self.assertIsNone(L.memory_update(a["id"], "   "))
+        self.assertTrue(L.memory_delete(b["id"]))
+        self.assertFalse(L.memory_delete("does_not_exist"))
+        self.assertEqual([x["id"] for x in L.memory_load()], [a["id"]])
+
+    # ---- full-text search ----
+    def _mk_chat(self, cid, updated, messages):
+        d = L.CHAT_DIR / cid
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "chat.json").write_text(json.dumps({"id": cid, "title": "T " + cid,
+                                                 "updated": updated, "messages": messages}),
+                                     encoding="utf-8")
+
+    def test_chats_search(self):
+        try:
+            self._mk_chat("test_2026-12-13_10-00", "13.12.2026 10:00:00", [
+                {"role": "user", "content": "Wie ist das Wetter in Berlin?"},
+                {"role": "assistant", "content": "Das Wetter in Berlin ist sonnig."},
+                {"role": "user", "content": "Danke!"},
+            ])
+            self._mk_chat("test_2026-12-13_09-00", "13.12.2026 09:00:00", [
+                {"role": "user", "content": "Wetter in Wien?"},
+                {"marker": True, "summary": "Alte Zusammenfassung ueber das Wetter."},
+            ])
+            self.assertEqual(L.chats_search("wetter")[:1][0]["id"], "test_2026-12-13_10-00")  # newest first
+            self.assertEqual(len(L.chats_search("wetter")), 3)                                # marker skipped
+            self.assertIn("Wetter in Berlin", L.chats_search("wetter")[0]["snippet"])
+            self.assertEqual(L.chats_search("x"), [])                                        # too short
+            self.assertEqual(L.chats_search(""), [])
+            self.assertEqual(L.chats_search("gibt es nicht"), [])
+        finally:
+            for cid in ("test_2026-12-13_10-00", "test_2026-12-13_09-00"):
+                try:
+                    (L.CHAT_DIR / cid).joinpath("chat.json").unlink()
+                    (L.CHAT_DIR / cid).rmdir()
+                except OSError:
+                    pass
+
+    def test_chats_search_per_chat_cap(self):
+        try:
+            msgs = [{"role": "user", "content": "wetter " * 1} for _ in range(6)]
+            self._mk_chat("test_2026-12-13_08-00", "13.12.2026 08:00:00", msgs)
+            self.assertEqual(len(L.chats_search("wetter")), L.CHAT_SEARCH_PER_CHAT)
+        finally:
+            try:
+                (L.CHAT_DIR / "test_2026-12-13_08-00" / "chat.json").unlink()
+                (L.CHAT_DIR / "test_2026-12-13_08-00").rmdir()
+            except OSError:
+                pass
+
+    # ---- document extraction ----
+    def test_doc_txt_md_fallbacks(self):
+        t, err = L.chat_doc_extract("notiz.txt", base64.b64encode("Hallo\r\nWelt".encode()).decode())
+        self.assertEqual((t, err), ("Hallo\nWelt", None))
+        t, err = L.chat_doc_extract("dok.md", base64.b64encode("**Fett** und _kursiv_".encode()).decode())
+        self.assertEqual((t, err), ("**Fett** und _kursiv_", None))
+        t, err = L.chat_doc_extract("umlaut.txt", base64.b64encode("Grüße".encode("cp1252")).decode())
+        self.assertEqual((t, err), ("Grüße", None))   # cp1252 fallback
+
+    def test_doc_docx(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("word/document.xml",
+                       '<?xml version="1.0"?><w:document><w:body>'
+                       '<w:p><w:r><w:t>Erster Absatz</w:t></w:r></w:p>'
+                       '<w:p><w:r><w:t>Zweiter &amp; Absatz</w:t><w:tab/><w:t>mit Tab</w:t></w:r></w:p>'
+                       '</w:body></w:document>')
+        t, err = L.chat_doc_extract("d.docx", base64.b64encode(buf.getvalue()).decode())
+        self.assertIsNone(err)
+        self.assertEqual(t, "Erster Absatz\nZweiter & Absatz\tmit Tab")
+
+    def test_doc_errors(self):
+        self.assertEqual(L.chat_doc_extract("x.pdf", "aGk="), ("", "bad_ext"))
+        self.assertEqual(L.chat_doc_extract("x.txt", "!!!keine base64!!!"), ("", "unreadable"))
+        self.assertEqual(L.chat_doc_extract("x.txt", ""), ("", "unreadable"))          # empty
+        self.assertEqual(L.chat_doc_extract("x.txt", base64.b64encode(b"   \r\n ").decode()),
+                         ("", "unreadable"))                                           # blank text
+        saved = L.CHAT_DOC_MAX_BYTES
+        try:
+            L.CHAT_DOC_MAX_BYTES = 10
+            self.assertEqual(L.chat_doc_extract("x.txt", base64.b64encode(b"x" * 11).decode()),
+                             ("", "too_large"))
+            # encoded-length gate: rejected before the decode (review 13.12.)
+            self.assertEqual(L.chat_doc_extract("x.txt", "A" * (4 * ((10 + 2) // 3) + 9)),
+                             ("", "too_large"))
+        finally:
+            L.CHAT_DOC_MAX_BYTES = saved
+        saved = L.CHAT_DOC_MAX
+        try:
+            L.CHAT_DOC_MAX = 5
+            t, err = L.chat_doc_extract("x.txt", base64.b64encode("Hallo Welt".encode()).decode())
+            self.assertEqual((t, err), ("Hallo", None))                                  # capped
+        finally:
+            L.CHAT_DOC_MAX = saved
+
+    # ---- web-search source post-filter ----
+    def test_host_helpers(self):
+        self.assertEqual(L._chat_url_host("https://WWW.Example.com/a?b=1"), "www.example.com")
+        self.assertEqual(L._chat_url_host("nicht eine url"), "")
+        self.assertTrue(L._chat_host_match("www.x.com", "x.com"))
+        self.assertTrue(L._chat_host_match("x.com", "x.com"))
+        self.assertFalse(L._chat_host_match("ax.com", "x.com"))
+        self.assertFalse(L._chat_host_match("", "x.com"))
+
+    def test_websearch_source_filter(self):
+        saved = L._searxng_search
+        try:
+            hits0 = [{"url": "https://x.com/a", "title": "A"},
+                     {"url": "https://y.com/b", "title": "B"},
+                     {"url": "https://www.x.com/c", "title": "C"},
+                     {"url": "https://z.org/d", "title": "D"}]
+            L._searxng_search = lambda q, extra: (list(hits0), None)
+            L.chat_settings_set({"web_preferred": ["x.com"], "web_excluded": ["y.com"]})
+            hits, err = L.chat_websearch("frage")
+            self.assertIsNone(err)
+            self.assertEqual([h["url"] for h in hits],
+                             ["https://x.com/a", "https://www.x.com/c", "https://z.org/d"])  # excl gone, pref first
+            L.chat_settings_set({"web_preferred": [], "web_excluded": ["x.com", "y.com", "z.org", "www.x.com"]})
+            hits, err = L.chat_websearch("frage")
+            self.assertEqual((hits, err), ([], "all_excluded"))
+        finally:
+            L._searxng_search = saved
+
+    # ---- review fixes 13.12. ----
+    def test_settings_domain_normalisation(self):
+        r = L.chat_settings_set({"web_preferred": ["https://X.com/pfad", ".y.com", " z.org:8080 ", "localhost", " hat leer "],
+                                 "web_excluded": ["Http://A.B/c#anch"]})
+        self.assertEqual(r["web_preferred"], ["x.com", "y.com", "z.org", "localhost"])
+        self.assertEqual(r["web_excluded"], ["a.b"])
+        L.CHAT_SETTINGS_FILE.write_text(json.dumps({"web_preferred": ["https://Q.DE/x"]}), encoding="utf-8")
+        self.assertEqual(L.chat_settings_get()["web_preferred"], ["q.de"])   # get normalises hand-edited files too
+
+    def test_chats_search_total_cap(self):
+        ids = ["test_2026-12-13_07-%02d" % i for i in range(15)]
+        try:
+            for i, cid in enumerate(ids):
+                self._mk_chat(cid, "13.12.2026 07:%02d:00" % i,
+                              [{"role": "user", "content": "wetterfrage %d a" % j} for j in range(3)])
+            self.assertEqual(len(L.chats_search("wetterfrage")), L.CHAT_SEARCH_MAX)   # 45 hits -> cap 40
+        finally:
+            for cid in ids:
+                try:
+                    (L.CHAT_DIR / cid / "chat.json").unlink()
+                    (L.CHAT_DIR / cid).rmdir()
+                except OSError:
+                    pass
+
+    def test_pick_prompt_priority(self):
+        L.chat_settings_set({"default_prompt": ""})
+        self.assertEqual(L._chat_pick_prompt(None), L.CHAT_DEFAULT_PROMPT)
+        self.assertEqual(L._chat_pick_prompt({"system_prompt": "   "}), L.CHAT_DEFAULT_PROMPT)
+        L.chat_settings_set({"default_prompt": "Persoell"})
+        self.assertEqual(L._chat_pick_prompt(None), "Persoell")
+        self.assertEqual(L._chat_pick_prompt({"system_prompt": " Chat  "}), "Chat")
+
+    def test_doc_context_family_cap(self):
+        data = base64.b64encode(("Wort " * 5000).encode()).decode()   # 25000 chars > CHAT_DOC_MAX
+        pre = "Dokument-Anhang: d.txt\n"
+        txt, err = L._chat_doc_context("d.txt", data, False)
+        self.assertIsNone(err)
+        self.assertTrue(txt.startswith(pre))
+        self.assertEqual(len(txt), len(pre) + L.CHAT_DOC_MAX)
+        saved = L.CHAT_FAMILY["doc_max_chars"]
+        try:
+            L.CHAT_FAMILY["doc_max_chars"] = 100
+            txt, err = L._chat_doc_context("d.txt", data, True)
+            self.assertIsNone(err)
+            self.assertEqual(len(txt), len(pre) + 100)
+            txt, err = L._chat_doc_context("d.txt", "", True)
+            self.assertEqual((txt, err), ("", "unreadable"))
+        finally:
+            L.CHAT_FAMILY["doc_max_chars"] = saved
+
+    def test_docx_broken_zip(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("sonstwas.txt", "kein Dokument-XML")
+        t, err = L.chat_doc_extract("kaputt.docx", base64.b64encode(buf.getvalue()).decode())
+        self.assertEqual((t, err), ("", "unreadable"))
 
 
 if __name__ == "__main__":

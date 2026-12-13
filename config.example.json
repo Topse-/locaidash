@@ -52,6 +52,17 @@
     "family_can_start_models": false,
     "family_can_speedtest": false
   },
+  "chat": {
+    "vision_models": ["Example-Vision.basalt"],
+    "searxng_url": "http://127.0.0.1:8888",
+    "family": {
+      "system_prompt": "Du bist ein hilfsbereiter Assistent fuer die Familie. Antworte kurz und in einfacher Sprache.",
+      "max_answer_tokens": 400,
+      "max_message_chars": 500,
+      "context_messages": 10,
+      "doc_max_chars": 2000
+    }
+  },
   "history": {
     "interval_s": 30,
     "hours": 6

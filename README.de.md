@@ -222,6 +222,58 @@ Die folgende Gruppe zeigt jeweils den passenden Tab.
   allgemeine Hinweis ohne Link. Ein vorhandener Eintrag `links.fritzbox` wird
   als „Fritzbox“ übernommen.
 
+### Chat
+
+Ein nativer Chat-Tab zwischen „Dienste" und „Verlauf": Er spricht direkt mit dem
+Modell, das gerade geladen ist (Basalt → Strata → deine eigenen Engines) — ohne
+Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
+
+- **Streaming**: Antworten kommen Token für Token; der Stopp-Knopf bricht den
+  Lauf ab. Pro Antwort zeigt der Tab Engine/Modell, Tokens, tok/s und die Zeit
+  bis zum ersten Token (wie beim Speed-Test). Denk-Modelle bekommen einen
+  aufklappbaren Denk-Bereich.
+- **Nachrichten**: Markdown-Darstellung (Überschriften, Fett, Listen,
+  Codeblöcke, Links), Kopieren pro Antwort, „Neu generieren" für die letzte
+  Antwort und Teilen als Text, `.md`-Download oder über das System-Teilen-Menü.
+- **Zahnrad-Menü (⚙)**: Prompt pro Chat (nur Admin), Chat-Ordner, die Web-Such-
+  „Quellen", die Memory-Liste und eine Volltext-Suche über alle gespeicherten
+  Chats; Drucken und Teilen hängen am Ende desselben Menüs. Prompts haben eine
+  Priorität: Chat-Prompt > persönlicher Standard (im Zahnrad gesetzt, liegt in
+  `data/chat-settings.json`) > mitgelieferter Standard.
+- **Admin-Chats** liegen auf dem PC in `data/chats/<id>/chat.json`: Chat-Liste
+  im Tab, optionaler System-Prompt pro Chat, Löschen und eine automatische
+  Zusammenfassung, wenn ein Chat lang wird (eine gestrichelte Marker-Linie
+  ersetzt die alten Seiten).
+- **Familie-Geräte**: Chat ist **standardmäßig aus**. Ein Admin schaltet es pro
+  Gerät auf der Seite „Geräte" frei („Chat erlauben"). Familien-Chats werden
+  **niemals auf dem Server gespeichert** — nur im localStorage dieses Browsers —
+  und nutzen einen festen, einfachen Prompt mit Limits für die Antwortlänge
+  (`chat.family` in `config.json`).
+- **Websuche** (Schalter am Eingabefeld): Die Top-Treffer des lokalen SearXNG
+  werden als Kontext ergänzt — inklusive Datums-Hinweis der Suchmaschine.
+  Eine kleine Zeile unter der Frage zeigt die Trefferzahl — oder eine klare
+  Meldung, wenn keine Treffer da sind oder SearXNG nicht antwortet. Unter der
+  Antwort erscheint eine Quellen-Liste mit Links zu den Treffern (wird pro
+  Nachricht gespeichert). SearXNG muss das `json`-Format aktiviert haben;
+  ohne SearXNG oder ohne Treffer läuft der Chat einfach weiter. Die „Quellen"
+  im Zahnrad (nur Admin) nennen bevorzugte und ausgeschlossene Seiten — Einträge
+  werden auf reine Hostnamen gekürzt (je höchstens 20). Öffnet der Admin den
+  Chat-Tab, während SearXNG gestoppt ist, startet locAIdash es einmal pro
+  Sitzung automatisch; ein kurzer Hinweis erscheint vorher.
+- **Memory**: Der „Memory"-Knopf unter einer Antwort schlägt ein oder zwei
+  Sätze zum Behalten vor. Im Zahnrad listet „Memory" die gespeicherten Einträge
+  auf — Ansehen, Bearbeiten und Löschen (Admin: `data/memory.json`;
+  Familien-Geräte: der localStorage dieses Browsers).
+- **Dokumente**: Der 📎-Knopf nimmt auch `.txt`-, `.md`- und `.docx`-Dateien an
+  (max. 2,5 MB); der extrahierte Text ist Kontext nur für diese eine Antwort
+  und wird nie im Chat gespeichert. Auf Familien-Geräten ist der Anhang auf
+  `chat.family.doc_max_chars` Zeichen begrenzt (Standard 2000).
+- **Bilder**: Der Bild-Knopf erscheint nur, wenn das geladene Modell in
+  `chat.vision_models` in `config.json` steht.
+- **Eine Antwort gleichzeitig**: Läuft eine Antwort, wird ein zweiter Versand
+  mit „Belegt"-Hinweis abgelehnt (keine Warteschlange). Ohne geladenes Modell
+  zeigt der Tab den Weg zu „Engines".
+
 ### Verlauf
 
 <p align="center">
