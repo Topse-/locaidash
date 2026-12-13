@@ -33,7 +33,8 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
+from html.parser import HTMLParser
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -2124,6 +2125,65 @@ CHAT_SUMMARY_SHORT_PROMPT = ("Fasse die folgende Chat-Nachricht in ein bis zwei 
                              "Behalte wichtige Fakten, Namen und Zahlen bei. "
                              "Antworte nur mit der Zusammenfassung, keine Einleitung.")
 CHAT_SUMMARY_SHORT_OUT = 150      # tokens for the per-message summary
+# short chat title for a new chat (Strata-style, 13.12.): the model names the topic in
+# 3-6 words after the first answer; the truncated first message stays the fallback.
+CHAT_TITLE_PROMPT = ("Schlage einen kurzen Titel fuer dieses Chat-Thema vor: 3 bis 6 Woerter, "
+                     "in der Sprache der Frage, ohne Anfuehrungszeichen, ohne Einleitung. "
+                     "Antworte nur mit dem Titel.")
+CHAT_TITLE_MAX_IN = 2000          # characters of the first question sent for titling
+CHAT_TITLE_MAX_OUT = 128          # headroom like the judge: reasoning models think first
+CHAT_TITLE_TIMEOUT = 20
+# "Weiter" (13.12.): a long answer cut mid-sentence (finish_reason=length) can be continued;
+# the model gets this hidden instruction instead of a user message.
+CHAT_CONTINUE_PROMPT = ("Deine letzte Antwort wurde mitten im Text abgeschnitten. Setze sie nahtlos "
+                        "fort: wiederhole keinen bereits geschriebenen Text, kein Vorwort, keine "
+                        "Zusammenfassung — beginne direkt mit dem nächsten Wort.")
+# multi-round web search + reading article full texts (13.12., Ideen 1+4): after the first
+# round the model may ask for up to CHAT_SEARCH_MAX_ROUNDS rounds in total (bounded, each
+# round needs a concretely different query); then the top hits are read in full so answers
+# can quote real article text instead of snippets. CHAT_BEAT_SECONDS is the heartbeat
+# interval of a running answer (Idee 2) so idle phones do not drop the connection.
+CHAT_SEARCH_MAX_ROUNDS = 3         # search rounds in total, first one included
+CHAT_SEARCH_HITS_CAP = 15          # merged hits passed to the model after dedup (13.12.: was 8)
+# "Recherche" gear toggle (13.12., Topse): this chat digs deeper — more rounds, more
+# merged hits, more full texts, and the follow-up prompt always pushes sub-questions.
+CHAT_SEARCH_MAX_ROUNDS_DEEP = 5
+CHAT_SEARCH_HITS_CAP_DEEP = 30
+CHAT_ARTICLE_TOP_DEEP = 8
+CHAT_ARTICLE_TOTAL_DEEP = 24000    # research mode fits more full text (default 12000)
+CHAT_FOLLOWUP_PROMPT = ("Du entscheidest, ob die Frage eine weitere Websuche braucht. Du bekommst "
+                        "die Frage und die bisherigen Treffer. Antworte NUR mit JSON, ohne Erklaerung: "
+                        '{"weiter": true, "frage": "NEUE SUCHANFRAGE"} oder {"weiter": false}. '
+                        '"weiter" ist true nur, wenn die bisherigen Treffer die Frage klar nicht '
+                        'beantworten und eine konkret andere Suchanfrage (max. 120 Zeichen, keine '
+                        'Umformulierung derselben Frage) neue Informationen bringen kann. '
+                        'Die Suchanfrage muss in der Sprache der Frage stehen (deutsche Frage -> '
+                        'deutsche Suchanfrage). Zerlege aktuelle Fragen bei Bedarf in Teilfragen '
+                        '(z. B. Konzerte, Ausstellungen, Feiern getrennt suchen).')
+# deep variant for "Recherche" mode: split the question into sub-questions and keep
+# searching until every sub-question has its own hit round
+CHAT_FOLLOWUP_PROMPT_DEEP = CHAT_FOLLOWUP_PROMPT + (
+    ' RECHERCHE-MODUS: Die Frage soll gruendlich beantwortet werden. Zerlege sie '
+    'sicherheitshalber in Teilfragen und liefere pro offener Teilfrage eine eigene '
+    'Suchanfrage. "weiter" ist true, solange noch Teilfragen offen sind.')
+# "Ausfuehrlich" gear toggle (13.12., Topse): depth + structure instead of the bundled
+# short-and-clear rule. Family: the hard answer cap rises while the toggle is on.
+CHAT_VERBOSE_PROMPT = ("The user switched on 'detailed mode' for this answer. This overrides "
+                       "the 'keep answers short' rule: answer in depth and with structure — "
+                       "explain context and reasoning, give concrete details and examples, "
+                       "use clear sections or lists when that helps. Stay factual and never "
+                       "pad with empty filler sentences.")
+CHAT_FAMILY_VERBOSE_TOKENS = 1500
+CHAT_FOLLOWUP_MAX_OUT = 200        # tokens for the follow-up decision (reasoning headroom)
+CHAT_FOLLOWUP_TIMEOUT = 20
+CHAT_ARTICLE_TOP = 3               # hits whose full text is read after the search
+CHAT_ARTICLE_TOP_FRESH = 5         # current questions get more full texts read (Topse 13.12.:
+                                   # quality over speed — event pages carry the real details)
+CHAT_ARTICLE_CHARS = 4000          # characters per article
+CHAT_ARTICLE_TOTAL = 12000         # characters for all articles together
+CHAT_FETCH_TIMEOUT = 6             # seconds per page download
+CHAT_FETCH_MAX_BYTES = 1500000     # download cap per page
+CHAT_BEAT_SECONDS = 15             # heartbeat interval during a running answer (Idee 2)
 # memory ("Gedaechtnis"): short entries distilled from single AI answers, stored in data/memory.json
 # and injected into admin chats (family sends bring their own entries from localStorage) as a small
 # "Aus frueheren Gespraechen" system block.
@@ -2139,18 +2199,51 @@ MEMORY_BLOCK_MAX = 4000           # character budget of the injected block
 # gear-menu chat settings (personal, stored in data/chat-settings.json - not config.json):
 # personal standard prompt for new chats + web-search source lists.
 CHAT_SETTINGS_FILE = DATA_DIR / "chat-settings.json"
+# temperature slider bounds (13.12.): Qwen4's official thinking-mode setting is 1.0;
+# capped at 1.5 so the slider stays sensible, floor 0.0 = greedy
+_CHAT_TEMP_MIN, _CHAT_TEMP_MAX = 0.0, 1.5
+
+
+def _chat_temp_norm(v):
+    """Normalise a requested temperature to a float within [0.0, 1.5], or None when
+    unset/invalid. bool is not a number here (isinstance(True, int) would pass)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    return round(max(_CHAT_TEMP_MIN, min(_CHAT_TEMP_MAX, float(v))), 2)
 CHAT_DEFAULT_PROMPT = (           # bundled standard: general and language-neutral, English in code
+    # rules 1+5 sharpened after the live test (Topse 13.12.): small models leak English
+    # tokens into German answers and spend the answer analysing weak search hits.
     "You are a helpful local assistant. Follow these rules:\n"
-    "1. Answer in the language the user writes in.\n"
+    "1. Answer in the language the user writes in — and stay strictly in that language: "
+    "never mix another language into your sentences (no English words inside a German "
+    "answer, and vice versa).\n"
     "2. Keep answers short and clear. Simple language is fine, but do not overdo it: "
     "use proper technical terms where they fit.\n"
-    "3. Stay fact-based. Never invent facts, names, numbers or sources.\n"
-    "4. If you do not know something, say so clearly instead of guessing.")
+    "3. Stay fact-based. Never invent facts, names, numbers, dates or sources. Only state "
+    "a date when it is given in the provided sources.\n"
+    "4. If you do not know something, say so clearly instead of guessing.\n"
+    "5. With weak or old search results: answer first from what is reliable, then mention "
+    "the weak sources in one short line — do not spend the answer analysing them.\n"
+    "6. When you use web-search hits, cite them by their number in the text, like [1] or "
+    "[2], so the reader can check the source in the list below your answer.")
 # prompt priority for admin chats: chat prompt > personal standard > bundled standard
 # document attachments (txt/md/docx): text goes into the context as a system block
 CHAT_DOC_EXTS = (".txt", ".md", ".docx")
 CHAT_DOC_MAX_BYTES = 2_500_000    # upload cap, same as images (base64 stays under CHAT_BODY_MAX)
 CHAT_DOC_MAX = 12000              # characters of extracted document text used as context
+# large documents (13.12., Topse's stress test): the head stays verbatim, the remainder is
+# covered by a free keyword search plus - when the question asks for the gist or the search
+# finds nothing - a bounded chunk summary (map-reduce) of the remainder.
+CHAT_DOC_SEARCH_MAX = 4000        # character budget for search-hit excerpts from the remainder
+CHAT_DOC_SUMMARY_CHUNKS = 6       # max chunk-summary calls for the remainder (x CHAT_SUMMARY_MAX_IN)
+_CHAT_DOC_FULL = -1               # chat_doc_extract cap sentinel: read the whole document
+_CHAT_DOC_OVERVIEW = ("zusammenfass", "zusammenfassung", "uebersicht", "ueberblick", "worum geht",
+                      "inhalt", "inhalte", "thema", "themen", "fasse", "resume", "referat",
+                      "summary", "summarize", "overview", "gist", "recap")   # flat forms
+CHAT_DOC_SUMMARY_PROMPT = ("Fasse den folgenden Auszug eines Dokuments kompakt zusammen. "
+                           "Behalte alle konkreten Fakten bei: Namen, Zahlen, Farben, Tiere, Orte und "
+                           "ganze Saetze, die als Merksatz oder Kernaussage markiert sind. "
+                           "Antworte nur mit der Zusammenfassung, keine Einleitung.")
 # full-text search over old chats (gear menu): simple substring search, admin side
 CHAT_SEARCH_MAX = 40              # total matches returned
 CHAT_SEARCH_PER_CHAT = 3          # matches shown per chat
@@ -2200,12 +2293,58 @@ def _chat_clean_sources(src) -> list[dict]:
         if not u.startswith(("http://", "https://")):
             continue
         out.append({"title": str(s.get("title") or "")[:200], "url": u,
-                    "date": str(s.get("date") or "")[:40]})
+                    "date": _chat_norm_date(s.get("date"))})
     return out
 
 
-def _chat_clean_messages(msgs) -> list:
-    """Validate/limit messages coming from a client. Unknown shapes are dropped."""
+# Date hints from SearXNG are raw engine strings: relative ("vor 4 Tagen", "3 days ago"),
+# ISO timestamps ("2026-02-27 12:34:24") or empty. The chat shows them in the source list
+# and in the model context, so they are normalised to absolute dates here (Topse 13.12.:
+# "vor 4 Tagen" alone is meaningless; a real date is a must). Unparseable hints become "".
+_CHAT_DATE_UNITS = {"tag": 1, "tage": 1, "tagen": 1, "stunde": 0, "stunden": 0, "std": 0,
+                    "minute": 0, "minuten": 0, "min": 0, "woche": 7, "wochen": 7,
+                    "monat": 30, "monate": 30, "monaten": 30, "jahr": 365, "jahren": 365,
+                    "day": 1, "days": 1, "hour": 0, "hours": 0, "hr": 0, "hrs": 0,
+                    "minutes": 0, "mins": 0, "week": 7, "weeks": 7,
+                    "month": 30, "months": 30, "year": 365, "years": 365}
+
+
+def _chat_norm_date(raw) -> str:
+    """Normalise one date hint to DD.MM.YYYY ('' when there is none). Idempotent: an
+    already-normalised string passes through unchanged."""
+    s = re.sub(r"\s+", " ", str(raw or "").strip())
+    if not s:
+        return ""
+    if re.fullmatch(r"\d{2}\.\d{2}\.\d{4}", s):
+        return s
+    m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)          # ISO timestamp -> date part
+    if m:
+        try:
+            datetime.strptime(m.group(0), "%Y-%m-%d")
+        except ValueError:
+            return ""
+        return f"{m.group(3)}.{m.group(2)}.{m.group(1)}"
+    low = s.lower()
+    today = datetime.now().date()
+    if "heute" in low or "today" in low:
+        d = today
+    elif "gestern" in low or "yesterday" in low:
+        d = today - timedelta(days=1)
+    else:
+        # "vor 4 Tagen" / "4 days ago": number + known unit, but only with a relative marker
+        m = re.search(r"(\d{1,5})\s*(\w+)", low)
+        if not m or m.group(2) not in _CHAT_DATE_UNITS:
+            return ""
+        if "ago" not in low and not low.startswith("vor"):
+            return ""
+        d = today - timedelta(days=_CHAT_DATE_UNITS[m.group(2)] * int(m.group(1)))
+    return d.strftime("%d.%m.%Y")
+
+
+def _chat_clean_messages(msgs, cap=CHAT_MSG_MAX_CHARS) -> list:
+    """Validate/limit messages coming from a client. Unknown shapes are dropped.
+    `cap` truncates each message's text; None keeps the full text (used when loading
+    stored chats, so a long answer is never silently cut on disk or in the UI)."""
     out = []
     if not isinstance(msgs, list):
         return out
@@ -2222,14 +2361,15 @@ def _chat_clean_messages(msgs) -> list:
             continue
         content = m.get("content")
         if isinstance(content, str):
-            content = content[:CHAT_MSG_MAX_CHARS]
+            content = content[:cap] if cap is not None else content
         elif isinstance(content, list):
             parts = []
             for p in content[:8]:
                 if not isinstance(p, dict):
                     continue
                 if p.get("type") == "text" and isinstance(p.get("text"), str):
-                    parts.append({"type": "text", "text": p["text"][:CHAT_MSG_MAX_CHARS]})
+                    parts.append({"type": "text",
+                                  "text": p["text"][:cap] if cap is not None else p["text"]})
                 elif p.get("type") == "image_url" and isinstance(p.get("image_url"), dict):
                     u = str(p["image_url"].get("url") or "")
                     if u.startswith("data:image/") and len(u) <= CHAT_BODY_MAX:
@@ -2340,7 +2480,9 @@ def chat_load(cid: str) -> dict | None:
         c = json.loads(_chat_path(cid).read_text(encoding="utf-8"))
         if isinstance(c, dict) and isinstance(c.get("messages"), list):
             c["id"] = cid
-            c["messages"] = _chat_clean_messages(c["messages"])
+            # cap=None: stored messages keep their full length (display + read-modify-write
+            # must not silently truncate a long answer; the model context caps separately)
+            c["messages"] = _chat_clean_messages(c["messages"], cap=None)
             return c
     except Exception:
         pass
@@ -2490,6 +2632,21 @@ def chat_delete(cid: str) -> bool:
     return True
 
 
+def chat_rename(cid: str, title) -> dict | None:
+    """Rename an admin chat (Topse 13.12.: pencil at the top). Title only — the id and
+    the folder name stay, they are storage keys. None when the chat is missing or the
+    title is empty. The auto LLM title only ever fills an empty title (chat_send), so a
+    manually chosen name can never be overwritten afterwards."""
+    c = chat_load(cid)
+    title = str(title or "").strip()[:80]
+    if c is None or not title:
+        return None
+    c["title"] = title
+    c["updated"] = now_str()
+    chat_save(c)
+    return c
+
+
 def chat_allowed(ctx: dict) -> bool:
     """Chat access: admin devices always; family devices only with the per-device 'chat'
     flag (default off, set on /devices by an admin)."""
@@ -2524,13 +2681,37 @@ def chat_engine_pick() -> tuple[str | None, str, str | None, dict]:
     return None, "", None, {}
 
 
+def _chat_cap_msg(m: dict, cap: int) -> dict:
+    """Copy of a message with its text capped at `cap` chars - for the model context only.
+    The stored message is never mutated, so the full answer stays on disk and in the UI
+    (a single huge answer must not empty the context window)."""
+    c = m.get("content")
+    if isinstance(c, str):
+        out = dict(m)
+        out["content"] = c[:cap]
+        return out
+    if isinstance(c, list):
+        parts = []
+        for p in c:
+            if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str):
+                parts.append({"type": "text", "text": p["text"][:cap]})
+            else:
+                parts.append(p)
+        out = dict(m)
+        out["content"] = parts
+        return out
+    return m
+
+
 def _chat_window(msgs: list, max_messages: int = CHAT_MAX_MESSAGES, max_chars: int = CHAT_MAX_CHARS) -> list:
     """Admin context window: leading summary markers stay, then the last max_messages
-    messages within the character budget. Never starts with an orphan assistant reply."""
+    messages within the character budget. Never starts with an orphan assistant reply.
+    Each message is capped at CHAT_MSG_MAX_CHARS so one huge answer cannot empty the window."""
     # markers go upstream as plain system notes (OpenAI contract: every message needs content)
     head = [{"role": "system", "content": s} for s in
             (str(m.get("summary") or "").strip()[:4000] for m in msgs if m.get("marker")) if s]
     body = [m for m in msgs if not m.get("marker")][-max_messages:]
+    body = [_chat_cap_msg(m, CHAT_MSG_MAX_CHARS) for m in body]
     while body and sum(len(_chat_msg_text(m)) for m in body) > max_chars:
         body = body[1:]
     if body and body[0].get("role") == "assistant":
@@ -2546,14 +2727,23 @@ def chat_has_old(msgs: list) -> bool:
 # News-intent hints for chat_websearch: when the question contains one of these
 # (case-insensitive substring), the search tries SearXNG's news category first —
 # for plain "top news" queries search engines rank portal homepages far too high.
-# The list is deliberately conservative; an empty news search falls back to the
-# plain one.
-_CHAT_NEWS_HINTS = ("news", "nachricht", "schlagzeil", "eilmeldung", "aktuell",
-                    "heute", "neuest", "headlin", "breaking", "today")
+# The list is deliberately narrow (live probe 13.12.): event questions ("heute",
+# "was ist los", "aktuell") must NOT go into the news category — there the news
+# index returned 2 junk hits instead of 20 good event pages. Freshness words only
+# set time_range (below). An empty news search falls back to the plain one.
+_CHAT_NEWS_HINTS = ("news", "nachricht", "schlagzeil", "eilmeldung", "headlin", "breaking")
+# Freshness hints (Topse 13.12.: old hits for "heute in Berlin"): current questions
+# also get SearXNG's time_range, so the engines only rank recent pages. Day-level
+# first; the week-level list catches "diese Woche"/"latest"-style questions.
+_CHAT_FRESH_DAY = ("heute", "today")
+_CHAT_FRESH_WEEK = ("diese woche", "this week", "aktuell", "neuest", "latest", "current")
 
 
 def _searxng_search(q: str, extra: dict) -> tuple[list[dict], str | None]:
-    """One SearXNG JSON search (top-5 results, error key). Helper of chat_websearch."""
+    """One SearXNG JSON search (top-10 results, error key). Helper of chat_websearch.
+    The cap was top-5 until 13.12.; the live probe showed SearXNG has 20 good hits
+    for event questions, so more of them reach the model now (Topse: quality over
+    speed). Snippets grew 400 -> 600 characters for the same reason."""
     params = {"q": q, "format": "json"}
     params.update(extra)
     url = CHAT_SEARXNG_URL.rstrip("/") + "/search?" + urlencode(params)
@@ -2567,17 +2757,17 @@ def _searxng_search(q: str, extra: dict) -> tuple[list[dict], str | None]:
         return [], "unavailable"
     results = []
     try:
-        for item in (data.get("results") or [])[:5]:
+        for item in (data.get("results") or [])[:10]:
             if not isinstance(item, dict):
                 continue
             u = str(item.get("url") or "")
             if not u.startswith(("http://", "https://")):
                 continue
-            # pubdate/publishedDate: the engine's freshness hint ("vor 1 Tag" / ISO date);
-            # it goes into the context block and the client's source list
+            # pubdate/publishedDate: the engine's freshness hint, normalised to DD.MM.YYYY
+            # ("" when the hint is empty or unparseable) so list and model context agree.
             results.append({"title": str(item.get("title") or "")[:200], "url": u[:500],
-                            "snippet": str(item.get("content") or "")[:400],
-                            "date": str(item.get("pubdate") or item.get("publishedDate") or "")[:40]})
+                            "snippet": str(item.get("content") or "")[:600],
+                            "date": _chat_norm_date(item.get("pubdate") or item.get("publishedDate"))})
     except Exception:
         pass
     if not results:
@@ -2598,18 +2788,54 @@ def _chat_host_match(host: str, domain: str) -> bool:
     return bool(host) and bool(domain) and (host == domain or host.endswith("." + domain))
 
 
+# Social networks: usable, but no event page or article — they sort behind real pages
+# in the merged search results (13.12., junk idea 5). Instagram showed up for a
+# plain "was ist heute in Berlin los?" question.
+_CHAT_SOCIAL = ("instagram.com", "facebook.com", "tiktok.com", "x.com", "twitter.com",
+                "threads.net", "pinterest.com", "pinterest.de", "youtube.com",
+                "reddit.com", "linkedin.com", "quora.com")
+
+
+def _chat_is_social(url: str) -> bool:
+    h = _chat_url_host(url)
+    return any(_chat_host_match(h, d) for d in _CHAT_SOCIAL)
+
+
+def _chat_fresh_range(query: str) -> str | None:
+    """"day"/"week" when the question asks for something current, else None. Shared by
+    chat_websearch (time_range) and chat_search_rounds (deeper article reads)."""
+    ql = (query or "").lower()
+    if any(h in ql for h in _CHAT_FRESH_DAY):
+        return "day"
+    if any(h in ql for h in _CHAT_FRESH_WEEK):
+        return "week"
+    return None
+
+
 def chat_websearch(query: str) -> tuple[list[dict], str | None]:
     """Local SearXNG JSON API on loopback (plan T4). SearXNG must have the json format
-    enabled, otherwise it answers 403/501. Returns (top-5 results, error key); the error
+    enabled, otherwise it answers 403/501. Returns (top-10 results, error key); the error
     key is one of None, "no_query", "unavailable", "json_disabled", "empty", "all_excluded".
     News-style questions search with categories=news first (real articles instead of
     portal homepages); when that stays empty the plain search runs as a fallback.
-    The gear's source lists post-filter the hits: excluded domains never reach the model,
-    preferred domains are moved to the front (the rest stays behind them)."""
+    Current questions ("heute", "diese Woche", …) also get SearXNG's time_range so
+    stale pages drop out, and today's date travels in the query itself (live probe
+    D 13.12.: the portals for events rarely carry pubdate). The gear's source lists
+    post-filter the hits: excluded domains never reach the model, preferred domains
+    are moved to the front (the rest stays behind them)."""
     q = (query or "").strip()
     if not q:
         return [], "no_query"
-    extra = {"categories": "news"} if any(h in q.lower() for h in _CHAT_NEWS_HINTS) else {}
+    ql = q.lower()
+    extra = {"categories": "news"} if any(h in ql for h in _CHAT_NEWS_HINTS) else {}
+    fr = _chat_fresh_range(q)
+    if fr:
+        extra["time_range"] = fr
+    if extra.get("time_range"):
+        # live probe D 13.12.: today's date in the query makes the engines return
+        # exactly today's events ("Veranstaltungen Berlin 13.12.2026" -> 20 precise
+        # hits). These portals rarely carry pubdate, so the date travels in the query.
+        q = q + " " + time.strftime("%d.%m.%Y")
     hits, err = _searxng_search(q, extra)
     if extra and not hits:
         hits, err = _searxng_search(q, {})
@@ -2627,6 +2853,184 @@ def chat_websearch(query: str) -> tuple[list[dict], str | None]:
     return hits, err
 
 
+# --- Artikel nachlesen (13.12., Idee 1): der Volltext der Suchtreffer als Modell-Kontext.
+# Nur Stdlib: urllib fuer den Download, HTMLParser fuer die Textextraktion.
+class _ChatTextExtractor(HTMLParser):
+    """Sammelt den lesbaren Text aus HTML: Script/Style und aehnliches wird uebersprungen,
+    Block-Elemente erzeugen Zeilenumbrueche."""
+    _SKIP = {"script", "style", "noscript", "template", "head", "svg"}
+    _BLOCK = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article",
+              "header", "footer", "main", "aside", "blockquote",
+              "h1", "h2", "h3", "h4", "h5", "h6"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self._SKIP:
+            self._skip += 1
+        elif tag in self._BLOCK:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self._SKIP and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data):
+        if not self._skip and data.strip():
+            self.parts.append(data)
+
+
+def _chat_html_text(html: str) -> str:
+    """Lesbarer Text aus einem HTML-Dokument ('' bei Parse-Fehler): Whitespace kollabiert,
+    leere Zeilen entfallen."""
+    try:
+        p = _ChatTextExtractor()
+        p.feed(html)
+        p.close()
+    except Exception:
+        return ""
+    text = re.sub(r"[ \t\r\f\v]+", " ", "".join(p.parts))
+    return "\n".join(ln.strip() for ln in text.splitlines() if ln.strip())
+
+
+def _chat_fetch_page_text(url: str) -> str:
+    """Laedt eine Seite herunter und gibt ihren lesbaren Text zurueck (Idee 1). '' bei
+    Fehlern oder nicht-HTML/text. Limits: Download-Groesse, Zeichen pro Artikel, Timeout."""
+    u = url.lower().split("?")[0]
+    if not url.lower().startswith(("http://", "https://")) or u.endswith(".pdf"):
+        return ""
+    req = urllib.request.Request(url, headers={"User-Agent": "locaidash-chat",
+                                               "Accept": "text/html,application/xhtml+xml,text/plain;q=0.8,*/*;q=0.5"})
+    try:
+        with urllib.request.urlopen(req, timeout=CHAT_FETCH_TIMEOUT) as r:
+            ctype = (r.headers.get("Content-Type") or "").lower()
+            if ctype and "html" not in ctype and "plain" not in ctype and "xml" not in ctype:
+                return ""
+            raw = r.read(CHAT_FETCH_MAX_BYTES)
+    except Exception:
+        return ""
+    return _chat_html_text(raw.decode("utf-8", "replace"))[:CHAT_ARTICLE_CHARS]
+
+
+def _chat_fetch_articles(hits: list[dict], top: int = CHAT_ARTICLE_TOP,
+                         budget: int = CHAT_ARTICLE_TOTAL) -> str:
+    """Volltexte der Top-'top'-Treffer als ein Kontextblock ('' wenn nichts
+    lesbar ist). Jeder Artikel mit Quellenzeile, klar voneinander getrennt.
+    'budget' ist die Gesamtzeichen-Grenze (Recherche-Modus: groesser)."""
+    parts: list[str] = []
+    total = 0
+    for h in hits[:top]:
+        t = _chat_fetch_page_text(h.get("url", ""))
+        if not t:
+            continue
+        part = f"=== {h.get('title') or h.get('url')} ({h.get('url')}) ===\n{t}"
+        parts.append(part)
+        total += len(part)
+        if total >= budget:
+            break
+    return "\n\n".join(parts)[:budget]
+
+
+def _chat_search_followup(query: str, hits: list[dict], base: str, model: str,
+                          headers: dict, deep: bool = False) -> str | None:
+    """Idee 4 (begrenzt): Das Modell entscheidet, ob eine weitere Suchrunde sinnvoll ist
+    und mit welcher Frage. Neue Suchanfrage oder None, wenn kein Follow-up kommt.
+    'deep' (Recherche-Schalter): mehr Treffer als Kontext + Teilfragen-Prompt."""
+    lines = "\n".join(f"- {h.get('title') or ''}: {str(h.get('snippet') or '')[:120]}"
+                      for h in hits[:12 if deep else 8]) or "-"
+    out = _chat_model_call(base, model, headers,
+                           [{"role": "system", "content": CHAT_FOLLOWUP_PROMPT_DEEP if deep else CHAT_FOLLOWUP_PROMPT},
+                            {"role": "user", "content": f"Frage: {query[:500]}\nBisherige Treffer:\n{lines}"}],
+                           CHAT_FOLLOWUP_MAX_OUT, timeout=CHAT_FOLLOWUP_TIMEOUT)
+    if not out:
+        return None
+    if not re.search(r'"weiter"\s*:\s*(?:true|wahr|yes|ja)\b', out, re.I):
+        return None
+    m = re.search(r'"frage"\s*:\s*"([^"]{3,160})"', out)
+    if not m:
+        return None
+    nq = m.group(1).strip()
+    if not nq or nq.casefold() == (query or "").casefold():
+        return None
+    return nq
+
+
+def chat_search_rounds(query: str, base: str, model: str, headers: dict, lang: str,
+                       emit=None, deep: bool = False) -> tuple[list[dict], str | None, str]:
+    """Mehrrundige Websuche (13.12., Ideen 1+4). Runde 1 laeuft mit der Frage; danach darf
+    das Modell bis CHAT_SEARCH_MAX_ROUNDS Runden Gesamtheit verlangen, jeweils mit einer
+    konkret anderen Suchanfrage. Treffer werden ueber URL dedupliziert zusammengefuehrt
+    (Cap CHAT_SEARCH_HITS_CAP). Danach werden die Top-Treffer vollstaendig gelesen (Idee 1).
+    'deep' (Recherche-Schalter, Topse 13.12.): bis CHAT_SEARCH_MAX_ROUNDS_DEEP Runden,
+    Cap CHAT_SEARCH_HITS_CAP_DEEP, CHAT_ARTICLE_TOP_DEEP Volltexte mit groesserem Budget.
+    emit(obj) schickt Progress-Frames oder None. Gibt (Treffer, Fehlercode der letzten
+    Runde, Artikel-Block) zurueck."""
+    max_r = CHAT_SEARCH_MAX_ROUNDS_DEEP if deep else CHAT_SEARCH_MAX_ROUNDS
+    cap = CHAT_SEARCH_HITS_CAP_DEEP if deep else CHAT_SEARCH_HITS_CAP
+    hits_all: list[dict] = []
+    seen: set = set()
+    seen_t: set = set()   # title+domain key: the same page under a second URL stays out
+    werr: str | None = None
+    fresh = False         # any round asked for something current -> more full texts read
+    q = query
+    for rnd in range(1, max_r + 1):
+        if emit:
+            emit({"type": "progress", "text": tr("Suche im Web", lang)})
+        fresh = fresh or bool(_chat_fresh_range(q))
+        hits, werr = chat_websearch(q)
+        for h in hits:
+            u = h.get("url")
+            if not u or u in seen:
+                continue
+            # junk filter (13.12.): hits without a title are never a usable source
+            if not str(h.get("title") or "").strip():
+                continue
+            # live probe 13.12.: rausgegangen.de twice with the same title, different URL
+            tk = _chat_url_host(u) + "|" + re.sub(r"\W+", " ", (h.get("title") or "").lower()).strip()[:80]
+            if tk in seen_t:
+                continue
+            seen.add(u)
+            seen_t.add(tk)
+            hits_all.append(h)
+        if rnd >= max_r or not base or not model:
+            break
+        nq = _chat_search_followup(q, hits_all, base, model, headers, deep=deep)
+        if not nq:
+            break
+        q = nq
+    # junk ranking (13.12., Idee 5): social networks sort behind real pages, and for
+    # German questions hits with almost-only non-Latin titles go to the back too —
+    # both stable, so the order inside each group stays as the engines ranked it
+    de_q = _chat_german_like(query)
+
+    def _junk_rank(h: dict) -> int:
+        r = 0
+        if _chat_is_social(h.get("url", "")):
+            r += 1
+        if de_q:
+            letters = [c for c in str(h.get("title") or "") if c.isalpha()]
+            latin = sum(1 for c in letters if re.match(r"[a-zäöüß]", c.lower()))
+            if letters and latin / len(letters) < 0.5:
+                r += 1
+        return r
+
+    hits_all.sort(key=_junk_rank)
+    articles = ""
+    if hits_all:
+        if emit:
+            emit({"type": "progress", "text": tr("Artikel lesen", lang)})
+        if deep:
+            articles = _chat_fetch_articles(hits_all, top=CHAT_ARTICLE_TOP_DEEP,
+                                            budget=CHAT_ARTICLE_TOTAL_DEEP)
+        else:
+            articles = _chat_fetch_articles(hits_all,
+                                            top=CHAT_ARTICLE_TOP_FRESH if fresh else CHAT_ARTICLE_TOP)
+    return hits_all[:cap], werr, articles
+
+
 def _chat_model_call(base: str, model: str, headers: dict, messages: list, max_tokens: int,
                      timeout: float = 120) -> str | None:
     """One non-streaming completion against the already-picked engine. None on any error
@@ -2640,6 +3044,114 @@ def _chat_model_call(base: str, model: str, headers: dict, messages: list, max_t
         return str(obj["choices"][0]["message"].get("content") or "").strip() or None
     except Exception:
         return None
+
+
+# Does the question need a web search at all? (13.12.) The loaded model judges:
+# one short YES/NO call before the answer, like the built-in search of other
+# chat apps. Greetings, small talk and pure knowledge questions skip the search
+# silently; only questions that need current information trigger it.
+_CHAT_JUDGE_SYSTEM = (
+    "You decide whether a question needs current information from the web. "
+    "Answer YES when the question asks about things that change over time or are "
+    "newer than your training data: news, prices, weather, schedules, releases, "
+    "current events, or anything the user marks as recent. "
+    "Answer NO for greetings, small talk, questions about you, general knowledge, "
+    "math, translation, writing or coding help that does not depend on current "
+    "events. The user message may carry the last conversation messages: a short "
+    "follow-up ('and in Munich?', 'what else?') needs current info when the "
+    "parent question did. Answer with exactly one word: YES or NO.")
+# Reasoning models burn tokens on hidden thinking before the visible YES/NO —
+# with a tiny budget the content stays empty and every judge call would fall
+# back to searching (live test 13.12.). 128 leaves headroom, costs ~0.3 s.
+_CHAT_JUDGE_MAX_TOKENS = 128
+_CHAT_JUDGE_TIMEOUT = 15
+_CHAT_JUDGE_YES = {"yes", "ja", "j", "y", "true"}
+_CHAT_JUDGE_NO = {"no", "nein", "n", "false"}
+
+
+def _chat_judge_parse(text: str | None) -> bool | None:
+    """YES/NO from the judge's first word; None when the answer is unclear."""
+    if not text:
+        return None
+    words = re.findall(r"[a-z]+", text.lower())
+    if not words:
+        return None
+    if words[0] in _CHAT_JUDGE_YES:
+        return True
+    if words[0] in _CHAT_JUDGE_NO:
+        return False
+    return None
+
+
+def chat_search_judge(query: str, base: str, model: str, headers: dict, context: str = "") -> bool:
+    """True when the question needs current information. The model decides from the
+    question plus (optionally) the last conversation messages — a short follow-up
+    inherits the current-info need of the parent question (13.12.); on any failure
+    (unclear answer, timeout, engine error) the search runs anyway — the
+    conservative old behaviour."""
+    q = (query or "").strip()[:500]
+    if not q:
+        return False
+    ctx = (context or "").strip()[:800]
+    verdict = _chat_judge_parse(_chat_model_call(
+        base, model, headers,
+        [{"role": "system", "content": _CHAT_JUDGE_SYSTEM},
+         {"role": "user", "content": (f"Letzte Nachrichten:\n{ctx}\n\n" if ctx else "") + q}],
+        max_tokens=_CHAT_JUDGE_MAX_TOKENS, timeout=_CHAT_JUDGE_TIMEOUT))
+    return True if verdict is None else verdict
+
+
+def _chat_date_line() -> dict:
+    """Runtime fact: today's date. In the live test the model answered 'mir ist heute
+    Datum nicht bekannt' — the context never told it. Weekday name stays English
+    (locale-independent %A in C locale); the numeric date is unambiguous."""
+    return {"role": "system", "content": "Today is " + time.strftime("%A, %d.%m.%Y") + "."}
+
+
+# Cheap "did the user write German?" heuristic for one extra system line (Topse 13.12.:
+# small models leaked English tokens into German answers despite prompt rule 1). German
+# umlauts/ß settle it; otherwise two or more German function words in at least a quarter
+# of the tokens. English questions stay unaffected, they keep prompt rule 1 only.
+_DE_MARKERS = ("ä", "ö", "ü", "ß")
+_DE_STOP = frozenset(("der", "die", "das", "und", "ist", "war", "nicht", "ein", "eine",
+                      "mit", "auf", "für", "ich", "du", "wir", "ihr", "sie", "es", "was",
+                      "wer", "wie", "wo", "wann", "heute", "morgen", "gestern", "bitte",
+                      "danke", "auch", "noch", "schon", "nur", "aber", "oder", "wenn",
+                      "dass", "weil", "kann", "muss", "soll", "hat", "haben", "sein",
+                      "zeit", "tag", "jahr", "hallo"))
+
+
+def _chat_german_like(text: str) -> bool:
+    t = (text or "").lower()
+    if any(m in t for m in _DE_MARKERS):
+        return True
+    words = re.findall(r"[a-zäöüß]+", t)
+    if len(words) < 3:
+        return False
+    hits = sum(1 for w in words if w in _DE_STOP)
+    return hits >= 2 and hits / len(words) >= 0.25
+
+
+def _chat_cjk_on(msgs: list) -> bool:
+    """Whether the CJK filter applies to this request (13.12., Topse): the question -
+    the last user message, so "Weiter" continuations count too - must read German.
+    A genuinely Chinese question keeps its Chinese answer."""
+    q = ""
+    for m in reversed(msgs or []):
+        if m.get("role") == "user":
+            q = _chat_msg_text(m)
+            break
+    return _chat_german_like(q)
+
+
+def _chat_identity_line(engine: str, model: str) -> dict:
+    """Runtime fact appended to every chat (admin + family): which engine/model is
+    answering right now. The prompt never tells the model its own name, so rule 4
+    ("say when you don't know") made it deny knowing which model it is (13.12.)."""
+    return {"role": "system",
+            "content": "Runtime note: you are answering through locAIdash. The active model "
+                       f"is {model}, served by the engine {engine}. Use this when asked which "
+                       "model or engine you are."}
 
 
 def chat_summarize(msgs: list) -> str | None:
@@ -2709,6 +3221,23 @@ def chat_sum_short(text: str) -> str | None:
                            [sys_msg, {"role": "user", "content": text[:CHAT_SUMMARY_MAX_IN]}],
                            CHAT_SUMMARY_SHORT_OUT)
     return out[:1000] if out else None
+
+
+def chat_title_suggest(text: str, base: str, model: str, headers: dict) -> str | None:
+    """A short 3-6 word topic title for a new chat (13.12., Strata-style). None when no
+    engine is loaded or the model fails; the caller falls back to the first message."""
+    t = (text or "").strip()[:CHAT_TITLE_MAX_IN]
+    if not t:
+        return None
+    out = _chat_model_call(base, model, headers,
+                           [{"role": "system", "content": CHAT_TITLE_PROMPT},
+                            {"role": "user", "content": t}],
+                           CHAT_TITLE_MAX_OUT, timeout=CHAT_TITLE_TIMEOUT)
+    if not out:
+        return None
+    # first line only, strip surrounding quotes, collapse whitespace, hard cap
+    title = re.sub(r"\s+", " ", out.strip().splitlines()[0].strip().strip("\"'“”‘’")).strip()[:80]
+    return title or None
 
 
 def chat_apply_summary(c: dict, summary: str) -> bool:
@@ -2852,13 +3381,14 @@ def chat_settings_get() -> dict:
         d = {}
     return {"default_prompt": str(d.get("default_prompt") or "").strip()[:4000],
             "web_preferred": [c for c in (_chat_domain_clean(x) for x in (d.get("web_preferred") or [])) if c][:20],
-            "web_excluded": [c for c in (_chat_domain_clean(x) for x in (d.get("web_excluded") or [])) if c][:20]}
+            "web_excluded": [c for c in (_chat_domain_clean(x) for x in (d.get("web_excluded") or [])) if c][:20],
+            "temperature": _chat_temp_norm(d.get("temperature"))}
 
 
 def chat_settings_set(body: dict) -> dict:
-    """Write the gear settings (admin). Only the three known keys are stored; unknown keys
-    are ignored. Source lists are normalised to bare hostnames (review 13.12.).
-    Returns the fresh settings."""
+    """Write the gear settings (admin). Only the known keys are stored; unknown keys
+    are ignored. Source lists are normalised to bare hostnames (review 13.12.);
+    the temperature is clamped to [0.0, 1.5] (13.12.). Returns the fresh settings."""
     d = {}
     try:
         d = json.loads(CHAT_SETTINGS_FILE.read_text(encoding="utf-8"))
@@ -2874,7 +3404,14 @@ def chat_settings_set(body: dict) -> dict:
     if "web_excluded" in body:
         v = body.get("web_excluded")
         d["web_excluded"] = [c for c in (_chat_domain_clean(x) for x in (v if isinstance(v, list) else [])) if c][:20]
+    if "temperature" in body:
+        tv = _chat_temp_norm(body.get("temperature"))
+        if tv is None:
+            d.pop("temperature", None)   # invalid/unset: back to the model's own default
+        else:
+            d["temperature"] = tv
     try:
+        CHAT_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)   # data dir may not exist yet (tests)
         CHAT_SETTINGS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     except OSError:
         pass
@@ -2892,10 +3429,11 @@ def _chat_pick_prompt(chat: dict | None) -> str:
     return sp
 
 
-def chat_doc_extract(name: str, data_b64: str) -> tuple[str, str | None]:
+def chat_doc_extract(name: str, data_b64: str, cap: int | None = None) -> tuple[str, str | None]:
     """Text of an attached document (txt/md/docx) for the chat context. docx is unzipped and
     its word/document.xml reduced to plain text (stdlib only). Returns (text, error); the
-    error is one of None, "bad_ext", "too_large", "unreadable". Text is capped at CHAT_DOC_MAX."""
+    error is one of None, "bad_ext", "too_large", "unreadable". Text is capped at CHAT_DOC_MAX;
+    cap=_CHAT_DOC_FULL (-1) returns the whole text (the large-document caller budgets it)."""
     ext = os.path.splitext(str(name or ""))[1].lower()
     if ext not in CHAT_DOC_EXTS:
         return "", "bad_ext"
@@ -2925,7 +3463,11 @@ def chat_doc_extract(name: str, data_b64: str) -> tuple[str, str | None]:
     text = re.sub(r"\r\n?", "\n", text).strip()
     if not text:
         return "", "unreadable"
-    return text[:CHAT_DOC_MAX], None
+    if cap is None:                      # read at call time so tests can monkeypatch
+        cap = CHAT_DOC_MAX
+    if cap >= 0:                         # _CHAT_DOC_FULL (-1) keeps the whole text
+        text = text[:cap]
+    return text, None
 
 
 def _docx_text(raw: bytes) -> str:
@@ -2956,6 +3498,111 @@ def _chat_doc_context(dname: str, data_b64, family: bool) -> tuple[str, str | No
     if family:
         dtext = dtext[:CHAT_FAMILY["doc_max_chars"]]
     return "Dokument-Anhang: " + dname + "\n" + dtext, None
+
+
+# --- large documents: head + search hits + chunk summary (13.12.) ---
+_CHAT_DOC_STOP = _DE_STOP | frozenset(("the", "and", "was", "were", "for", "you", "are",
+                                       "that", "this", "with", "from", "what", "when",
+                                       "where", "who", "why", "how", "can", "could",
+                                       "would", "should", "about", "into", "please"))
+
+
+def _chat_doc_flat(s: str) -> str:
+    """Lowercase, diacritic-free form for keyword matching: "Merksaetze" then finds the
+    "Merksätze" lines and vice versa."""
+    return (s.replace("ä", "a").replace("ö", "o").replace("ü", "u").replace("Ä", "a")
+             .replace("Ö", "o").replace("Ü", "u").replace("ß", "ss").lower())
+
+
+def _chat_doc_keywords(question: str) -> list:
+    """Search keywords of a question: words of 3+ chars, stopwords out, long words also as a
+    6-char prefix so plural forms ("Merksaetze") still find the singular lines."""
+    out = []
+    for w in re.findall(r"[a-z0-9]{3,}", _chat_doc_flat(question or "")):
+        if w in _CHAT_DOC_STOP:
+            continue
+        out.append(w)
+        if len(w) >= 7:
+            out.append(w[:6])
+    return out
+
+
+def _chat_doc_search(question: str, text: str, head_len: int) -> tuple:
+    """Free keyword search in the part of a document beyond the head (13.12.): lines starting
+    at/after head_len are scored by keyword hits, the best ones go into a block with their
+    original line numbers, capped at CHAT_DOC_SEARCH_MAX chars. Returns (block, any_hit)."""
+    kws = _chat_doc_keywords(question)
+    if not kws or not text:
+        return "", False
+    scored, off = [], 0
+    for i, ln in enumerate(text.split("\n")):
+        if off >= head_len:
+            low = _chat_doc_flat(ln)
+            s = sum(low.count(k) for k in kws)
+            if s:
+                scored.append((s, i + 1, ln.strip()))
+        off += len(ln) + 1
+    if not scored:
+        return "", False
+    scored.sort(key=lambda t: (-t[0], t[1]))
+    parts, used = [], 0
+    for _s, no, ln in scored:
+        seg = "[Zeile %d] %s" % (no, ln)
+        if used + len(seg) > CHAT_DOC_SEARCH_MAX:
+            continue                      # a smaller hit may still fit
+        parts.append(seg)
+        used += len(seg) + 1
+        if used >= CHAT_DOC_SEARCH_MAX:
+            break
+    if not parts:
+        return "", False
+    head = "Suchtreffer aus dem uebrigen Dokument (Zeilen der Original-Datei):"
+    return head + "\n" + "\n".join(parts), True
+
+
+def _chat_doc_wants_overview(question: str) -> bool:
+    """True when the question asks for the gist of the document (13.12.): then the remainder
+    gets the chunk summary even when the keyword search found hits."""
+    q = _chat_doc_flat(question or "")
+    return any(w in q for w in _CHAT_DOC_OVERVIEW)
+
+
+def _chat_doc_summarize_rest(rest: str, base: str, model: str, headers: dict) -> tuple:
+    """Chunk summary of a document remainder (13.12., the map-reduce idea): bounded chunks at
+    CHAT_SUMMARY_MAX_IN (long lines hard-split), at most CHAT_DOC_SUMMARY_CHUNKS calls, merged
+    into one summary. Returns (summary_or_None, chars_covered_of_rest)."""
+    units = []
+    for ln in rest.split("\n"):
+        while len(ln) > CHAT_SUMMARY_MAX_IN:
+            units.append(ln[:CHAT_SUMMARY_MAX_IN])
+            ln = ln[CHAT_SUMMARY_MAX_IN:]
+        units.append(ln)
+    chunks, cur = [], ""
+    for u in units:
+        if cur and len(cur) + len(u) + 1 > CHAT_SUMMARY_MAX_IN:
+            chunks.append(cur)
+            cur = ""
+            if len(chunks) >= CHAT_DOC_SUMMARY_CHUNKS:
+                break
+        cur += u + "\n"
+    if cur and len(chunks) < CHAT_DOC_SUMMARY_CHUNKS:
+        chunks.append(cur)
+    covered = sum(len(c) for c in chunks)
+    sys_msg = {"role": "system", "content": CHAT_DOC_SUMMARY_PROMPT}
+
+    def ask(txt: str):
+        return _chat_model_call(base, model, headers,
+                                [sys_msg, {"role": "user", "content": txt}], CHAT_SUMMARY_MAX_OUT)
+
+    parts = [s for s in (ask(c) for c in chunks) if s]
+    if not parts:
+        return None, covered
+    merged = "\n".join("- " + p for p in parts)
+    if len(merged) > CHAT_SUMMARY_MAX_IN:
+        m2 = ask(merged)
+        if m2:
+            merged = m2
+    return merged, covered
 
 
 # ---------------------------------------------------------------- exclusivity across all engines
@@ -3944,6 +4591,11 @@ MSG_EN: list[tuple[str, str]] = [
      "Web search needs the json format enabled in SearXNG (activate it in the SearXNG config)."),
     (r"Websuche brachte keine Treffer\.", "Web search returned no results."),
     (r"Alle Suchtreffer waren ausgeschlossen\.", "All search hits were excluded."),
+    (r"Pruefe Frage", "Checking question"),
+    (r"Suche im Web", "Searching the web"),
+    (r"Artikel lesen", "Reading articles"),
+    (r"Dokument wird zusammengefasst", "Summarizing the document"),
+    (r"Antwort schreiben", "Writing the answer"),
     (r"Dokument-Typ nicht unterstuetzt \(erlaubt: txt, md, docx\)\.", "Unsupported document type (allowed: txt, md, docx)."),
     (r"Dokument zu gross \(max\. 2,5 MB\)\.", "Document too large (max. 2.5 MB)."),
     (r"Dokument konnte nicht gelesen werden\.", "The document could not be read."),
@@ -5134,7 +5786,10 @@ class Handler(BaseHTTPRequestHandler):
     def send_sse_start(self) -> None:
         """Start an SSE response. No Content-Length: the stream ends when this handler
         returns and the connection closes (protocol is HTTP/1.0, so close_connection is
-        always True and the browser sees a clean end-of-stream). Proven in the spike."""
+        always True and the browser sees a clean end-of-stream). Proven in the spike.
+        The lock serializes wfile writes: the heartbeat thread (Idee 2) writes alongside
+        the main loop."""
+        self._sse_lock = threading.Lock()
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -5144,7 +5799,30 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def sse(self, obj: dict) -> None:
-        self.wfile.write(("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8"))
+        data = ("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8")
+        lock = getattr(self, "_sse_lock", None)
+        if lock is not None:
+            with lock:
+                self.wfile.write(data)
+        else:
+            self.wfile.write(data)
+
+    def _sse_beats_start(self) -> None:
+        """Heartbeat (13.12., Idee 2): a {"type": "beat"} frame every CHAT_BEAT_SECONDS
+        while the answer runs, so a phone that waits through long thinking or slow page
+        downloads does not drop the connection. The daemon thread ends on the stop event
+        (set after the stream) or when a write fails (client gone)."""
+        self._sse_beat_stop = threading.Event()
+        stop = self._sse_beat_stop
+
+        def loop():
+            while not stop.wait(CHAT_BEAT_SECONDS):
+                try:
+                    self.sse({"type": "beat"})
+                except Exception:
+                    return
+
+        threading.Thread(target=loop, daemon=True, name="chat-beat").start()
 
     def chat_send(self, body: dict, ctx: dict, lang: str) -> None:
         """POST /api/chat/send: SSE relay of the loaded model's answer (spike pattern).
@@ -5158,16 +5836,31 @@ class Handler(BaseHTTPRequestHandler):
                                  "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
             return
         family = ctx_role(ctx) != "admin"
-        user = _chat_clean_messages([{"role": "user", "content": body.get("message")}])
-        if not user:
-            self.send_json(400, {"ok": False, "message": tr("Leere Nachricht.", lang)})
-            return
-        u0 = user[0]
-        has_text = isinstance(u0["content"], str) and bool(u0["content"].strip())
-        has_img = isinstance(u0["content"], list) and any(p.get("type") == "image_url" for p in u0["content"])
-        if not has_text and not has_img:
-            self.send_json(400, {"ok": False, "message": tr("Leere Nachricht.", lang)})
-            return
+        # "Weiter" (13.12.): continue the last answer that was cut mid-sentence
+        # (finish_reason=length). No new user message — the model gets the stored
+        # answer plus CHAT_CONTINUE_PROMPT and the new text merges into it.
+        cont = bool(body.get("continue"))
+        # gear toggles (13.12., Topse): "Recherche" digs deeper in the web search,
+        # "Ausfuehrlich" asks the model for a detailed, structured answer
+        deep = bool(body.get("recherche"))
+        verbose = bool(body.get("ausfuehrlich"))
+        # "CJK-Filter" (13.12., Topse): Basalt's per-request script_filter "ban-cjk"
+        # hard-bans CJK/Hangul tokens in the answer (Basalt >= 0.7.2, PR #1940); older
+        # engines ignore the unknown field. Gated by _chat_cjk_on at the payload.
+        cjk = bool(body.get("cjk_filter"))
+        u0 = None
+        la = None   # admin: the last assistant message being continued
+        if not cont:
+            user = _chat_clean_messages([{"role": "user", "content": body.get("message")}])
+            if not user:
+                self.send_json(400, {"ok": False, "message": tr("Leere Nachricht.", lang)})
+                return
+            u0 = user[0]
+            has_text = isinstance(u0["content"], str) and bool(u0["content"].strip())
+            has_img = isinstance(u0["content"], list) and any(p.get("type") == "image_url" for p in u0["content"])
+            if not has_text and not has_img:
+                self.send_json(400, {"ok": False, "message": tr("Leere Nachricht.", lang)})
+                return
         chat = None
         msgs: list = []
         if family:
@@ -5193,7 +5886,8 @@ class Handler(BaseHTTPRequestHandler):
 
             for m in _chat_clean_messages(body.get("messages"))[-CHAT_FAMILY["context_messages"]:]:
                 msgs.append(_fam_cap(m))
-            _fam_cap(u0)   # the current question respects the same per-message limit
+            if u0 is not None:
+                _fam_cap(u0)   # the current question respects the same per-message limit
         else:
             cid = str(body.get("chat_id") or "")
             if cid:
@@ -5209,22 +5903,49 @@ class Handler(BaseHTTPRequestHandler):
                 msgs.append({"role": "system", "content": mem})
             if chat:
                 msgs.extend(_chat_window(chat.get("messages") or []))
+            if cont:
+                # the window must end with an assistant answer that can be continued
+                if chat:
+                    for m in reversed(chat.get("messages") or []):
+                        if m.get("role") == "assistant" and str(m.get("content") or "").strip():
+                            la = m
+                            break
+                if la is None:
+                    self.send_json(400, {"ok": False, "code": "nothing_to_continue",
+                                         "message": tr("Es gibt keine Antwort fortzusetzen.", lang)})
+                    return
         # document attachment (txt/md/docx): extracted text goes in as a system block right
         # before the question. Not stored in the chat file - context for this one answer.
         # Family: the block is capped (CHAT_FAMILY doc_max_chars) so uploads cannot exceed
         # the family context limits (review 13.12.).
         doc = body.get("doc")
+        doc_big = None    # admin: (dname, head, search_block, rest, want_summary)
         if isinstance(doc, dict):
-            dblock, derr = _chat_doc_context(str(doc.get("name") or "")[:120], doc.get("data"), family)
-            if derr:
-                self.send_json(400, {"ok": False, "code": derr,
-                                     "message": tr({"bad_ext": "Dokument-Typ nicht unterstuetzt (erlaubt: txt, md, docx).",
-                                                    "too_large": "Dokument zu gross (max. 2,5 MB).",
-                                                    "unreadable": "Dokument konnte nicht gelesen werden."}.get(derr, "Dokument konnte nicht gelesen werden."), lang)})
-                return
-            if dblock:
-                msgs.append({"role": "system", "content": dblock})
-        msgs.append(u0)
+            dname = str(doc.get("name") or "")[:120]
+            derr_msg = {"bad_ext": "Dokument-Typ nicht unterstuetzt (erlaubt: txt, md, docx).",
+                        "too_large": "Dokument zu gross (max. 2,5 MB).",
+                        "unreadable": "Dokument konnte nicht gelesen werden."}
+            if family:
+                dblock, derr = _chat_doc_context(dname, doc.get("data"), family)
+                if derr:
+                    self.send_json(400, {"ok": False, "code": derr,
+                                         "message": tr(derr_msg.get(derr, derr_msg["unreadable"]), lang)})
+                    return
+                if dblock:
+                    msgs.append({"role": "system", "content": dblock})
+            else:
+                q = _chat_msg_text(u0) if u0 else ""
+                dtext, derr = chat_doc_extract(dname, doc.get("data"), cap=_CHAT_DOC_FULL)
+                if derr:
+                    self.send_json(400, {"ok": False, "code": derr,
+                                         "message": tr(derr_msg.get(derr, derr_msg["unreadable"]), lang)})
+                    return
+                if dtext:
+                    head = dtext[:CHAT_DOC_MAX]
+                    rest = dtext[CHAT_DOC_MAX:]
+                    sblock, hit = _chat_doc_search(q, dtext, len(head))
+                    doc_big = (dname, head, sblock, rest,
+                               bool(rest) and (not hit or _chat_doc_wants_overview(q)))
 
         if not CHAT_LOCK.acquire(blocking=False):
             self.send_json(409, {"ok": False, "code": "busy",
@@ -5236,55 +5957,139 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(503, {"ok": False, "code": "no_model",
                                      "message": tr("Kein Modell geladen.", lang)})
                 return
-            # web search (plan T4): top local SearXNG hits become a context block right
-            # before the user question. A "websearch" SSE event right after meta tells the
-            # client what happened: hit count, no hits, or a clear SearXNG error message.
-            ws_info = None
-            if body.get("web_search"):
-                query = _chat_msg_text(u0).strip()
-                if query:
-                    hits, werr = chat_websearch(query)
-                    ws_info = (hits, werr)
-                    if hits:
-                        block = "Websuche (lokal) zur Frage: " + query[:200] + "\n" + "\n".join(
-                            f"{i}. {r['title']} - {r['url']}" + (f" ({r['date']})" if r.get("date") else "")
-                            + (f"\n   {r['snippet']}" if r["snippet"] else "")
-                            for i, r in enumerate(hits, 1))
-                        msgs.insert(-1, {"role": "system", "content": block[:4000]})
-            payload = {"model": model, "stream": True, "stream_options": {"include_usage": True},
-                       "messages": msgs}
-            if family:
-                payload["max_tokens"] = CHAT_FAMILY["max_answer_tokens"]
-            req = urllib.request.Request(base + "/v1/chat/completions",
-                                         data=json.dumps(payload).encode("utf-8"),
-                                         headers={**headers, "Content-Type": "application/json"},
-                                         method="POST")
+            # identity + question go in only after the engine is known (the identity
+            # line names the active model); the web-search block below inserts its
+            # hits right before the question again.
+            # judge context (13.12.): the last conversation messages, so a short
+            # follow-up ("und in Muenchen?") inherits the parent question's need for
+            # current information. Built before identity/date lines go in.
+            judge_ctx = ""
+            if not cont:
+                _hist = [m for m in msgs if m.get("role") in ("user", "assistant")]
+                judge_ctx = "\n".join(("Du: " if m["role"] == "user" else "Assistent: ")
+                                      + _chat_msg_text(m)[:200] for m in _hist[-4:])
+            msgs.append(_chat_identity_line(engine, model))
+            msgs.append(_chat_date_line())   # the model answered "Datum nicht bekannt" without it
+            if u0 is not None and _chat_german_like(_chat_msg_text(u0)):
+                # rule 1 alone leaked English tokens into German answers (live test 13.12.)
+                msgs.append({"role": "system", "content": "Antworte auf Deutsch."})
+            if verbose:
+                # "Ausfuehrlich": overrides the short-and-clear rule of the standard prompt
+                msgs.append({"role": "system", "content": CHAT_VERBOSE_PROMPT})
+            if cont:
+                msgs.append({"role": "system", "content": CHAT_CONTINUE_PROMPT})
+            else:
+                msgs.append(u0)
+            # SSE starts here (13.12.): from now on frames and heartbeats flow while the
+            # judge, the search and the article reads still work - the phone stays
+            # connected (Idee 2) and the user sees what happens (Idee 3).
             self.send_sse_start()
+            self._sse_beats_start()
             t_start = time.time()
             first = last = None
             usage_tokens = None
             chunks = 0
             answer: list[str] = []
+
+            def emit(obj: dict) -> None:
+                try:
+                    self.sse(obj)
+                except Exception:
+                    pass
+
             self.sse({"type": "meta", "engine": engine, "model": model, "t_start": int(t_start * 1000)})
-            if ws_info:
-                ws_hits, ws_err = ws_info
-                if ws_hits:
-                    self.sse({"type": "websearch", "hits": len(ws_hits),
-                              "sources": _chat_clean_sources(ws_hits)})
-                elif ws_err == "unavailable":
-                    self.sse({"type": "websearch", "hits": 0,
-                              "message": tr("Websuche nicht verfuegbar: SearXNG antwortet nicht.", lang)})
-                elif ws_err == "json_disabled":
-                    self.sse({"type": "websearch", "hits": 0,
-                              "message": tr("Websuche braucht das json-Format in SearXNG "
-                                            "(in der SearXNG-Config aktivieren).", lang)})
-                elif ws_err == "all_excluded":
-                    self.sse({"type": "websearch", "hits": 0,
-                              "message": tr("Alle Suchtreffer waren ausgeschlossen.", lang)})
+            # large admin document (13.12.): head verbatim + search hits from the remainder
+            # + chunk summary of the remainder when the question asks for the gist or the
+            # search found nothing. An honest marker tells the model exactly what is visible
+            # so it never claims more (or less) than it got.
+            if doc_big:
+                dname, head, sblock, rest, want = doc_big
+                sumtxt, covered = None, 0
+                if want:
+                    emit({"type": "progress", "text": tr("Dokument wird zusammengefasst", lang)})
+                    sumtxt, covered = _chat_doc_summarize_rest(rest, base, model, headers)
+                msgs.insert(-1, {"role": "system", "content": "Dokument-Anhang: " + dname + "\n" + head})
+                if sblock:
+                    msgs.insert(-1, {"role": "system", "content": sblock})
+                if sumtxt:
+                    msgs.insert(-1, {"role": "system",
+                                     "content": "Zusammenfassung des uebrigen Dokuments:\n" + sumtxt})
+                total = len(head) + len(rest)
+                if rest:
+                    mk = ("[Dokument-Anhang %s: %d Zeichen insgesamt. Sichtbar: Kopf (%d)"
+                          % (dname, total, len(head)))
+                    if sblock:
+                        mk += ", Suchtreffer (%d)" % len(sblock)
+                    if sumtxt:
+                        mk += ", Zusammenfassung von %d von %d Zeichen des Rests" % (covered, len(rest))
+                    else:
+                        mk += "; der Rest (%d Zeichen) liegt nicht im Kontext" % len(rest)
+                    mk += "]"
                 else:
-                    self.sse({"type": "websearch", "hits": 0,
-                              "message": tr("Websuche brachte keine Treffer.", lang)})
+                    mk = "[Dokument-Anhang %s: vollstaendig im Kontext (%d Zeichen)]" % (dname, total)
+                msgs.insert(-1, {"role": "system", "content": mk})
+            # web search (plan T4): the model first judges whether the question needs
+            # current information at all — greetings and small talk skip the search
+            # silently. When it does, chat_search_rounds (Ideen 1+4) searches up to
+            # CHAT_SEARCH_MAX_ROUNDS rounds and reads the top hits in full. The hits +
+            # full texts become context blocks right before the user question; a
+            # "websearch" SSE event tells the client the hit count, no hits, or the
+            # clear SearXNG error message.
+            ws_info = None
+            if body.get("web_search") and not cont:
+                query = _chat_msg_text(u0).strip()
+                if query:
+                    emit({"type": "progress", "text": tr("Pruefe Frage", lang)})
+                    if chat_search_judge(query, base, model, headers, context=judge_ctx):
+                        ws_info = chat_search_rounds(query, base, model, headers, lang, emit, deep=deep)
+                        hits, werr, articles = ws_info
+                        if hits:
+                            block = "Websuche (lokal) zur Frage: " + query[:200] + "\n" + "\n".join(
+                                f"{i}. {r['title']} - {r['url']}" + (f" ({r['date']})" if r.get("date") else "")
+                                + (f"\n   {r['snippet']}" if r["snippet"] else "")
+                                for i, r in enumerate(hits, 1))
+                            msgs.insert(-1, {"role": "system", "content": block[:4000]})
+                            if articles:
+                                msgs.insert(-1, {"role": "system",
+                                                 "content": "Volltexte der Suchtreffer:\n" + articles})
+                        if hits:
+                            self.sse({"type": "websearch", "hits": len(hits),
+                                      "sources": _chat_clean_sources(hits)})
+                        elif werr == "unavailable":
+                            self.sse({"type": "websearch", "hits": 0,
+                                      "message": tr("Websuche nicht verfuegbar: SearXNG antwortet nicht.", lang)})
+                        elif werr == "json_disabled":
+                            self.sse({"type": "websearch", "hits": 0,
+                                      "message": tr("Websuche braucht das json-Format in SearXNG "
+                                                    "(in der SearXNG-Config aktivieren).", lang)})
+                        elif werr == "all_excluded":
+                            self.sse({"type": "websearch", "hits": 0,
+                                      "message": tr("Alle Suchtreffer waren ausgeschlossen.", lang)})
+                        else:
+                            self.sse({"type": "websearch", "hits": 0,
+                                      "message": tr("Websuche brachte keine Treffer.", lang)})
+            payload = {"model": model, "stream": True, "stream_options": {"include_usage": True},
+                       "messages": msgs}
+            if family:
+                payload["max_tokens"] = (CHAT_FAMILY_VERBOSE_TOKENS if verbose
+                                         else CHAT_FAMILY["max_answer_tokens"])
+            else:
+                # the gear's temperature slider (0.0-1.5); unset -> the model's own default
+                temp = chat_settings_get()["temperature"]
+                if temp is not None:
+                    payload["temperature"] = temp
+            # CJK-Filter (13.12.): Basalt bans CJK/Hangul tokens per request, but only
+            # for German-like questions - a genuine Chinese question keeps its answer.
+            if cjk and _chat_cjk_on(msgs):
+                payload["script_filter"] = "ban-cjk"
+            req = urllib.request.Request(base + "/v1/chat/completions",
+                                         data=json.dumps(payload).encode("utf-8"),
+                                         headers={**headers, "Content-Type": "application/json"},
+                                         method="POST")
+            emit({"type": "progress", "text": tr("Antwort schreiben", lang)})
+            t_model = time.time()   # ttft stays a pure model stat: judge + search time out
             stopped = False
+            finish = None           # "length" when the answer hit max_tokens -> "Weiter" offers
             try:
                 with urllib.request.urlopen(req, timeout=300) as r:
                     for raw in r:
@@ -5301,6 +6106,8 @@ class Handler(BaseHTTPRequestHandler):
                         if obj.get("usage") and obj["usage"].get("completion_tokens"):
                             usage_tokens = int(obj["usage"]["completion_tokens"]) or None
                         for ch in obj.get("choices") or []:
+                            if ch.get("finish_reason"):
+                                finish = ch["finish_reason"]
                             d = ch.get("delta") or {}
                             rt = d.get("reasoning_content") or d.get("reasoning")
                             if rt:
@@ -5323,6 +6130,8 @@ class Handler(BaseHTTPRequestHandler):
                     self.sse({"type": "error", "message": emsg})
                 except Exception:
                     pass
+            finally:
+                self._sse_beat_stop.set()   # no heartbeats during done/save/title (Idee 2)
             text = "".join(answer)
             tokens = usage_tokens if usage_tokens is not None else (chunks or None)
             if not stopped:
@@ -5330,17 +6139,25 @@ class Handler(BaseHTTPRequestHandler):
                          if tokens and tokens > 1 and first is not None and last is not None else None)
                 self.sse({"type": "done", "tokens": tokens, "tok_s": tok_s,
                           "approx": usage_tokens is None, "engine": engine, "model": model,
-                          "ttft_ms": int((first - t_start) * 1000) if first is not None else None})
+                          "finish": finish,
+                          "ttft_ms": int((first - t_model) * 1000) if first is not None else None})
                 # admin: append user + answer to the chat file (clean runs only)
                 if chat is not None and text:
-                    chat["messages"].append(u0)
-                    am = {"role": "assistant", "content": text}
-                    if ws_info and ws_info[0]:
-                        am["sources"] = _chat_clean_sources(ws_info[0])
-                    chat["messages"].append(am)
+                    if cont:
+                        # seamless merge into the continued answer: the cut happened
+                        # mid-sentence/mid-word, so no separator between the parts
+                        la["content"] = str(la.get("content") or "") + text
+                    else:
+                        chat["messages"].append(u0)
+                        am = {"role": "assistant", "content": text}
+                        if ws_info and ws_info[0]:
+                            am["sources"] = _chat_clean_sources(ws_info[0])
+                        chat["messages"].append(am)
                     chat["updated"] = now_str()
-                    if not chat.get("title"):
-                        chat["title"] = _chat_msg_text(u0).strip()[:60] or "Chat"
+                    if not cont and not chat.get("title"):
+                        # model-named topic first (Strata-style), truncated question as fallback
+                        chat["title"] = (chat_title_suggest(_chat_msg_text(u0), base, model, headers)
+                                         or _chat_msg_text(u0).strip()[:60] or "Chat")
                     # auto-compact at ~85 % of the window, then send a marker event (plan T3)
                     saved = False
                     real = [m for m in chat["messages"] if not m.get("marker")]
@@ -6150,6 +6967,25 @@ class Handler(BaseHTTPRequestHandler):
                         chat_save(c)
                     except Exception:
                         self.send_json(500, {"ok": False, "message": "save_failed"})
+                        return
+                    self.send_json(200, {"ok": True, "chat": c})
+                finally:
+                    CHAT_LOCK.release()
+                return
+            if op == "rename" and cid:
+                # rename at the top of the chat (Topse 13.12.): same lock as save, so a
+                # running answer cannot race the rename
+                if not str(body.get("title") or "").strip():
+                    self.send_json(400, {"ok": False, "code": "empty_title"})
+                    return
+                if not CHAT_LOCK.acquire(blocking=False):
+                    self.send_json(409, {"ok": False, "code": "busy",
+                                         "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+                    return
+                try:
+                    c = chat_rename(cid, body.get("title"))
+                    if c is None:
+                        self.send_json(404, {"ok": False, "message": "not_found"})
                         return
                     self.send_json(200, {"ok": True, "chat": c})
                 finally:

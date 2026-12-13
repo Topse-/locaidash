@@ -155,9 +155,15 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .cmsg{border-radius:12px;padding:8px 10px;font-size:14px;max-width:92%;word-break:break-word;line-height:1.45}
 .cmsg.user{align-self:flex-end;background:rgba(143,184,180,.14);border:1px solid rgba(143,184,180,.3);white-space:pre-wrap}
 .cmsg.assistant{align-self:flex-start;background:rgba(0,0,0,.25);border:1px solid var(--line2)}
-.cmsg .who{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+.cmsg .who{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}
+/* small copy button in the label row of every chat bubble (Topse 13.12.) */
+.cmsg .copy-btn{display:inline-flex;align-items:center;justify-content:center;background:none;border:0;color:var(--muted);cursor:pointer;padding:2px;border-radius:4px;opacity:.6;line-height:0}
+.cmsg .copy-btn:hover{opacity:1;color:var(--cyan)}
+.cmsg .copy-btn.ok{opacity:1;color:var(--cyan)}
 .cmsg .think{font-size:12px;color:var(--muted);border-left:2px solid var(--line2);padding:2px 0 2px 8px;margin-bottom:6px;white-space:pre-wrap}
 .cmsg .think summary{cursor:pointer;font-weight:650}
+.cmsg .cprog{font-size:12px;color:var(--muted);margin-bottom:6px;animation:cprogPulse 1.6s ease-in-out infinite}
+@keyframes cprogPulse{0%,100%{opacity:.5}50%{opacity:1}}
 .cmsg code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;background:rgba(0,0,0,.3);border-radius:4px;padding:1px 4px}
 .cmsg pre{background:rgba(0,0,0,.3);border:1px solid var(--line2);border-radius:8px;padding:8px;overflow-x:auto;margin:6px 0}
 .cmsg pre code{background:none;padding:0}
@@ -168,20 +174,27 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .marker-line{align-self:center;font-size:11px;color:var(--muted);border:1px dashed var(--line2);border-radius:99px;padding:3px 10px;margin:2px 0;text-align:center}
 .ws-note{align-self:center;font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:99px;padding:3px 10px;text-align:center}
 .ws-sources{align-self:flex-start;font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:8px;padding:4px 10px;margin:2px 0;max-width:100%;word-break:break-word}
-.ws-sources b{display:block;margin-bottom:2px}
+.ws-sources summary{cursor:pointer;font-weight:650;color:var(--text)}
+.ws-sources[open] summary{margin-bottom:2px}
 .ws-sources a{display:block;color:var(--cyan)}
+.ws-sources span{display:block}
 .chat-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.chat-tools .chk,.chat-input-row .chk{margin:0}
+.chat-tools .chk,.chat-actions-row .chk{margin:0}
 .chat-acts{display:flex;gap:8px}
 .chat-acts .btn{flex:1}
 .chat-sum-note{margin-top:6px;padding:6px 10px;border-left:3px solid rgba(143,184,180,.4);background:rgba(143,184,180,.08);border-radius:0 8px 8px 0;font-size:13px;color:var(--muted)}
-.chat-input-row{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap;position:sticky;bottom:0;z-index:3;background:var(--card2);padding:6px 0;border-radius:0 0 10px 10px}
+/* AI-chat-standard layout (Topse 13.12.): input field on top (full width, "+" left),
+   action row below (tools left, Senden right). The wrap is the sticky block. */
+.chat-input-wrap{position:sticky;bottom:0;z-index:3;background:var(--card2);padding:6px 0 8px;border-radius:0 0 10px 10px}
+.chat-input-row{display:flex;gap:6px;align-items:flex-end;flex-wrap:wrap}
+.chat-actions-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.chat-actions-row .btn-cyan{margin-left:auto}
 .chat-input-row textarea{flex:1;min-width:160px;min-height:44px;max-height:120px;resize:vertical;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);color:var(--text);padding:10px 12px;font:inherit}
 .chat-suggest{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 0 6px}
 .chat-suggest .cs-lab{font-size:12px;color:var(--muted)}
 .chat-suggest .cs-chip{border:1px solid rgba(143,184,180,.4);background:rgba(143,184,180,.12);color:var(--text);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
 .chat-suggest .cs-chip:hover{background:rgba(143,184,180,.2)}
-.chat-sel-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.chat-sel-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;position:relative}
 .chat-tabs{display:flex;gap:4px;align-items:center;flex:1;min-width:140px;overflow-x:auto;scrollbar-width:none}
 .chat-tabs::-webkit-scrollbar{display:none}
 .chat-tab{flex:none;max-width:170px;min-height:36px;padding:0 12px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font:inherit;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
@@ -194,12 +207,24 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .cmore-item .mt{color:var(--muted);font-size:12px;white-space:nowrap}
 .chat-sys{width:100%;min-height:56px;resize:vertical;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);color:var(--text);padding:8px 10px;font:inherit;font-size:13px}
 .gear-wrap{position:relative;display:inline-flex}
-.gear-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:40;display:flex;flex-direction:column;gap:6px;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 10px 26px rgba(0,0,0,.45)}
+/* hangs at the row's right edge (position:relative on .chat-sel-row) so it stays on screen wherever the gear sits (13.12.) */
+.gear-menu{position:absolute;top:calc(100% + 6px);right:8px;z-index:40;display:flex;flex-direction:column;gap:6px;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px;box-shadow:0 10px 26px rgba(0,0,0,.45);max-height:70dvh;overflow-y:auto}
+/* Recherche/Ausfuehrlich toggles inside the gear menu + active-mode chips above the input (13.12.) */
+.gear-menu .gear-chk{margin:0;padding:5px 8px}
+.chat-mode-chips{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px}
+.chat-mode-chips .mode-chip{display:inline-flex;align-items:center;font-size:11.5px;font-weight:650;color:var(--cyan);border:1px solid var(--line);border-radius:999px;padding:2px 10px}
 .gear-menu .btn{width:100%}
 .chat-mem-ta{width:100%;margin-top:8px;min-height:64px;resize:vertical;box-sizing:border-box;border-radius:10px;background:#0b0f14;border:1px solid var(--line2);color:var(--text);padding:8px 10px;font:inherit;font-size:13px}
 .chat-lab{display:block;font-size:12px;color:var(--muted);margin:10px 0 2px}
 .chat-note{font-size:11.5px;color:var(--muted);margin-top:4px}
 .gear-menu .sep{border-top:1px solid var(--line2);margin:2px 0}
+/* phone: the gear wraps to its own row at the left edge, so anchor the menu to the left there (13.12.) */
+@media (max-width:700px){
+  /* keep the chat tab narrow so the whole row incl. the gear fits on the first line (13.12.) */
+  .chat-sel-row{gap:4px}
+  .chat-tabs{flex:1 1 80px;min-width:80px}
+  .chat-tab{max-width:110px}
+}
 .chat-doc-chip{display:inline-flex;align-items:center;gap:6px;max-width:280px;margin:0 0 6px;padding:3px 6px 3px 10px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:12px}
 .chat-doc-chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-doc-chip button{border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;padding:0 4px;line-height:1}
@@ -212,12 +237,21 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
 .mem-item .acts{display:flex;gap:6px;justify-content:flex-end}
 .mem-item textarea{margin-top:0}
 .chat-stats{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-height:15px}
+/* input row (Topse 13.12.): "+"-Button links am Eingabefeld wie in Messengern (Foto/Datei),
+   ⟳ als eigene kleine Zeile UEBER dem Websuche-Haeckchen (Spalte zwischen Feld und Button) */
+.chat-input-row .chat-plus{font-size:20px;font-weight:600;line-height:1;min-height:38px;width:38px;padding:0;color:var(--cyan);flex:0 0 auto}
+.chat-actions-row .chat-refresh{font-size:19px;font-weight:750;line-height:1;min-height:34px;padding:0 10px;color:var(--cyan)}
+.chat-actions-row .chk{gap:5px;font-size:12.5px}
+.chat-actions-row .chk input{width:15px;min-height:15px;accent-color:#7d8a99}
+.chat-temp-row{display:flex;align-items:center;gap:12px;padding:2px 0 6px}
+.chat-temp-row input[type=range]{flex:1;accent-color:var(--cyan,#39c1cf)}
+.chat-temp-val{min-width:44px;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
 .chat-empty{display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;color:var(--muted);padding:20px 8px}
 .print-title{font-size:17px;font-weight:750;margin:2px 0 8px}
 /* print view: the "Drucken" button adds .printing-chat to <body>, then only the chat text prints (light theme) */
 @media print{
   body.printing-chat header.top,body.printing-chat .banners,body.printing-chat .hero,body.printing-chat .tabs,body.printing-chat .foot,body.printing-chat #msg{display:none!important}
-  body.printing-chat #pane-chat .sec-h,body.printing-chat #pane-chat .chat-sel-row,body.printing-chat #pane-chat .chat-stats,body.printing-chat #pane-chat .chat-acts,body.printing-chat #pane-chat .chat-input-row,body.printing-chat #pane-chat #chatSys,body.printing-chat #pane-chat #chatSysDefBox,body.printing-chat #pane-chat .chat-doc-chip,body.printing-chat #pane-chat #chatWebHint,body.printing-chat #pane-chat .chat-empty{display:none!important}
+  body.printing-chat #pane-chat .sec-h,body.printing-chat #pane-chat .chat-sel-row,body.printing-chat #pane-chat .chat-stats,body.printing-chat #pane-chat .chat-acts,body.printing-chat #pane-chat .chat-input-wrap,body.printing-chat #pane-chat #chatSys,body.printing-chat #pane-chat #chatSysDefBox,body.printing-chat #pane-chat .chat-doc-chip,body.printing-chat #pane-chat #chatWebHint,body.printing-chat #pane-chat .chat-empty{display:none!important}
   body.printing-chat{background:#fff}
   body.printing-chat .app{max-width:none;padding:0;margin:0}
   body.printing-chat #pane-chat .card{background:#fff;border:0;border-radius:0;padding:0}
@@ -226,12 +260,14 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
   body.printing-chat .cmsg{color:#14181d;background:#fff;border:1px solid #c6ced8;max-width:100%;break-inside:avoid}
   body.printing-chat .cmsg.user{background:#eef4f3}
   body.printing-chat .cmsg .who,body.printing-chat .cmsg .think{color:#5a6675}
+  body.printing-chat .cmsg .copy-btn{display:none}
   body.printing-chat .cmsg .think{border-left-color:#c6ced8}
   body.printing-chat .cmsg code{background:#eef1f4;color:#14181d}
   body.printing-chat .cmsg pre{background:#f5f7f9;border-color:#c6ced8}
   body.printing-chat .marker-line{color:#5a6675;border-color:#c6ced8}
   body.printing-chat .ws-note{color:#5a6675;border-color:#c6ced8}
   body.printing-chat .ws-sources{color:#333c46;border-color:#c6ced8}
+  body.printing-chat .ws-sources summary{color:#333c46}
   body.printing-chat .chat-sum-note{color:#333c46;background:#f2f6f5}
 }
 @media (min-width:1100px){
@@ -439,22 +475,27 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
       <div class="sec-h"><span data-i18n="tab_chat">Chat</span> <span class="pill" id="chatPill" hidden>–</span></div>
       <div class="chat-sel-row" id="chatSelRow">
         <div class="chat-tabs" id="chatTabs" role="tablist" aria-label="Chats"></div>
+        <button class="btn sm" type="button" id="chatRename" data-admin="1" data-i18n-title="chat_rename" title="Umbenennen" aria-label="Umbenennen">✎</button>
         <button class="btn sm" type="button" id="chatMore" hidden data-i18n="chat_more">Mehr …</button>
         <button class="btn sm" type="button" id="chatNew" data-i18n="chat_new">Neuer Chat</button>
         <button class="btn sm btn-red" type="button" id="chatDel" data-i18n="chat_del">Löschen</button>
         <span class="gear-wrap">
           <button class="btn sm" type="button" id="chatGear" data-i18n-title="chat_gear" title="Menü" aria-label="Menü">⚙</button>
-          <div class="gear-menu" id="chatGearMenu" hidden>
+        </span>
+        <div class="gear-menu" id="chatGearMenu" hidden>
             <button class="btn sm" type="button" id="chatSysT" data-admin="1" data-i18n="chat_sys">Prompt</button>
             <button class="btn sm" type="button" id="chatFolder" data-admin="1" data-i18n="chat_folder">Chat-Ordner</button>
             <button class="btn sm" type="button" id="chatSrc" data-admin="1" data-i18n="chat_src">Quellen</button>
+            <button class="btn sm" type="button" id="chatTemp" data-admin="1" data-i18n="chat_temp">Temperatur</button>
+            <label class="chk gear-chk"><input type="checkbox" id="chatRecherche"> <span data-i18n="chat_recherche">Recherche</span></label>
+            <label class="chk gear-chk"><input type="checkbox" id="chatAusf"> <span data-i18n="chat_ausf">Ausführlich</span></label>
+            <label class="chk gear-chk"><input type="checkbox" id="chatCjk"> <span data-i18n="chat_cjk">CJK-Filter</span></label>
             <button class="btn sm" type="button" id="chatMemList" data-i18n="chat_mem_list">Memory</button>
             <button class="btn sm" type="button" id="chatSearch" data-i18n="chat_search">Suchen</button>
             <div class="sep"></div>
             <button class="btn sm" type="button" id="chatPrint" data-i18n="chat_print">Drucken</button>
             <button class="btn sm" type="button" id="chatShare" data-i18n="chat_share">Teilen</button>
-          </div>
-        </span>
+        </div>
       </div>
       <textarea id="chatSys" class="chat-sys" data-admin="1" hidden spellcheck="true" data-i18n-ph="chat_sys_ph" placeholder="Optionaler System-Prompt für diesen Chat"></textarea>
       <div id="chatSysDefBox" data-admin="1" hidden>
@@ -473,12 +514,22 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
       <div class="chat-stats" id="chatStats"></div>
       <div class="chat-suggest" id="chatSuggest" hidden></div>
       <div class="chat-doc-chip" id="chatDocChip" hidden><span class="nm" id="chatDocName"></span><button type="button" id="chatDocX" aria-label="entfernen">✕</button></div>
-      <div class="chat-input-row">
-        <textarea id="chatInput" rows="1" spellcheck="true" data-i18n-ph="chat_ph" placeholder="Nachricht …" aria-label="Chat"></textarea>
-        <label class="chk" id="chatWebRow"><input type="checkbox" id="chatWeb" checked> <span data-i18n="chat_web">Websuche</span></label>
-        <button class="btn sm" type="button" id="chatImg" data-i18n="chat_img" title="Bild">Bild</button>
-        <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx" hidden>
-        <button class="btn btn-cyan" type="button" id="chatSend" data-i18n="chat_send">Senden</button>
+      <div class="chat-mode-chips" id="chatModeChips" hidden>
+        <span class="mode-chip" id="chipRecherche" data-i18n="chat_recherche">Recherche</span>
+        <span class="mode-chip" id="chipAusf" data-i18n="chat_ausf">Ausführlich</span>
+        <span class="mode-chip" id="chipCjk" data-i18n="chat_cjk">CJK-Filter</span>
+      </div>
+      <div class="chat-input-wrap">
+        <div class="chat-input-row">
+          <button class="btn sm chat-plus" type="button" id="chatImg" data-i18n-title="chat_attach" title="Foto oder Datei anhängen">+</button>
+          <textarea id="chatInput" rows="1" spellcheck="true" data-i18n-ph="chat_ph" placeholder="Nachricht …" aria-label="Chat"></textarea>
+          <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx" hidden>
+        </div>
+        <div class="chat-actions-row">
+          <button class="btn sm chat-refresh" type="button" id="chatRefresh" data-i18n-title="chat_refresh">⟳</button>
+          <label class="chk" id="chatWebRow"><input type="checkbox" id="chatWeb" checked> <span data-i18n="chat_web">Websuche</span></label>
+          <button class="btn btn-cyan" type="button" id="chatSend" data-i18n="chat_send">Senden</button>
+        </div>
       </div>
       <div class="banner b-warn" id="chatWebHint" hidden><div class="txt" id="chatWebHintTxt"></div></div>
     </div>
@@ -547,6 +598,22 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
     <div class="dlg-btns">
       <button class="btn" type="button" id="chatSrcX" data-i18n="chat_more_close">Schließen</button>
       <button class="btn btn-cyan" type="button" id="chatSrcSave" data-i18n="chat_mem_save">Speichern</button>
+    </div>
+  </div>
+</div>
+<!-- temperature dialog (gear menu): slider 0.0-1.5 with the exact value shown -->
+<div class="dlg-wrap" id="chatTempWrap" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="chatTempT">
+    <h3 id="chatTempT" data-i18n="chat_temp">Temperatur</h3>
+    <p class="dlg-note" data-i18n="chat_temp_hint">Wie frei das Modell antwortet. 0.0 = sehr genau, 1.5 = sehr frei. Empfehlung für Qwen4: 1.0.</p>
+    <label class="chat-lab" for="chatTempSlider" data-i18n="chat_temp_val">Wert</label>
+    <div class="chat-temp-row">
+      <input type="range" id="chatTempSlider" min="0" max="1.5" step="0.1" value="1" aria-label="Temperatur">
+      <span class="chat-temp-val" id="chatTempVal">1.0</span>
+    </div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="chatTempX" data-i18n="chat_more_close">Schließen</button>
+      <button class="btn btn-cyan" type="button" id="chatTempSave" data-i18n="chat_mem_save">Speichern</button>
     </div>
   </div>
 </div>
@@ -646,10 +713,10 @@ const I18N = {
   tab_overview:"Übersicht",tab_engines:"Engines",tab_services:"Dienste",tab_chat:"Chat",tab_history:"Verlauf",tab_logs:"Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
-  chat_web:"Websuche",chat_img:"Bild",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",
+  chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",chat_refresh:"Mit anderen Geräten synchronisieren",
   chat_disabled:"Chat ist auf diesem Gerät nicht freigegeben. Ein Admin kann es am PC unter „Geräte“ erlauben.",
   chat_busy:"Belegt: Es läuft schon eine Antwort. Warte kurz oder stoppe sie.",
-  chat_think:"Denken",chat_mem:"Memory",chat_sum:"Zusammenfassen",chat_sum_note:"Zusammenfassung",chat_stopped:"(gestoppt)",
+  chat_think:"Denken",chat_mem:"Memory",chat_sum:"Zusammenfassen",chat_continue:"Weiter",chat_sum_note:"Zusammenfassung",chat_stopped:"(gestoppt)",
   chat_mem_title:"Memory",chat_mem_hint:"Prüfen, anpassen, speichern – ein bis zwei Sätze.",chat_sum_hint:"Tippen für die ganze Zusammenfassung",
   chat_img_big:"Bild zu groß (max. 2,5 MB).",chat_share_copy:"Als Text kopiert.",chat_gear:"Menü",chat_suggest_lab:"Meintest du:",
   chat_mem_ph:"Kein Vorschlag – hier selbst 1–2 Sätze schreiben.",chat_mem_save:"Speichern",
@@ -657,8 +724,10 @@ const I18N = {
   chat_share_fail:"Teilen nicht möglich – kopiert oder heruntergeladen.",chat_print_empty:"Kein Chat zum Drucken.",
   chat_tokens:"Tokens",chat_ttft:"erstes Token",chat_you:"Du",chat_ai:"Assistent",
   chat_ws_hits:"Websuche: {n} Treffer",chat_ws_none:"Websuche brachte keine Treffer.",chat_sources:"Quellen",
+  chat_rename:"Umbenennen",chat_rename_ph:"Neuer Name für diesen Chat:",
    chat_src:"Quellen",chat_src_hint:"Domains pro Zeile. Ausgeschlossene Treffer kommen nie ins Modell, bevorzugte stehen vorn.",
    chat_src_pref:"Bevorzugte Quellen",chat_src_excl:"Ausgeschlossene Quellen",chat_src_saved:"Quellen gespeichert.",
+   chat_temp:"Temperatur",chat_temp_hint:"Wie frei das Modell antwortet. 0.0 = sehr genau, 1.5 = sehr frei. Empfehlung für Qwen4: 1.0.",chat_temp_val:"Wert",chat_temp_saved:"Temperatur gespeichert.",
    chat_mem_list:"Memory",chat_mem_empty_list:"Noch keine Memory-Einträge.",chat_mem_edit:"Bearbeiten",chat_mem_del:"Löschen",
    chat_mem_edited:"Memory-Eintrag gespeichert.",chat_mem_del_q:"Diesen Eintrag löschen?",
    chat_search:"Suchen",chat_search_ph:"Wort aus alten Chats …",chat_search_btn:"Suchen",chat_search_none:"Keine Treffer.",
@@ -717,10 +786,10 @@ const I18N = {
   tab_overview:"Overview",tab_engines:"Engines",tab_services:"Services",tab_chat:"Chat",tab_history:"History",tab_logs:"Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
-  chat_web:"Web search",chat_img:"Image",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",
+  chat_web:"Web search",chat_attach:"Attach photo or file",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",chat_refresh:"Sync with other devices",
   chat_disabled:"Chat is not enabled on this device. An admin can enable it on the PC under “Devices”.",
   chat_busy:"Busy: an answer is already running. Wait a moment or stop it.",
-  chat_think:"Thinking",chat_mem:"Memory",chat_sum:"Summarize",chat_sum_note:"Summary",chat_stopped:"(stopped)",
+  chat_think:"Thinking",chat_mem:"Memory",chat_sum:"Summarize",chat_continue:"Continue",chat_sum_note:"Summary",chat_stopped:"(stopped)",
   chat_mem_title:"Memory",chat_mem_hint:"Check, adjust, save – one or two sentences.",chat_sum_hint:"Tap for the full summary",
   chat_img_big:"Image too large (max. 2.5 MB).",chat_share_copy:"Copied as text.",chat_gear:"Menu",chat_suggest_lab:"Did you mean:",
   chat_mem_ph:"No suggestion – write one or two sentences here.",chat_mem_save:"Save",
@@ -728,8 +797,10 @@ const I18N = {
   chat_share_fail:"Sharing not possible – copied or downloaded instead.",chat_print_empty:"No chat to print.",
   chat_tokens:"tokens",chat_ttft:"first token",chat_you:"You",chat_ai:"Assistant",
   chat_ws_hits:"Web search: {n} hits",chat_ws_none:"Web search brought no results.",chat_sources:"Sources",
+  chat_rename:"Rename",chat_rename_ph:"New name for this chat:",
    chat_src:"Sources",chat_src_hint:"One domain per line. Excluded hits never reach the model; preferred ones come first.",
    chat_src_pref:"Preferred sources",chat_src_excl:"Excluded sources",chat_src_saved:"Sources saved.",
+   chat_temp:"Temperature",chat_temp_hint:"How freely the model answers. 0.0 = very precise, 1.5 = very free. Recommended for Qwen4: 1.0.",chat_temp_val:"Value",chat_temp_saved:"Temperature saved.",
    chat_mem_list:"Memory",chat_mem_empty_list:"No memory entries yet.",chat_mem_edit:"Edit",chat_mem_del:"Delete",
    chat_mem_edited:"Memory entry saved.",chat_mem_del_q:"Delete this entry?",
    chat_search:"Search",chat_search_ph:"A word from old chats ...",chat_search_btn:"Search",chat_search_none:"No results.",
@@ -1224,9 +1295,42 @@ $("exLock").addEventListener("change", async function(){
 const CHAT = BOOT.chat || {};
 const chatFam = BOOT.role !== "admin";
 let chatInited = false, chatList = [], chatCur = null, chatCtrl = null, chatPendingImg = null, chatPendingDoc = null, chatRenderTimer = 0, chatPinned = true;
+let chatCut = false;   // last answer ended finish_reason=length -> "Weiter" button under it
 
 function chatLsGet(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e) { return d; } }
 function chatLsSet(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} }
+// "Recherche"/"Ausfuehrlich"/"CJK-Filter" gear toggles (13.12.): per-chat mode flags,
+// remembered in localStorage; the server receives them with every send (admin and family alike).
+function chatModeSave(){
+  const m = chatLsGet("aib_chat_modes", {});
+  m[chatCur ? chatCur.id : "new"] = {recherche: $("chatRecherche").checked, ausf: $("chatAusf").checked, cjk: $("chatCjk").checked};
+  chatLsSet("aib_chat_modes", m);
+}
+function chatModeLoad(id){
+  const s = chatLsGet("aib_chat_modes", {})[id || "new"] || {};
+  $("chatRecherche").checked = !!s.recherche;
+  $("chatAusf").checked = !!s.ausf;
+  $("chatCjk").checked = !!s.cjk;
+  chatModeChipsUpd();
+}
+function chatModeChipsUpd(){
+  const r = $("chatRecherche").checked, a = $("chatAusf").checked, c = $("chatCjk").checked;
+  $("chipRecherche").hidden = !r; $("chipAusf").hidden = !a; $("chipCjk").hidden = !c;
+  $("chatModeChips").hidden = !(r || a || c);
+}
+// draft persistence (13.12.): the typed message survives a reload or a chat switch.
+// key per chat ("new" = before the chat exists); saved on every keystroke, loaded on open/reset
+function chatDraftKey(){ return "aib_draft_" + (chatCur ? chatCur.id : "new"); }
+function chatDraftSave(){
+  try {
+    const v = $("chatInput").value;
+    if (v) localStorage.setItem(chatDraftKey(), v); else localStorage.removeItem(chatDraftKey());
+  } catch(e) {}
+}
+function chatDraftLoad(){
+  try { $("chatInput").value = localStorage.getItem(chatDraftKey()) || ""; } catch(e) { $("chatInput").value = ""; }
+}
+function chatDraftDrop(id){ try { localStorage.removeItem("aib_draft_" + id); } catch(e) {} }
 function chatFamList(){ return chatLsGet("aib_chat_list", []); }
 function chatFamLoad(id){ return chatLsGet("aib_chat_" + id, null); }
 function chatFamSave(c){
@@ -1244,6 +1348,7 @@ function chatFamSave(c){
 }
 function chatFamDelete(id){
   try { localStorage.removeItem("aib_chat_" + id); } catch(e) {}
+  chatDraftDrop(id);
   chatLsSet("aib_chat_list", chatFamList().filter(x => x.id !== id));
 }
 
@@ -1324,6 +1429,7 @@ function renderChatTabs(){
     box.appendChild(b);
   });
   $("chatDel").disabled = !chatCur;
+  $("chatRename").disabled = !chatCur;
   $("chatMore").hidden = chatList.length <= 5;   // picker only for chats beyond the 5 tabs
 }
 // "Mehr" picker: all chats beyond the 5 tabs, so any old chat can be reopened and continued
@@ -1344,17 +1450,59 @@ function chatMoreRender(){
 function chatMoreOpen(){ chatMoreRender(); $("chatMoreWrap").hidden = false; }
 function chatMoreClose(){ $("chatMoreWrap").hidden = true; }
 async function chatOpen(id){
+  chatDraftSave();                       // keep the draft of the chat we leave
+  chatCut = false;                       // the "Weiter" flag belongs to the chat we leave
   if (!id) { chatCur = null; }
   else if (chatFam) chatCur = chatFamLoad(id);
   else { try { const r = await api("/api/chats/" + encodeURIComponent(id)); chatCur = r.chat || null; } catch(e) { chatCur = null; } }
   if (chatCur) $("chatSys").value = chatCur.system_prompt || "";
+  chatDraftLoad();                       // show the draft stored for this chat
+  chatModeLoad(id);                      // per-chat Recherche/Ausfuehrlich flags (13.12.)
   chatRenderLog();
   renderChatTabs();   // keep the active tab and the delete-button state in sync after switching
 }
 function chatNewBubble(cls, who){
   const d = document.createElement("div"); d.className = "cmsg " + cls;
-  const w = document.createElement("span"); w.className = "who"; w.textContent = who; d.appendChild(w);
+  const w = document.createElement("span"); w.className = "who"; w.textContent = who;
+  w.appendChild(chatCopyBtn(d));   // copy-to-clipboard for this message (13.12.)
+  d.appendChild(w);
   return d;
+}
+// Copy icon: the two little sheets known from code boxes (hand-written SVG, no library).
+const CHAT_COPY_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M10.6 1.8H3.4a1.6 1.6 0 0 0-1.6 1.6v7.2"/><rect x="5.4" y="5.4" width="8.8" height="8.8" rx="1.6"/></svg>';
+const CHAT_CHECK_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 8.5l4 4 7-8"/></svg>';
+function chatBubbleText(d){
+  // readable form of the bubble (rendered lists/bold become plain text lines);
+  // measured in a hidden clone so layout line breaks survive
+  const cl = d.cloneNode(true);
+  cl.querySelectorAll(".who").forEach(n => n.remove());
+  const tmp = document.createElement("div");
+  tmp.style.cssText = "position:fixed;left:-9999px;top:0;width:600px;";
+  tmp.appendChild(cl); document.body.appendChild(tmp);
+  const txt = (cl.innerText || "").replace(/\s+$/, "");
+  tmp.remove();
+  return txt;
+}
+function chatCopyBtn(d){
+  const b = document.createElement("button"); b.type = "button"; b.className = "copy-btn";
+  b.title = t("chat_copy"); b.setAttribute("aria-label", t("chat_copy"));
+  b.innerHTML = CHAT_COPY_SVG;
+  let busy = false;
+  b.addEventListener("click", () => {
+    if (busy) return;
+    const txt = chatBubbleText(d);
+    if (!txt) return;
+    busy = true;
+    const flash = (svg, key) => {
+      b.innerHTML = svg; b.title = t(key); b.classList.add("ok");
+      setTimeout(() => { b.innerHTML = CHAT_COPY_SVG; b.title = t("chat_copy"); b.classList.remove("ok"); busy = false; }, 1400);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => flash(CHAT_CHECK_SVG, "chat_copied"),
+                                            () => flash(CHAT_COPY_SVG, "chat_copy_fail"));
+    } else flash(CHAT_COPY_SVG, "chat_copy_fail");
+  });
+  return b;
 }
 function chatAppendUserBubble(ud, userMsg){
   // userMsg is a plain string, a parts array (send path) or a stored message object
@@ -1371,10 +1519,14 @@ function chatAppendUserBubble(ud, userMsg){
   if (text) { const b = document.createElement("div"); mdInline(text, b); ud.appendChild(b); }
 }
 function chatSourcesBlock(sources){
-  // web-search sources below an answer: numbered links (title + date hint), text only
-  const d = document.createElement("div"); d.className = "ws-sources";
-  const h = document.createElement("b"); h.textContent = t("chat_sources"); d.appendChild(h);
-  (sources || []).forEach((s, i) => {
+  // web-search sources below an answer: collapsed by default (Topse 13.12.), tap to
+  // expand; numbered links (title + date), text only. The print handler opens it.
+  const list = sources || [];
+  const d = document.createElement("details"); d.className = "ws-sources";
+  const sm = document.createElement("summary");
+  sm.textContent = t("chat_sources") + " (" + list.length + ")";
+  d.appendChild(sm);
+  list.forEach((s, i) => {
     const url = String((s && s.url) || "");
     const label = (i + 1) + ". " + String((s && s.title) || url) + (s && s.date ? " (" + s.date + ")" : "");
     if (/^https?:\/\//i.test(url)) {
@@ -1421,6 +1573,13 @@ function chatRenderLog(){
         sm.addEventListener("click", () => chatSumMsg(i, sm));
         acts.appendChild(sm);
       }
+      if (chatCut && i === msgs.length - 1) {
+        // "Weiter": the last answer was cut mid-sentence (finish_reason=length)
+        const wb = document.createElement("button"); wb.type = "button"; wb.className = "btn sm";
+        wb.textContent = t("chat_continue");
+        wb.addEventListener("click", () => chatSend(null, null, true));
+        acts.appendChild(wb);
+      }
       d.appendChild(acts);
     }
     log.appendChild(d);
@@ -1454,20 +1613,28 @@ function chatSendFromInput(){
     userMsg = parts;
   } else userMsg = text;
   const doc = chatPendingDoc;
-  ta.value = ""; chatPendingImg = null; $("chatImg").textContent = t("chat_img"); chatSuggestHide();
+  ta.value = ""; chatDraftSave(); chatPendingImg = null; $("chatImg").textContent = "+"; chatSuggestHide();
   chatPendingDoc = null; chatDocChipUpd();
   chatSend(userMsg, doc);
 }
-async function chatSend(userMsg, doc){
-  if (chatCtrl || !userMsg) return;
+async function chatSend(userMsg, doc, cont){
+  if (chatCtrl || (!cont && !userMsg)) return;
   if (!chatFam && !chatCur) {
+    if (cont) return;
     const ft = typeof userMsg === "string" ? userMsg : ((userMsg || []).find(p => p && p.type === "text") || {}).text || "";
     await chatCreate(ft); if (!chatCur) return;
+    chatModeSave();                       // carry the mode flags to the new chat id
   }
   $("chatBusy").hidden = true;
   const log = $("chatLog");
-  const ud = chatNewBubble("user", t("chat_you")); chatAppendUserBubble(ud, userMsg); log.appendChild(ud);
+  // "Weiter" (cont): no new user bubble — the server continues the last answer and
+  // merges the text into it; the streaming bubble below only shows the new part
+  let ud = null;
+  if (!cont) {
+    ud = chatNewBubble("user", t("chat_you")); chatAppendUserBubble(ud, userMsg); log.appendChild(ud);
+  }
   const ad = chatNewBubble("assistant", t("chat_ai"));
+  const prog = document.createElement("div"); prog.className = "cprog"; prog.hidden = true; ad.appendChild(prog);
   const think = document.createElement("details"); think.className = "think"; think.hidden = true;
   const ts = document.createElement("summary"); ts.textContent = t("chat_think"); think.appendChild(ts);
   const tb = document.createElement("div"); think.appendChild(tb); ad.appendChild(think);
@@ -1478,16 +1645,23 @@ async function chatSend(userMsg, doc){
   sendBtn.textContent = t("chat_stop"); sendBtn.classList.remove("btn-cyan"); sendBtn.classList.add("btn-red");
   $("chatInput").disabled = true;
   const ctrl = new AbortController(); chatCtrl = ctrl;
-  const st = {raw: "", thinkRaw: "", body: body, tb: tb, think: think, ad: ad, ud: ud, sentMsg: userMsg, done: null, marker: false, sources: []};
+  const st = {raw: "", thinkRaw: "", body: body, tb: tb, think: think, ad: ad, ud: ud, prog: prog,
+              sentMsg: cont ? null : userMsg, cont: !!cont, done: null, marker: false, sources: []};
   const req = {};
   if (chatFam) {
     const lim = (CHAT.family && CHAT.family.context_messages) || 20;
     req.messages = ((chatCur && chatCur.messages) || []).slice(-lim);
     req.memory = chatLsGet("aib_memory", []).map(e => (e && e.text) || "").filter(Boolean).slice(-40);
   } else req.chat_id = chatCur.id;
-  req.message = userMsg;
-  req.web_search = !!$("chatWeb").checked && !$("chatWebRow").hidden;
-  if (doc && doc.data) req.doc = doc;   // txt/md/docx: server extracts the text for this answer only
+  if (cont) req.continue = true;   // no message/web_search/doc: the server continues the cut answer
+  else {
+    req.message = userMsg;
+    req.web_search = !!$("chatWeb").checked && !$("chatWebRow").hidden;
+    if (doc && doc.data) req.doc = doc;   // txt/md/docx: server extracts the text for this answer only
+  }
+  if ($("chatRecherche").checked) req.recherche = true;    // gear toggles (13.12.)
+  if ($("chatAusf").checked) req.ausfuehrlich = true;
+  if ($("chatCjk").checked) req.cjk_filter = true;
   try {
     const r = await fetch("/api/chat/send", {method: "POST", cache: "no-store",
       headers: {"Content-Type": "application/json", "X-CSRF-Token": BOOT.csrf},
@@ -1498,7 +1672,7 @@ async function chatSend(userMsg, doc){
       else if (j.code === "no_model") $("chatEmpty").hidden = false;
       else if (j.code === "chat_disabled") $("chatDisabled").hidden = false;
       else msg(j.message || t("err_conn"), false);
-      ad.remove(); ud.remove();     // nothing was sent: drop the local bubbles
+      ad.remove(); if (ud) ud.remove();     // nothing was sent: drop the local bubbles
       return;
     }
     const reader = r.body.getReader(), dec = new TextDecoder();
@@ -1531,6 +1705,7 @@ function chatEvent(ev, st){
     $("chatPill").hidden = false;
     $("chatPill").textContent = [ev.engine, ev.model].filter(Boolean).join(" · ");
   } else if (ev.type === "token") {
+    if (st.prog && !st.prog.hidden) st.prog.hidden = true;   // the answer started: progress is done
     st.raw += ev.text || "";
     chatThrottledRender(st);
     chatScroll(false);
@@ -1554,6 +1729,8 @@ function chatEvent(ev, st){
     chatScroll(false);
   } else if (ev.type === "done") {
     st.done = ev;
+    // "Weiter" (13.12.): finish_reason=length means the answer was cut mid-sentence
+    chatCut = ev.finish === "length";
     const s = [];
     if (ev.tokens) s.push(ev.tokens + " " + t("chat_tokens"));
     if (ev.tok_s) s.push(nf(ev.tok_s, 1) + " tok/s");
@@ -1562,9 +1739,14 @@ function chatEvent(ev, st){
       (s.length ? " · " + s.join(" · ") : "") + (ev.approx ? " " + t("approx") : "");
   } else if (ev.type === "error") {
     st.err = String(ev.message || "error");
-  }
+  } else if (ev.type === "progress") {
+    st.prog.textContent = String(ev.text || "");
+    st.prog.hidden = !st.prog.textContent;
+    chatScroll(false);
+  }   // "beat" (heartbeat, Idee 2): keeps the phone connected, nothing to show
 }
 async function chatFinish(st, stopped){
+  if (st.prog) st.prog.hidden = true;
   st.body.textContent = "";
   if (st.err && !stopped) {                                  // upstream error: show it; nothing was saved
     const s = document.createElement("span");
@@ -1585,14 +1767,21 @@ async function chatFinish(st, stopped){
       if (!chatCur) chatCur = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
         title: "", created: new Date().toISOString(), updated: "", system_prompt: "", messages: []};
       chatCur.messages = chatCur.messages || [];
-      const am = {role: "assistant", content: st.raw};
-      if (st.sources && st.sources.length) am.sources = st.sources;
-      chatCur.messages.push(st.sentMsg, am);
-      // strip image data URLs from the stored/context copy (localStorage stays small,
-      // the bubbles already shown keep their image until the next render)
-      const lu = chatCur.messages[chatCur.messages.length - 2];
-      if (lu && Array.isArray(lu.content))
-        lu.content = lu.content.map(p => p.type === "image_url" ? {type: "text", text: "[Bild]"} : p);
+      if (st.cont) {
+        // "Weiter": nahtlos in die letzte Assistant-Mail mergen (Schnitt mitten im Satz)
+        const lm = chatCur.messages[chatCur.messages.length - 1];
+        if (lm && lm.role === "assistant") lm.content = String(lm.content || "") + st.raw;
+        else chatCur.messages.push({role: "assistant", content: st.raw});
+      } else {
+        const am = {role: "assistant", content: st.raw};
+        if (st.sources && st.sources.length) am.sources = st.sources;
+        chatCur.messages.push(st.sentMsg, am);
+        // strip image data URLs from the stored/context copy (localStorage stays small,
+        // the bubbles already shown keep their image until the next render)
+        const lu = chatCur.messages[chatCur.messages.length - 2];
+        if (lu && Array.isArray(lu.content))
+          lu.content = lu.content.map(p => p.type === "image_url" ? {type: "text", text: "[Bild]"} : p);
+      }
       const lim = (CHAT.family && CHAT.family.context_messages) || 20;
       if (chatCur.messages.length > lim * 4) chatCur.messages = chatCur.messages.slice(-lim * 4);
       chatFamSave(chatCur);
@@ -1832,12 +2021,18 @@ async function chatWebStatus(){
 // chat controls wiring + init
 // "Neuer Chat" is purely local: nothing is stored until the first message is sent.
 function chatReset(){
-  chatCur = null; chatPendingImg = null; chatPendingDoc = null; chatDocChipUpd();
-  $("chatFile").value = ""; $("chatImg").textContent = t("chat_img");
-  $("chatSys").value = ""; $("chatInput").value = "";
+  chatDraftSave();                       // keep the draft of the chat we leave
+  chatCur = null; chatPendingImg = null; chatPendingDoc = null; chatDocChipUpd(); chatCut = false;
+  $("chatFile").value = ""; $("chatImg").textContent = "+";
+  $("chatSys").value = ""; chatDraftLoad();
+  chatModeLoad(null);                    // the modes stored for "new chats" (13.12.)
   $("chatLog").textContent = ""; $("chatStats").textContent = "";
   renderChatTabs(); chatSuggestHide();
 }
+// Recherche/Ausfuehrlich/CJK-Filter gear toggles: remember per chat + show active chips
+$("chatRecherche").addEventListener("change", () => { chatModeSave(); chatModeChipsUpd(); });
+$("chatAusf").addEventListener("change", () => { chatModeSave(); chatModeChipsUpd(); });
+$("chatCjk").addEventListener("change", () => { chatModeSave(); chatModeChipsUpd(); });
 // Umlaut-Hilfe fuer Tastaturen ohne ae/oe/ue-Tasten: Schladgt ä/ö/ü als Chips vor.
 // Sichere Variante: es wird nur vorgeschlagen, der Nutzer tippt an. Nie automatisch ersetzen.
 const CHAT_UMLAUT = {ae: "ä", oe: "ö", ue: "ü"};
@@ -1932,10 +2127,10 @@ function chatLoadedModels(){
   return out;
 }
 function chatVisionUpdate(){
-  const list = (CHAT.vision_models || []).map(v => String(v).toLowerCase());
-  const loaded = chatLoadedModels();
-  $("chatImg").hidden = !(list.length && [...loaded].some(m => list.indexOf(m) >= 0));
-  $("chatEmpty").hidden = loaded.size > 0;
+  // "+" is the plain attach button now (photo/file/camera), it stays visible for
+  // every model (13.12. screenshot bug: the old vision-model gate hid it).
+  $("chatImg").hidden = false;
+  $("chatEmpty").hidden = chatLoadedModels().size > 0;
 }
 async function chatInit(){
   if (chatInited) return;
@@ -1953,13 +2148,21 @@ async function chatInit(){
   chatWebStatus();    // web-search hint + one SearXNG auto-start per session (admin)
 }
 $("chatSend").addEventListener("click", () => { if (chatCtrl) chatCtrl.abort(); else chatSendFromInput(); });
+// refresh button in the input row, next to the web-search check (Topse 13.12.: was a
+// right-aligned row floating above the send/stop button): pull the current chat + list
+// fresh (chats written from another device only show up here after a reload)
+$("chatRefresh").addEventListener("click", async () => {
+  if (chatCtrl) return;   // never clobber a running answer
+  await chatLoadList();
+  await chatOpen(chatCur ? chatCur.id : null);
+});
 $("chatInput").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatSendFromInput(); }
 });
 $("chatInput").addEventListener("focus", () => {
-  setTimeout(() => { const row = $("chatInput").closest(".chat-input-row"); if (row) row.scrollIntoView({block: "end", behavior: "smooth"}); }, 250);
+  setTimeout(() => { const row = $("chatInput").closest(".chat-input-wrap"); if (row) row.scrollIntoView({block: "end", behavior: "smooth"}); }, 250);
 });
-$("chatInput").addEventListener("input", chatSuggestUpdate);
+$("chatInput").addEventListener("input", () => { chatSuggestUpdate(); chatDraftSave(); });
 $("chatInput").addEventListener("click", chatSuggestUpdate);
 $("chatInput").addEventListener("keyup", chatSuggestUpdate);
 $("chatInput").addEventListener("blur", chatSuggestHide);
@@ -1981,6 +2184,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") {
   $("chatGearMenu").hidden = true;
   if (!$("chatMemWrap").hidden) chatMemClose();
   $("chatSrcWrap").hidden = true; $("chatMemListWrap").hidden = true; $("chatSearchWrap").hidden = true;
+  $("chatTempWrap").hidden = true;
 } });
 $("chatMoreList").addEventListener("click", function(e){
   const b = e.target.closest(".cmore-item"); if (!b || chatCtrl) return;
@@ -2005,11 +2209,25 @@ $("chatDel").addEventListener("click", async () => {
   else {
     const r = await api("/api/chats/" + encodeURIComponent(id) + "/delete", {});
     if (!r.ok) { msg(r.message || t("err_conn"), false); return; }   // keep the chat, show why it failed
+    chatDraftDrop(id);
   }
   chatCur = null;
   await chatLoadList();
   if (chatList.length) await chatOpen(chatList[0].id);
   else chatReset();
+});
+// rename the current chat from the top (Topse 13.12.): pencil -> prompt -> server.
+// Admin only (data-admin hides it for family); the server keeps the id/folder, only the
+// title changes, and the auto LLM title never overwrites an existing one.
+$("chatRename").addEventListener("click", async () => {
+  if (chatCtrl || !chatCur || chatFam) return;
+  const cur = String(chatCur.title || "");
+  const name = (prompt(t("chat_rename_ph"), cur) || "").trim().slice(0, 80);
+  if (!name || name === cur) return;
+  const r = await api("/api/chats/" + encodeURIComponent(chatCur.id) + "/rename", {title: name});
+  if (!r.ok) { msg(r.message || t("err_conn"), false); return; }
+  chatCur.title = name;
+  renderChatTabs();
 });
 $("chatSysT").addEventListener("click", () => {
   $("chatGearMenu").hidden = true;
@@ -2047,6 +2265,33 @@ $("chatSrcSave").addEventListener("click", async () => {
     if (!r.ok) { msg(r.message || t("err_conn"), false); return; }
     chatSrcClose();
     msg(t("chat_src_saved"), true);
+  } catch(e) { msg(t("err_conn"), false); }
+});
+// gear menu: temperature (admin): slider 0.0-1.5, exact value shown next to it
+function chatTempClose(){ $("chatTempWrap").hidden = true; }
+$("chatTemp").addEventListener("click", async () => {
+  $("chatGearMenu").hidden = true;
+  let v = 1.0;
+  try {
+    const r = await api("/api/chat/settings");
+    const t = r.settings && r.settings.temperature;
+    if (typeof t === "number" && isFinite(t)) v = t;
+  } catch(e) {}
+  $("chatTempSlider").value = v;
+  $("chatTempVal").textContent = Number(v).toFixed(1);
+  $("chatTempWrap").hidden = false;
+});
+$("chatTempSlider").addEventListener("input", () => {
+  $("chatTempVal").textContent = Number($("chatTempSlider").value).toFixed(1);
+});
+$("chatTempX").addEventListener("click", chatTempClose);
+$("chatTempWrap").addEventListener("click", e => { if (e.target === $("chatTempWrap")) chatTempClose(); });
+$("chatTempSave").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/chat/settings", {temperature: Number($("chatTempSlider").value)});
+    if (!r.ok) { msg(r.message || t("err_conn"), false); return; }
+    chatTempClose();
+    msg(t("chat_temp_saved"), true);
   } catch(e) { msg(t("err_conn"), false); }
 });
 function chatMemListClose(){ $("chatMemListWrap").hidden = true; chatMemEditId = null; }
@@ -2097,7 +2342,7 @@ $("chatFile").addEventListener("change", function(){
     rd.readAsDataURL(f);
     return;
   }
-  rd.onload = () => { chatPendingImg = String(rd.result); $("chatImg").textContent = t("chat_img") + " · 1"; };
+  rd.onload = () => { chatPendingImg = String(rd.result); $("chatImg").textContent = "+ · 1"; };
   rd.onerror = () => msg(t("err_conn"), false);
   rd.readAsDataURL(f);
 });
@@ -2109,9 +2354,14 @@ $("chatPrint").addEventListener("click", () => {
   const pt = $("chatPrintTitle");
   pt.textContent = (chatCur.title || t("tab_chat"));
   pt.hidden = false;
+  // source lists are collapsed by default: open them for the print, restore after
+  const ds = [...document.querySelectorAll("#chatLog details.ws-sources")];
+  const was = ds.map(x => x.open);
+  ds.forEach(x => { x.open = true; });
   document.body.classList.add("printing-chat");
   window.addEventListener("afterprint", () => {
     pt.hidden = true; document.body.classList.remove("printing-chat");
+    ds.forEach((x, i) => { x.open = was[i]; });
   }, {once: true});
   window.print();
 });

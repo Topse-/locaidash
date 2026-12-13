@@ -2043,7 +2043,30 @@ class ChatExtras(unittest.TestCase):
         self.assertEqual(len(st["default_prompt"]), 4000)
         self.assertEqual(len(st["web_preferred"]), 20)
         L.CHAT_SETTINGS_FILE.write_text("{junk", encoding="utf-8")
-        self.assertEqual(L.chat_settings_get(), {"default_prompt": "", "web_preferred": [], "web_excluded": []})
+        self.assertEqual(L.chat_settings_get(),
+                         {"default_prompt": "", "web_preferred": [], "web_excluded": [],
+                          "temperature": None})
+
+    # ---- temperature slider (13.12.) ----
+    def test_chat_temperature_norm(self):
+        self.assertEqual(L._chat_temp_norm(1.2), 1.2)
+        self.assertEqual(L._chat_temp_norm(0), 0.0)
+        self.assertEqual(L._chat_temp_norm(2.7), 1.5)     # clamped to the max
+        self.assertEqual(L._chat_temp_norm(-3), 0.0)      # floored at greedy
+        self.assertEqual(L._chat_temp_norm(0.30000000000000004), 0.3)
+        self.assertIsNone(L._chat_temp_norm("abc"))       # not a number
+        self.assertIsNone(L._chat_temp_norm(True))        # bool is no number here
+        self.assertIsNone(L._chat_temp_norm(None))
+
+    def test_chat_temperature_roundtrip(self):
+        r = L.chat_settings_set({"temperature": 1.2})
+        self.assertEqual(r["temperature"], 1.2)
+        r = L.chat_settings_set({"temperature": 9})       # clamped on the way in
+        self.assertEqual(r["temperature"], 1.5)
+        r = L.chat_settings_set({"temperature": "x"})     # invalid: unset again
+        self.assertIsNone(r["temperature"])
+        self.assertNotIn("temperature",
+                         json.loads(L.CHAT_SETTINGS_FILE.read_text(encoding="utf-8")))
 
     # ---- memory update / delete ----
     def test_memory_update_delete(self):
@@ -2177,6 +2200,329 @@ class ChatExtras(unittest.TestCase):
         finally:
             L._searxng_search = saved
 
+    # ---- date hints + freshness + rename (Topse live test 13.12.) ----
+    def test_chat_norm_date(self):
+        from datetime import datetime, timedelta
+        today = datetime.now().date()
+        tdy = today.strftime("%d.%m.%Y")
+        self.assertEqual(L._chat_norm_date("13.12.2026"), "13.12.2026")     # idempotent
+        self.assertEqual(L._chat_norm_date("2026-02-27 12:34:24"), "27.02.2026")
+        self.assertEqual(L._chat_norm_date("2026-02-30"), "")               # invalid ISO day
+        self.assertEqual(L._chat_norm_date("heute"), tdy)
+        self.assertEqual(L._chat_norm_date("Today"), tdy)
+        self.assertEqual(L._chat_norm_date("yesterday"), (today - timedelta(days=1)).strftime("%d.%m.%Y"))
+        self.assertEqual(L._chat_norm_date("vor 4 Stunden"), tdy)           # sub-day -> today
+        self.assertEqual(L._chat_norm_date("vor 4 Tagen"), (today - timedelta(days=4)).strftime("%d.%m.%Y"))
+        self.assertEqual(L._chat_norm_date("3 days ago"), (today - timedelta(days=3)).strftime("%d.%m.%Y"))
+        self.assertEqual(L._chat_norm_date("vor 2 Wochen"), (today - timedelta(days=14)).strftime("%d.%m.%Y"))
+        self.assertEqual(L._chat_norm_date(""), "")
+        self.assertEqual(L._chat_norm_date(None), "")
+        self.assertEqual(L._chat_norm_date("irgendein Murks"), "")          # no known unit
+        self.assertEqual(L._chat_norm_date("5 Jahre"), "")                  # number+unit, no relative marker
+
+    def test_chat_clean_sources_norm_date(self):
+        from datetime import datetime, timedelta
+        out = L._chat_clean_sources([{"url": "https://x.com/a", "title": "A", "date": "vor 3 Tagen"},
+                                     {"url": "not a url", "title": "B"}])
+        self.assertEqual(len(out), 1)
+        self.assertEqual(out[0]["date"],
+                         (datetime.now().date() - timedelta(days=3)).strftime("%d.%m.%Y"))
+
+    def test_chat_websearch_freshness(self):
+        saved = L._searxng_search
+        seen = []
+        try:
+            def fake(q, extra):
+                seen.append((q, dict(extra)))
+                return ([{"url": "https://x.com/a", "title": "A"}], None)
+            L._searxng_search = fake
+            L.chat_settings_set({"web_preferred": [], "web_excluded": []})
+            # "heute" ist Frische-Wort, keine News-Kategorie mehr (Sonde 13.12.: Event-Fragen
+            # bekam nur 2 Junk-Treffer statt 20 Event-Seiten). Das Datum reist mit der Anfrage.
+            L.chat_websearch("Was ist heute in Berlin los?")
+            q, extra = seen[-1]
+            self.assertEqual(extra, {"time_range": "day"})
+            self.assertRegex(q, r"\d{2}\.\d{2}\.\d{4}$")
+            L.chat_websearch("Wer gewinnt diese Woche?")
+            self.assertEqual(seen[-1][1], {"time_range": "week"})
+            L.chat_websearch("Was ist Python?")
+            self.assertEqual(seen[-1], ("Was ist Python?", {}))
+            # echte News-Woerter suchen weiterhin in der News-Kategorie
+            L.chat_websearch("News heute")
+            self.assertEqual(seen[-1][1], {"categories": "news", "time_range": "day"})
+        finally:
+            L._searxng_search = saved
+
+    def test_chat_rename(self):
+        cid = "test_rename_2026-12-13_09-00"
+        try:
+            self._mk_chat(cid, "13.12.2026 09:00:00", [{"role": "user", "content": "hallo"}])
+            c = L.chat_rename(cid, "  Neuer Name  ")
+            self.assertIsNotNone(c)
+            self.assertEqual(c["title"], "Neuer Name")
+            self.assertEqual(L.chat_load(cid)["title"], "Neuer Name")       # stored
+            self.assertEqual(len(L.chat_rename(cid, "x" * 100)["title"]), 80)   # cap
+            self.assertIsNone(L.chat_rename(cid, "   "))                    # empty: no change
+            self.assertEqual(L.chat_load(cid)["title"], "x" * 80)
+            self.assertIsNone(L.chat_rename("gibts_nicht_2026-12-13_09-00", "X"))
+        finally:
+            d = L.CHAT_DIR / cid
+            for f in ("chat.json", "chat.txt"):
+                try:
+                    (d / f).unlink()
+                except OSError:
+                    pass
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+
+    # ---- web-search judge (13.12.): the model decides whether to search ----
+    def test_chat_judge_parse(self):
+        self.assertIs(L._chat_judge_parse("YES"), True)
+        self.assertIs(L._chat_judge_parse("Ja, das ist aktuell."), True)
+        self.assertIs(L._chat_judge_parse("NO"), False)
+        self.assertIs(L._chat_judge_parse("Nein."), False)
+        self.assertIsNone(L._chat_judge_parse(None))
+        self.assertIsNone(L._chat_judge_parse(""))
+        self.assertIsNone(L._chat_judge_parse("vielleicht"))
+
+    def test_chat_search_judge(self):
+        saved = L._chat_model_call
+        try:
+            L._chat_model_call = lambda *a, **k: "YES"
+            self.assertTrue(L.chat_search_judge("frage", "b", "m", {}))
+            L._chat_model_call = lambda *a, **k: "NEIN"
+            self.assertFalse(L.chat_search_judge("hi wer bist du", "b", "m", {}))
+            L._chat_model_call = lambda *a, **k: None      # unclear -> search anyway
+            self.assertTrue(L.chat_search_judge("frage", "b", "m", {}))
+            self.assertFalse(L.chat_search_judge("   ", "b", "m", {}))   # empty: no call, no search
+        finally:
+            L._chat_model_call = saved
+
+    def test_chat_identity_line(self):
+        line = L._chat_identity_line("Basalt", "Qwen4-35B-A3B")
+        self.assertEqual(line["role"], "system")
+        self.assertIn("Qwen4-35B-A3B", line["content"])
+        self.assertIn("Basalt", line["content"])
+
+    def test_chat_title_suggest(self):
+        saved = L._chat_model_call
+        try:
+            L._chat_model_call = lambda *a, **k: "Wetter in Berlin"
+            self.assertEqual(L.chat_title_suggest("Wie ist das Wetter?", "b", "m", {}), "Wetter in Berlin")
+            L._chat_model_call = lambda *a, **k: '"Titel mit quotes"\nzweite Zeile'   # first line, no quotes
+            self.assertEqual(L.chat_title_suggest("frage", "b", "m", {}), "Titel mit quotes")
+            L._chat_model_call = lambda *a, **k: "  viel   Whitespace   "
+            self.assertEqual(L.chat_title_suggest("frage", "b", "m", {}), "viel Whitespace")
+            L._chat_model_call = lambda *a, **k: "x" * 200
+            self.assertEqual(len(L.chat_title_suggest("frage", "b", "m", {})), 80)   # hard cap
+            L._chat_model_call = lambda *a, **k: None
+            self.assertIsNone(L.chat_title_suggest("frage", "b", "m", {}))
+            self.assertIsNone(L.chat_title_suggest("   ", "b", "m", {}))             # empty: no call
+        finally:
+            L._chat_model_call = saved
+
+    # ---- multi-round search + article reads (13.12., Ideen 1+4) ----
+    def test_chat_html_text(self):
+        html = ("<html><head><title>T</title><style>body{}</style></head>"
+                "<body><script>var x=1;</script><h1>Ueberschrift</h1><p>Text <b>wichtig</b></p>"
+                "<div><p>Absatz zwei</p></div></body></html>")
+        t = L._chat_html_text(html)
+        self.assertIn("Ueberschrift", t)
+        self.assertIn("Text wichtig", t)
+        self.assertIn("Absatz zwei", t)
+        self.assertNotIn("var x", t)          # script skipped
+        self.assertNotIn("body{}", t)         # style skipped
+        self.assertNotIn("<h1>", t)           # no markup left
+        self.assertEqual(L._chat_html_text(""), "")
+
+    def test_chat_search_followup(self):
+        saved = L._chat_model_call
+        try:
+            L._chat_model_call = lambda *a, **k: '{"weiter": true, "frage": "Berlin Wetter heute"}'
+            self.assertEqual(L._chat_search_followup("frage", [], "b", "m", {}), "Berlin Wetter heute")
+            L._chat_model_call = lambda *a, **k: '{"weiter": false}'
+            self.assertIsNone(L._chat_search_followup("frage", [], "b", "m", {}))
+            L._chat_model_call = lambda *a, **k: "ich denke, weiter suchen ist sinnvoll"   # no JSON -> None
+            self.assertIsNone(L._chat_search_followup("frage", [], "b", "m", {}))
+            L._chat_model_call = lambda *a, **k: '{"weiter": true, "frage": "Frage"}'      # same query -> None
+            self.assertIsNone(L._chat_search_followup("frage", [], "b", "m", {}))
+            L._chat_model_call = lambda *a, **k: None
+            self.assertIsNone(L._chat_search_followup("frage", [], "b", "m", {}))
+        finally:
+            L._chat_model_call = saved
+
+    def test_chat_search_rounds(self):
+        saved_s, saved_m, saved_f = L._searxng_search, L._chat_model_call, L._chat_fetch_articles
+        saved_r = L.CHAT_SEARCH_MAX_ROUNDS
+        try:
+            L.CHAT_SEARCH_MAX_ROUNDS = 3
+            calls = []
+
+            def fake_search(q, extra):
+                calls.append(q)
+                if q == "frage":
+                    return ([{"url": "https://a.example/a", "title": "A", "snippet": "s"}], None)
+                return ([{"url": "https://a.example/a", "title": "A", "snippet": "s"},   # duplicate URL
+                         {"url": "https://b.example/b", "title": "B", "snippet": "s2"}], None)
+
+            followups = iter(["zweitfrage", None])     # round 2 happens, then stop
+            L._searxng_search = fake_search
+
+            def fake_model(*a, **k):
+                q = next(followups)
+                return None if q is None else '{"weiter": true, "frage": "%s"}' % q
+
+            L._chat_model_call = fake_model
+            tops = []
+
+            def fake_fetch(hits, top=None):
+                tops.append(top)
+                return "VOLLTEXT"
+
+            L._chat_fetch_articles = fake_fetch
+            frames = []
+            hits, err, articles = L.chat_search_rounds("frage", "b", "m", {}, "de", frames.append)
+            self.assertIsNone(err)
+            self.assertEqual([h["url"] for h in hits], ["https://a.example/a", "https://b.example/b"])  # deduped
+            self.assertEqual(articles, "VOLLTEXT")
+            self.assertEqual(calls, ["frage", "zweitfrage"])
+            self.assertEqual(tops, [L.CHAT_ARTICLE_TOP])       # not current: normal depth
+            stages = [f["text"] for f in frames if f["type"] == "progress"]
+            self.assertEqual(stages.count("Suche im Web"), 2)
+            self.assertEqual(stages.count("Artikel lesen"), 1)
+            # no engine: only one round, no follow-up call
+            calls.clear()
+            L._chat_model_call = lambda *a, **k: self.fail("no follow-up without engine")
+            hits, err, articles = L.chat_search_rounds("frage", "", "", {}, "de")
+            self.assertEqual(calls, ["frage"])
+            # current question: more full texts are read (Topse 13.12.: quality over speed)
+            tops.clear()
+            L._chat_model_call = lambda *a, **k: None      # iterator is spent; no follow-up round
+            hits, err, articles = L.chat_search_rounds("Was ist heute in Berlin los?", "b", "m", {}, "de")
+            self.assertEqual(tops, [L.CHAT_ARTICLE_TOP_FRESH])
+        finally:
+            L._searxng_search, L._chat_model_call, L._chat_fetch_articles = saved_s, saved_m, saved_f
+            L.CHAT_SEARCH_MAX_ROUNDS = saved_r
+
+    def test_chat_search_junk_filter_and_social_sort(self):
+        # 13.12.: hits without a title never reach the model; social networks sort
+        # behind real pages (stable), so event pages stay in front
+        saved_s, saved_f = L._searxng_search, L._chat_fetch_articles
+        try:
+            L._searxng_search = lambda q, extra: ([
+                {"url": "https://instagram.com/p/1", "title": "Insta Post", "snippet": "s"},
+                {"url": "https://x.com/a", "title": "   ", "snippet": "s"},      # title-less: junk
+                {"url": "https://berlin.de/e", "title": "Events", "snippet": "s"},
+            ], None)
+            L._chat_fetch_articles = lambda hits, top=None: ""
+            hits, err, articles = L.chat_search_rounds("frage", "", "", {}, "de")   # no engine: 1 round
+            self.assertEqual([h["url"] for h in hits],
+                             ["https://berlin.de/e", "https://instagram.com/p/1"])
+            # deutsche Frage: Titel fast ohne lateinische Buchstaben sortieren hinten raus
+            L._searxng_search = lambda q, extra: ([
+                {"url": "https://ru.example/g", "title": "Русская грамматика", "snippet": "s"},
+                {"url": "https://de.example/e", "title": "Events heute", "snippet": "s"},
+            ], None)
+            hits, err, articles = L.chat_search_rounds("Was ist heute los?", "", "", {}, "de")
+            self.assertEqual([h["url"] for h in hits],
+                             ["https://de.example/e", "https://ru.example/g"])
+        finally:
+            L._searxng_search, L._chat_fetch_articles = saved_s, saved_f
+
+    def test_chat_search_rounds_deep(self):
+        # "Recherche"-Schalter (13.12., Topse): tiefere Runden, Teilfragen-Prompt,
+        # mehr Volltexte mit groesserem Zeichen-Budget
+        saved_s, saved_m, saved_f = L._searxng_search, L._chat_model_call, L._chat_fetch_articles
+        saved_r = L.CHAT_SEARCH_MAX_ROUNDS_DEEP
+        try:
+            L.CHAT_SEARCH_MAX_ROUNDS_DEEP = 2
+            calls = []
+
+            def fake_search(q, extra):
+                calls.append(q)
+                return ([{"url": f"https://d.example/{len(calls)}", "title": f"T{len(calls)}", "snippet": "s"}], None)
+
+            prompts = []
+
+            def fake_model(base, model, headers, messages, max_tokens, timeout=None):
+                prompts.append(messages[0]["content"])
+                return '{"weiter": true, "frage": "zweitfrage"}'
+
+            tops, budgets = [], []
+
+            def fake_fetch(hits, top=None, budget=None):
+                tops.append(top); budgets.append(budget)
+                return "VOLLTEXT"
+
+            L._searxng_search = fake_search
+            L._chat_model_call = fake_model
+            L._chat_fetch_articles = fake_fetch
+            hits, err, articles = L.chat_search_rounds("frage", "b", "m", {}, "de", deep=True)
+            self.assertIsNone(err)
+            self.assertEqual(calls, ["frage", "zweitfrage"])           # deep cap for the test
+            self.assertIn("RECHERCHE-MODUS", prompts[0])               # deep follow-up prompt
+            self.assertEqual(tops, [L.CHAT_ARTICLE_TOP_DEEP])
+            self.assertEqual(budgets, [L.CHAT_ARTICLE_TOTAL_DEEP])
+            self.assertEqual(articles, "VOLLTEXT")
+            self.assertEqual(len(hits), 2)
+        finally:
+            L._searxng_search, L._chat_model_call, L._chat_fetch_articles = saved_s, saved_m, saved_f
+            L.CHAT_SEARCH_MAX_ROUNDS_DEEP = saved_r
+
+    def test_chat_verbose_toggle_constants(self):
+        # "Ausfuehrlich" (13.12.): die Detail-Zeile hebt die Kurz-Regel auf;
+        # das Familien-Limit waechst waehrend des Schalters
+        self.assertIn("overrides", L.CHAT_VERBOSE_PROMPT)
+        self.assertGreater(L.CHAT_FAMILY_VERBOSE_TOKENS, L.CHAT_FAMILY["max_answer_tokens"])
+
+    def test_chat_german_like(self):
+        self.assertTrue(L._chat_german_like("Was ist heute in Berlin los?"))
+        self.assertTrue(L._chat_german_like("Zähl bis fünf"))       # umlauts settle it
+        self.assertTrue(L._chat_german_like("kannst du mir bitte helfen"))
+        self.assertFalse(L._chat_german_like("What is the weather in Berlin?"))
+        self.assertFalse(L._chat_german_like("Hello"))
+        self.assertFalse(L._chat_german_like(""))
+        self.assertFalse(L._chat_german_like(None))
+
+    def test_chat_cjk_on(self):
+        # "CJK-Filter" (13.12.): rides along only for German-like questions; the last
+        # user message decides, so "Weiter" continuations are covered as well.
+        self.assertTrue(L._chat_cjk_on([{"role": "user", "content": "Was ist heute in Berlin los?"}]))
+        self.assertTrue(L._chat_cjk_on([{"role": "system", "content": "x"},
+                                        {"role": "user", "content": "Zähl bis fünf"},
+                                        {"role": "assistant", "content": "Eins bis fuenf."}]))
+        self.assertFalse(L._chat_cjk_on([{"role": "user", "content": "What is the weather in Berlin?"}]))
+        self.assertFalse(L._chat_cjk_on([{"role": "user",
+                                          "content": [{"type": "image_url", "image_url": {"url": "x"}}]}]))
+        self.assertFalse(L._chat_cjk_on([]))
+        self.assertFalse(L._chat_cjk_on(None))
+
+    def test_chat_date_line(self):
+        line = L._chat_date_line()
+        self.assertEqual(line["role"], "system")
+        self.assertIn(time.strftime("%d.%m.%Y"), line["content"])
+
+    def test_chat_judge_context(self):
+        # follow-ups inherit the parent question: the judge sees the last messages
+        saved = L._chat_model_call
+        seen = []
+        try:
+            def fake(base, model, headers, messages, max_tokens, timeout=None):
+                seen.append(messages)
+                return "YES"
+            L._chat_model_call = fake
+            self.assertTrue(L.chat_search_judge("und in Muenchen?", "b", "m", {},
+                                                context="Du: Was ist heute in Berlin los?"))
+            user = seen[-1][1]["content"]
+            self.assertIn("Letzte Nachrichten:", user)
+            self.assertIn("Berlin", user)
+            self.assertTrue(L.chat_search_judge("hallo", "b", "m", {}))
+            self.assertNotIn("Letzte Nachrichten:", seen[-1][1]["content"])
+        finally:
+            L._chat_model_call = saved
+
     # ---- review fixes 13.12. ----
     def test_settings_domain_normalisation(self):
         r = L.chat_settings_set({"web_preferred": ["https://X.com/pfad", ".y.com", " z.org:8080 ", "localhost", " hat leer "],
@@ -2233,6 +2579,70 @@ class ChatExtras(unittest.TestCase):
             z.writestr("sonstwas.txt", "kein Dokument-XML")
         t, err = L.chat_doc_extract("kaputt.docx", base64.b64encode(buf.getvalue()).decode())
         self.assertEqual((t, err), ("", "unreadable"))
+
+    # ---- large documents: full-text cap, search, overview, chunk summary (13.12.) ----
+    def test_doc_extract_full_cap(self):
+        long = base64.b64encode(("x" * (L.CHAT_DOC_MAX + 500)).encode()).decode()
+        t, err = L.chat_doc_extract("g.txt", long, cap=L._CHAT_DOC_FULL)
+        self.assertIsNone(err)
+        self.assertEqual(len(t), L.CHAT_DOC_MAX + 500)     # whole text, not the head cut
+
+    def test_doc_flat_and_keywords(self):
+        self.assertEqual(L._chat_doc_flat("Merksätze über Straße"), "merksatze uber strasse")
+        kws = L._chat_doc_keywords("Was ist Merksatz C im Dokument?")
+        self.assertIn("merksatz", kws)
+        self.assertIn("merksa", kws)          # long words also searched by 6-char prefix
+        self.assertIn("dokument", kws)
+        self.assertNotIn("ist", kws)           # stopword stays out
+
+    def test_doc_search_finds_needle_beyond_head(self):
+        head_lines = ["Kopfzeile %d" % i for i in range(5)]
+        lines = head_lines + ["", "Merksatz C: Der Daenser schlaeft nachts im Drybox.",
+                              "Merksatz D: Ein Weiteres."]
+        text = "\n".join(lines)
+        head_len = len("\n".join(head_lines))
+        block, hit = L._chat_doc_search("Was ist Merksatz C?", text, head_len)
+        self.assertTrue(hit)
+        self.assertIn("Der Daenser", block)
+        self.assertIn("[Zeile 7]", block)       # original line number of the hit
+        block, hit = L._chat_doc_search("Was ist Kopfzeile?", text, head_len)
+        self.assertFalse(hit)                   # head region is not searched again
+
+    def test_doc_search_no_keywords(self):
+        block, hit = L._chat_doc_search("und der?", "irgendwo Merksatz C", 0)
+        self.assertEqual((block, hit), ("", False))
+
+    def test_doc_wants_overview(self):
+        self.assertTrue(L._chat_doc_wants_overview("Fasse das Dokument zusammen"))
+        self.assertTrue(L._chat_doc_wants_overview("Summarize the document"))
+        self.assertFalse(L._chat_doc_wants_overview("Was ist Merksatz C?"))
+
+    def test_doc_summarize_rest_chunks(self):
+        saved_call, saved_chunks = L._chat_model_call, L.CHAT_DOC_SUMMARY_CHUNKS
+        calls = []
+
+        def fake_call(base, model, headers, messages, max_tokens, timeout=120):
+            calls.append(messages[-1]["content"])
+            return "Kurzfassung %d" % len(calls)
+
+        rest = "\n".join("Zeile mit etwas Text %04d" % i for i in range(2000))   # ~52k chars
+        try:
+            L._chat_model_call = fake_call
+            L.CHAT_DOC_SUMMARY_CHUNKS = 2
+            sumtxt, covered = L._chat_doc_summarize_rest(rest, "http://x", "m", {})
+            self.assertIsNotNone(sumtxt)
+            self.assertEqual(len(calls), 2)         # chunk cap honoured, no merge call needed
+            self.assertTrue(all(len(c) <= L.CHAT_SUMMARY_MAX_IN for c in calls))
+            self.assertLessEqual(covered, len(rest))
+            self.assertIn("Kurzfassung", sumtxt)
+            calls.clear()
+            L._chat_model_call = lambda *a, **kw: None     # everything fails -> None
+            sumtxt, covered = L._chat_doc_summarize_rest(rest, "http://x", "m", {})
+            self.assertIsNone(sumtxt)
+            self.assertLessEqual(covered, len(rest))
+        finally:
+            L._chat_model_call = saved_call
+            L.CHAT_DOC_SUMMARY_CHUNKS = saved_chunks
 
 
 if __name__ == "__main__":
