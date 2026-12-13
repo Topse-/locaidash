@@ -11,6 +11,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import sys
 import tempfile
@@ -2643,6 +2644,217 @@ class ChatExtras(unittest.TestCase):
         finally:
             L._chat_model_call = saved_call
             L.CHAT_DOC_SUMMARY_CHUNKS = saved_chunks
+
+
+class ChatAttachments(unittest.TestCase):
+    """Attachment archive (13.12., Topse): a chat's attachments stay in the chat folder
+    (data/chats/<id>/attachments/) and later questions in the same chat find them again.
+    Offline, with temp chat folders."""
+
+    CID = "test_ablage_2026-12-13_10-00"
+
+    def setUp(self):
+        self.d = L.CHAT_DIR / self.CID
+        self.d.mkdir(parents=True, exist_ok=True)
+        (self.d / "chat.json").write_text(
+            json.dumps({"id": self.CID, "title": "Ablage",
+                        "updated": "13.12.2026 10:00:00", "messages": []}),
+            encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.d, ignore_errors=True)
+
+    def test_store_doc_and_image(self):
+        doc = {"name": "notiz.txt",
+               "data": base64.b64encode("Merksatz X: Die Eule fliegt nachts.".encode()).decode()}
+        img = "data:image/png;base64," + base64.b64encode(b"png-bytes").decode()
+        u0 = {"role": "user", "content": [
+            {"type": "text", "text": "Was ist das?"},
+            {"type": "image_url", "image_url": {"url": img}}]}
+        stored = L.chat_store_attachments(self.CID, doc, u0)
+        ad = self.d / "attachments"
+        self.assertEqual(stored, ["01_notiz.txt", "02_bild.png"])
+        self.assertEqual((ad / "01_notiz.txt").read_text(encoding="utf-8"),
+                         "Merksatz X: Die Eule fliegt nachts.")
+        # the search sidecar carries the extracted text next to the original
+        self.assertEqual((ad / "text" / "01_notiz.txt").read_text(encoding="utf-8"),
+                         "Merksatz X: Die Eule fliegt nachts.")
+        self.assertEqual((ad / "02_bild.png").read_bytes(), b"png-bytes")
+        # the next round continues the numbering
+        stored2 = L.chat_store_attachments(
+            self.CID, {"name": "zwei.md", "data": base64.b64encode("Zwei".encode()).decode()},
+            None)
+        self.assertEqual(stored2, ["03_zwei.md"])
+
+    def test_store_unsafe_name(self):
+        doc = {"name": "../../evil.txt",
+               "data": base64.b64encode("boes".encode()).decode()}
+        stored = L.chat_store_attachments(self.CID, doc, None)
+        self.assertEqual(stored, ["01_evil.txt"])     # the slug stays inside the folder
+        self.assertTrue((self.d / "attachments" / "01_evil.txt").exists())
+        self.assertFalse((L.CHAT_DIR / "evil.txt").exists())
+
+    def test_store_needs_chat_folder(self):
+        self.assertEqual(
+            L.chat_store_attachments("gibt_es_nicht_2026-12-13_10-00", None, None), [])
+        self.assertEqual(L.chat_store_attachments("ungueltig!!", None, None), [])
+
+    def test_blocks_small_doc_full(self):
+        doc = {"name": "kurz.txt",
+               "data": base64.b64encode("Kurz und nuetlich.".encode()).decode()}
+        L.chat_store_attachments(self.CID, doc, None)
+        blocks = L.chat_attach_blocks(self.CID, "Was steht da?")
+        self.assertEqual(len(blocks), 2)               # content + honest marker
+        self.assertIn("Chat-Anhang aus der Ablage: 01_kurz.txt", blocks[0]["content"])
+        self.assertIn("Kurz und nuetlich.", blocks[0]["content"])
+        self.assertIn("01_kurz.txt (vollstaendig im Kontext)", blocks[1]["content"])
+
+    def test_blocks_big_doc_search(self):
+        head_lines = ["Kopfzeile %04d" % i for i in range(10)]        # lines 1-10
+        text = "\n".join(head_lines + ["", "Merksatz Z: Die Eule fliegt nachts."])
+        saved = L.CHAT_DOC_MAX
+        try:
+            L.CHAT_DOC_MAX = 100                                       # force the search path
+            doc = {"name": "gross.txt",
+                   "data": base64.b64encode(text.encode()).decode()}
+            L.chat_store_attachments(self.CID, doc, None)
+            blocks = L.chat_attach_blocks(self.CID, "Was ist Merksatz Z?")
+            self.assertEqual(len(blocks), 2)
+            self.assertIn("Die Eule fliegt", blocks[0]["content"])
+            self.assertIn("[Zeile 12]", blocks[0]["content"])          # original line number
+            self.assertIn("Kopf + Suchtreffer im Kontext", blocks[1]["content"])
+            # a question without a hit: the document is only named, never invented
+            blocks = L.chat_attach_blocks(self.CID, "Und der Wetterbericht?")
+            self.assertEqual(len(blocks), 1)                           # marker only
+            self.assertIn("nur genannt, kein Suchtreffer", blocks[0]["content"])
+        finally:
+            L.CHAT_DOC_MAX = saved
+
+    def test_blocks_multi_ask_first(self):
+        # several documents stored and the question names none: ask first, search nothing
+        L.chat_store_attachments(self.CID, {"name": "eins.txt",
+                                            "data": base64.b64encode("Merksatz E.".encode()).decode()}, None)
+        L.chat_store_attachments(self.CID, {"name": "zwei.txt",
+                                            "data": base64.b64encode("Merksatz Z.".encode()).decode()}, None)
+        blocks = L.chat_attach_blocks(self.CID, "Was steht im Text?")
+        self.assertEqual(len(blocks), 1)                 # the ask marker only, no content
+        self.assertIn("01_eins.txt", blocks[0]["content"])
+        self.assertIn("02_zwei.txt", blocks[0]["content"])
+        self.assertIn("frage den Nutzer", blocks[0]["content"])
+        self.assertNotIn("Merksatz E.", blocks[0]["content"])
+
+    def test_blocks_named_picks(self):
+        # the question names one stored file: only that one goes into the context
+        L.chat_store_attachments(self.CID, {"name": "eins.txt",
+                                            "data": base64.b64encode("Merksatz E.".encode()).decode()}, None)
+        L.chat_store_attachments(self.CID, {"name": "zwei.txt",
+                                            "data": base64.b64encode("Merksatz Z.".encode()).decode()}, None)
+        blocks = L.chat_attach_blocks(self.CID, "Was steht in zwei.txt?")
+        self.assertEqual(len(blocks), 2)                 # content + marker
+        self.assertIn("02_zwei.txt", blocks[0]["content"])
+        self.assertIn("Merksatz Z.", blocks[0]["content"])
+        self.assertNotIn("Merksatz E.", blocks[0]["content"])
+
+    def test_blocks_ordinal_picks(self):
+        # "die zweite" as the answer to the ask-first question picks the second file
+        L.chat_store_attachments(self.CID, {"name": "alpha.txt",
+                                            "data": base64.b64encode("Merksatz E.".encode()).decode()}, None)
+        L.chat_store_attachments(self.CID, {"name": "beta.txt",
+                                            "data": base64.b64encode("Merksatz Z.".encode()).decode()}, None)
+        blocks = L.chat_attach_blocks(self.CID, "Und die zweite?")
+        self.assertEqual(len(blocks), 2)                 # content + marker
+        self.assertIn("02_beta.txt", blocks[0]["content"])
+        self.assertIn("Merksatz Z.", blocks[0]["content"])
+
+    def test_blocks_pick_uses_prior_question(self):
+        # a bare pick ("im zweiten Text") carries no search intent: the previous
+        # question drives the keyword search, so the topic asked for first still
+        # finds its line - inflected ordinals count as picks too
+        head_lines = ["Kopfzeile %04d" % i for i in range(10)]
+        saved = L.CHAT_DOC_MAX
+        try:
+            L.CHAT_DOC_MAX = 100                               # force the search path
+            for n, t in (("alpha.txt", "\n".join(head_lines + ["", "Merksatz A: Der Fuchs lauert."])),
+                         ("beta.txt", "\n".join(head_lines + ["", "Merksatz Z: Die Eule fliegt nachts."]))):
+                L.chat_store_attachments(self.CID, {"name": n,
+                                                    "data": base64.b64encode(t.encode()).decode()}, None)
+            blocks = L.chat_attach_blocks(self.CID, "Und im zweiten Text?",
+                                          prior_question="Was ist Merksatz Z?")
+            self.assertEqual(len(blocks), 2)
+            self.assertIn("Die Eule fliegt", blocks[0]["content"])
+            self.assertIn("[Zeile 12]", blocks[0]["content"])          # original line number
+            self.assertIn("Kopf + Suchtreffer im Kontext", blocks[1]["content"])
+        finally:
+            L.CHAT_DOC_MAX = saved
+
+    def test_blocks_pick_with_topic_uses_it(self):
+        # a pick that also names the topic searches with that topic, not with the prior one
+        head_lines = ["Kopfzeile %04d" % i for i in range(10)]
+        saved = L.CHAT_DOC_MAX
+        try:
+            L.CHAT_DOC_MAX = 100
+            for n, t in (("alpha.txt", "\n".join(head_lines + ["", "Merksatz A: Der Fuchs lauert."])),
+                         ("beta.txt", "\n".join(head_lines + ["", "Merksatz Z: Die Eule fliegt nachts."]))):
+                L.chat_store_attachments(self.CID, {"name": n,
+                                                    "data": base64.b64encode(t.encode()).decode()}, None)
+            blocks = L.chat_attach_blocks(self.CID, "Und die zweite mit dem Fuchs?",
+                                          prior_question="Was ist Merksatz Z?")
+            self.assertEqual(len(blocks), 2)
+            self.assertNotIn("Die Eule", blocks[0]["content"])        # prior was NOT used
+            self.assertIn("Kopf im Kontext, kein Suchtreffer", blocks[1]["content"])
+        finally:
+            L.CHAT_DOC_MAX = saved
+
+    def test_attach_list(self):
+        # the file picker lists what the folder holds: sorted names, images included
+        L.chat_store_attachments(self.CID, {"name": "zwei.txt",
+                                            "data": base64.b64encode("Zwei".encode()).decode()}, None)
+        img = "data:image/png;base64," + base64.b64encode(b"png-bytes").decode()
+        L.chat_store_attachments(self.CID, {"name": "eine.txt",
+                                            "data": base64.b64encode("Eine".encode()).decode()},
+                                 {"role": "user", "content": [
+                                     {"type": "text", "text": "Was ist das?"},
+                                     {"type": "image_url", "image_url": {"url": img}}]})
+        self.assertEqual(L.chat_attach_list(self.CID),
+                         ["01_zwei.txt", "02_eine.txt", "03_bild.png"])
+        self.assertEqual(L.chat_attach_list("ungueltig!!"), [])
+
+    def test_blocks_pick_wins(self):
+        # the UI picker's pick (attach_pick) selects the document directly - no ask-first,
+        # and a bare question searches with the previous question
+        head_lines = ["Kopfzeile %04d" % i for i in range(10)]
+        saved = L.CHAT_DOC_MAX
+        try:
+            L.CHAT_DOC_MAX = 100
+            for n, t in (("alpha.txt", "\n".join(head_lines + ["", "Merksatz A: Der Fuchs lauert."])),
+                         ("beta.txt", "\n".join(head_lines + ["", "Merksatz Z: Die Eule fliegt nachts."]))):
+                L.chat_store_attachments(self.CID, {"name": n,
+                                                    "data": base64.b64encode(t.encode()).decode()}, None)
+            blocks = L.chat_attach_blocks(self.CID, "Und?", pick="01_alpha.txt",
+                                          prior_question="Was steht ueber den Fuchs?")
+            self.assertEqual(len(blocks), 2)
+            self.assertIn("Der Fuchs lauert", blocks[0]["content"])
+            self.assertIn("[Zeile 12]", blocks[0]["content"])
+            self.assertIn("Kopf + Suchtreffer im Kontext", blocks[1]["content"])
+            # an unknown pick changes nothing: the normal ask-first rule holds
+            blocks = L.chat_attach_blocks(self.CID, "Und?", pick="gibt_nicht.txt")
+            self.assertEqual(len(blocks), 1)
+            self.assertIn("frage den Nutzer", blocks[0]["content"])
+        finally:
+            L.CHAT_DOC_MAX = saved
+
+    def test_blocks_image_listed(self):
+        img = "data:image/png;base64," + base64.b64encode(b"x").decode()
+        u0 = {"role": "user",
+              "content": [{"type": "image_url", "image_url": {"url": img}}]}
+        L.chat_store_attachments(self.CID, None, u0)
+        blocks = L.chat_attach_blocks(self.CID, "Was siehst du?")
+        self.assertEqual(len(blocks), 1)               # marker only, bytes never re-sent
+        self.assertIn("01_bild.png (Bild, nicht im Kontext)", blocks[0]["content"])
+
+    def test_blocks_empty(self):
+        self.assertEqual(L.chat_attach_blocks(self.CID, "frage"), [])
+        self.assertEqual(L.chat_attach_blocks("ungueltig!!", "frage"), [])
 
 
 if __name__ == "__main__":

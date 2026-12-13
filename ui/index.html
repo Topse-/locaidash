@@ -226,6 +226,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
   .chat-tab{max-width:110px}
 }
 .chat-doc-chip{display:inline-flex;align-items:center;gap:6px;max-width:280px;margin:0 0 6px;padding:3px 6px 3px 10px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:12px}
+.chat-pick{max-width:130px;min-width:0;flex:0 1 auto;margin-right:6px;padding:5px 4px 5px 8px;border-radius:999px;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:inherit;font-size:12px;cursor:pointer;text-overflow:ellipsis}
 .chat-doc-chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-doc-chip button{border:0;background:none;color:var(--muted);cursor:pointer;font:inherit;padding:0 4px;line-height:1}
 .chat-search-row{display:flex;gap:6px;margin-top:8px}
@@ -522,6 +523,7 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
       <div class="chat-input-wrap">
         <div class="chat-input-row">
           <button class="btn sm chat-plus" type="button" id="chatImg" data-i18n-title="chat_attach" title="Foto oder Datei anhängen">+</button>
+          <select class="chat-pick" id="chatPick" data-admin="1" data-i18n-title="chat_pick" title="Datei aus dem Chat-Ordner" aria-label="Datei" hidden></select>
           <textarea id="chatInput" rows="1" spellcheck="true" data-i18n-ph="chat_ph" placeholder="Nachricht …" aria-label="Chat"></textarea>
           <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx" hidden>
         </div>
@@ -713,7 +715,7 @@ const I18N = {
   tab_overview:"Übersicht",tab_engines:"Engines",tab_services:"Dienste",tab_chat:"Chat",tab_history:"Verlauf",tab_logs:"Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
-  chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",chat_refresh:"Mit anderen Geräten synchronisieren",
+  chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",chat_refresh:"Mit anderen Geräten synchronisieren",
   chat_disabled:"Chat ist auf diesem Gerät nicht freigegeben. Ein Admin kann es am PC unter „Geräte“ erlauben.",
   chat_busy:"Belegt: Es läuft schon eine Antwort. Warte kurz oder stoppe sie.",
   chat_think:"Denken",chat_mem:"Memory",chat_sum:"Zusammenfassen",chat_continue:"Weiter",chat_sum_note:"Zusammenfassung",chat_stopped:"(gestoppt)",
@@ -786,7 +788,7 @@ const I18N = {
   tab_overview:"Overview",tab_engines:"Engines",tab_services:"Services",tab_chat:"Chat",tab_history:"History",tab_logs:"Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
-  chat_web:"Web search",chat_attach:"Attach photo or file",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",chat_refresh:"Sync with other devices",
+  chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",chat_refresh:"Sync with other devices",
   chat_disabled:"Chat is not enabled on this device. An admin can enable it on the PC under “Devices”.",
   chat_busy:"Busy: an answer is already running. Wait a moment or stop it.",
   chat_think:"Thinking",chat_mem:"Memory",chat_sum:"Summarize",chat_continue:"Continue",chat_sum_note:"Summary",chat_stopped:"(stopped)",
@@ -1294,7 +1296,7 @@ $("exLock").addEventListener("change", async function(){
 // on the server, the chat lives in this browser's localStorage (aib_chat_<id>).
 const CHAT = BOOT.chat || {};
 const chatFam = BOOT.role !== "admin";
-let chatInited = false, chatList = [], chatCur = null, chatCtrl = null, chatPendingImg = null, chatPendingDoc = null, chatRenderTimer = 0, chatPinned = true;
+let chatInited = false, chatList = [], chatCur = null, chatCtrl = null, chatPendingImg = null, chatPendingDoc = null, chatRenderTimer = 0, chatPinned = true, chatPickFile = null;
 let chatCut = false;   // last answer ended finish_reason=length -> "Weiter" button under it
 
 function chatLsGet(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e) { return d; } }
@@ -1460,6 +1462,7 @@ async function chatOpen(id){
   chatModeLoad(id);                      // per-chat Recherche/Ausfuehrlich flags (13.12.)
   chatRenderLog();
   renderChatTabs();   // keep the active tab and the delete-button state in sync after switching
+  chatPickLoad();     // the file picker lists this chat's stored documents (13.12.)
 }
 function chatNewBubble(cls, who){
   const d = document.createElement("div"); d.className = "cmsg " + cls;
@@ -1658,6 +1661,7 @@ async function chatSend(userMsg, doc, cont){
     req.message = userMsg;
     req.web_search = !!$("chatWeb").checked && !$("chatWebRow").hidden;
     if (doc && doc.data) req.doc = doc;   // txt/md/docx: server extracts the text for this answer only
+    if (chatPickFile && !chatFam) req.attach_pick = chatPickFile;   // the file picker's pick (13.12.)
   }
   if ($("chatRecherche").checked) req.recherche = true;    // gear toggles (13.12.)
   if ($("chatAusf").checked) req.ausfuehrlich = true;
@@ -1698,6 +1702,8 @@ async function chatSend(userMsg, doc, cont){
     sendBtn.textContent = t("chat_send"); sendBtn.classList.remove("btn-red"); sendBtn.classList.add("btn-cyan");
     $("chatInput").disabled = false;
     await chatFinish(st, ctrl.signal.aborted);
+    chatPickClear();   // the round is done: drop the pick and refresh the list (a fresh
+                       // attachment was stored server-side during this round)
   }
 }
 function chatEvent(ev, st){
@@ -1874,6 +1880,29 @@ function chatDocChipUpd(){
   if (!chatPendingDoc) { c.hidden = true; return; }
   c.hidden = false; $("chatDocName").textContent = chatPendingDoc.name;
 }
+// file picker next to the input (13.12.): the documents the current chat's folder
+// holds - the pick travels with the next message as attach_pick, the server then
+// consults exactly this document (admin only; family has no server-side archive)
+function chatPickRender(files){
+  const sel = $("chatPick");
+  while (sel.options.length) sel.remove(0);
+  const o0 = document.createElement("option"); o0.value = ""; o0.textContent = t("chat_pick_ph");
+  sel.appendChild(o0);
+  (files || []).forEach(n => {
+    const o = document.createElement("option"); o.value = n; o.textContent = n; sel.appendChild(o);
+  });
+  sel.hidden = chatFam || !(files && files.length);
+  if (chatPickFile && (files || []).indexOf(chatPickFile) >= 0) sel.value = chatPickFile;
+  else { chatPickFile = null; sel.value = ""; }
+}
+async function chatPickLoad(){
+  if (chatFam || !chatCur) { chatPickRender([]); return; }
+  try {
+    const r = await api("/api/chats/" + encodeURIComponent(chatCur.id));
+    chatPickRender(r.attachments || []);
+  } catch(e) { chatPickRender([]); }
+}
+function chatPickClear(){ chatPickFile = null; $("chatPick").value = ""; chatPickLoad(); }
 // memory list (gear): admin reads data/memory.json, family reads localStorage; edit + delete
 let chatMemEditId = null;
 async function chatMemListRender(){
@@ -2023,6 +2052,7 @@ async function chatWebStatus(){
 function chatReset(){
   chatDraftSave();                       // keep the draft of the chat we leave
   chatCur = null; chatPendingImg = null; chatPendingDoc = null; chatDocChipUpd(); chatCut = false;
+  chatPickRender([]);
   $("chatFile").value = ""; $("chatImg").textContent = "+";
   $("chatSys").value = ""; chatDraftLoad();
   chatModeLoad(null);                    // the modes stored for "new chats" (13.12.)
@@ -2322,6 +2352,7 @@ $("chatSys").addEventListener("change", async function(){
 });
 $("chatImg").addEventListener("click", () => $("chatFile").click());
 $("chatDocX").addEventListener("click", () => { chatPendingDoc = null; chatDocChipUpd(); msg(t("chat_doc_removed"), true); });
+$("chatPick").addEventListener("change", () => { chatPickFile = $("chatPick").value || null; });
 $("chatFile").addEventListener("change", function(){
   const f = this.files && this.files[0];
   this.value = "";

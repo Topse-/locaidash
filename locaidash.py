@@ -2244,6 +2244,16 @@ CHAT_DOC_SUMMARY_PROMPT = ("Fasse den folgenden Auszug eines Dokuments kompakt z
                            "Behalte alle konkreten Fakten bei: Namen, Zahlen, Farben, Tiere, Orte und "
                            "ganze Saetze, die als Merksatz oder Kernaussage markiert sind. "
                            "Antworte nur mit der Zusammenfassung, keine Einleitung.")
+# attachment archive (13.12., Topse): a chat's attachments stay in the chat folder
+# (data/chats/<id>/attachments/) and later questions in the same chat can find them
+# again. Documents get an extracted-text sidecar in attachments/text/ for the search,
+# images are stored as original files (named in the marker, their bytes are never
+# re-sent). Admin chats only - family chats live in the browser, nothing is stored.
+CHAT_ATTACH_DOCS_MAX = 6           # stored documents consulted per follow-up question
+CHAT_ATTACH_IMG_MAX = 8_000_000    # safety cap for one stored image (bytes)
+_CHAT_IMG_EXTS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
+_CHAT_IMG_EXT_BY_MIME = {"jpeg": "jpg", "png": "png", "gif": "gif",
+                         "webp": "webp", "bmp": "bmp"}
 # full-text search over old chats (gear menu): simple substring search, admin side
 CHAT_SEARCH_MAX = 40              # total matches returned
 CHAT_SEARCH_PER_CHAT = 3          # matches shown per chat
@@ -3505,6 +3515,15 @@ _CHAT_DOC_STOP = _DE_STOP | frozenset(("the", "and", "was", "were", "for", "you"
                                        "that", "this", "with", "from", "what", "when",
                                        "where", "who", "why", "how", "can", "could",
                                        "would", "should", "about", "into", "please"))
+# words of a bare document pick ("die zweite", "der erste text"): a follow-up question
+# made only of these carries no search intent, the previous question does (13.12.)
+_CHAT_PICK_WORDS = frozenset(("erste", "erster", "erstes", "zweite", "zweiter", "zweites",
+                              "dritte", "dritter", "drittes", "vierte", "vierter",
+                              "fuenfte", "fuenfter", "sechste", "sechster", "siebente",
+                              "siebenter", "achte", "achter", "letzte", "letzter",
+                              "letztes", "text", "datei", "dateien", "dokument",
+                              "dokumente", "file", "files", "txt", "chat", "ordner",
+                              "anhang", "anhangs"))
 
 
 def _chat_doc_flat(s: str) -> str:
@@ -3603,6 +3622,245 @@ def _chat_doc_summarize_rest(rest: str, base: str, model: str, headers: dict) ->
         if m2:
             merged = m2
     return merged, covered
+
+
+# ------------------------------------------------- attachment archive (13.12., Topse)
+def _chat_attach_dir(cid: str) -> Path:
+    """The chat's attachment folder: data/chats/<id>/attachments/ (chat_delete's rmtree
+    removes it together with the chat)."""
+    return CHAT_DIR / cid / "attachments"
+
+
+def _chat_attach_next_no(d: Path) -> int:
+    """Next free NN_ prefix: one above the highest number already in the folder."""
+    hi = 0
+    try:
+        for p in d.iterdir():
+            m = re.match(r"(\d+)_", p.name)
+            if m:
+                hi = max(hi, int(m.group(1)))
+    except OSError:
+        pass
+    return hi + 1
+
+
+def chat_store_attachments(cid: str, doc, u0) -> list:
+    """Keep this round's attachments in the chat folder so a later question in the same
+    chat finds them again (Idee "Verlauf-Ablage"). Documents (txt/md/docx) go in as the
+    original file plus an extracted-text sidecar in attachments/text/ that the search on
+    follow-up questions uses; images go in as the original file. Best effort: a storage
+    problem never breaks the chat. Returns the list of stored file names."""
+    if not chat_id_ok(cid) or not _chat_path(cid).exists():
+        return []
+    d = _chat_attach_dir(cid)
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return []
+    stored: list = []
+    no = _chat_attach_next_no(d)
+    if isinstance(doc, dict):
+        dname = str(doc.get("name") or "")
+        ext = os.path.splitext(dname)[1].lower()
+        if ext in CHAT_DOC_EXTS:
+            stem = "%02d_%s" % (no, chat_slug(os.path.splitext(dname)[0]))
+            try:
+                raw = base64.b64decode(str(doc.get("data") or ""), validate=True)
+                if 0 < len(raw) <= CHAT_DOC_MAX_BYTES:
+                    (d / (stem + ext)).write_bytes(raw)
+                    stored.append(stem + ext)
+                    txt, derr = chat_doc_extract(dname, str(doc.get("data") or ""),
+                                                 cap=_CHAT_DOC_FULL)
+                    if not derr and txt.strip():
+                        td = d / "text"
+                        td.mkdir(exist_ok=True)
+                        (td / (stem + ".txt")).write_text(txt, encoding="utf-8")
+            except Exception:
+                pass
+            no += 1
+    if isinstance(u0, dict) and isinstance(u0.get("content"), list):
+        for p in u0["content"]:
+            if not isinstance(p, dict) or p.get("type") != "image_url":
+                continue
+            u = str((p.get("image_url") or {}).get("url") or "")
+            m = re.match(r"data:image/([a-z0-9]+);base64,", u)
+            if not m:
+                continue
+            ext = _CHAT_IMG_EXT_BY_MIME.get(m.group(1), "bin")
+            try:
+                raw = base64.b64decode(u.split(",", 1)[1], validate=True)
+            except Exception:
+                continue
+            if not raw or len(raw) > CHAT_ATTACH_IMG_MAX:
+                continue
+            stem = "%02d_bild.%s" % (no, ext)
+            try:
+                (d / stem).write_bytes(raw)
+                stored.append(stem)
+            except OSError:
+                pass
+            no += 1
+    return stored
+
+
+def _chat_attach_names(d: Path) -> dict:
+    """Map the NN prefix ("01", "02", ...) -> original file name for the files in the
+    attachment folder (the sidecar in text/ carries the same NN prefix)."""
+    out = {}
+    try:
+        for p in d.iterdir():
+            if p.is_file():
+                m = re.match(r"(\d+)_", p.name)
+                if m:
+                    out[m.group(1)] = p.name
+    except OSError:
+        pass
+    return out
+
+
+def chat_attach_list(cid: str) -> list:
+    """Display names of what the chat's attachment folder holds (13.12.): sorted original
+    file names, images included - drives the file picker next to the chat input."""
+    if not chat_id_ok(cid):
+        return []
+    try:
+        names = _chat_attach_names(_chat_attach_dir(cid))
+    except Exception:
+        return []
+    return sorted(names.values())
+
+
+def chat_attach_blocks(cid: str, question: str, prior_question: str = "",
+                       pick: str = "") -> list:
+    """System blocks for the attachment archive on a follow-up question.
+    Rules (13.12., Topse): if the question names one of the stored files, only that
+    one goes into the context (small in full, big head + keyword hits, big without a
+    hit still with its head because the user asked for it explicitly); if the folder
+    holds several documents and the question names none, NOTHING is searched - the
+    marker makes the model ask first which one is meant; with a single stored document
+    the keyword search runs as before (small in full, big head + hits, no hit -> named
+    only). A bare pick ("die zweite", "der erste text") carries no search intent: when
+    prior_question is given, the document is searched with that earlier question
+    instead. Images are only named, their bytes are never re-sent. Returns [] when the
+    folder holds nothing."""
+    if not chat_id_ok(cid):
+        return []
+    d = _chat_attach_dir(cid)
+    try:
+        sidecars = sorted((d / "text").iterdir())
+    except OSError:
+        sidecars = []
+    names = _chat_attach_names(d)
+    if not sidecars and not names:
+        return []
+    docs: list = []                       # (name, text), at most CHAT_ATTACH_DOCS_MAX
+    for p in sidecars:
+        if not p.name.endswith(".txt") or len(docs) >= CHAT_ATTACH_DOCS_MAX:
+            continue
+        stem = p.name[:-4]                       # "01_notiz" of "01_notiz.txt"
+        nn = stem.split("_", 1)[0]               # "01" - matches the original file's prefix
+        try:
+            text = p.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if not text.strip():
+            continue
+        docs.append((names.get(nn, stem + ".txt"), text))
+
+    def block(name: str, text: str, force_head: bool, q: str):
+        """(content block or None, status label) for one stored document."""
+        if len(text) <= CHAT_DOC_MAX:
+            return ({"role": "system",
+                     "content": "Chat-Anhang aus der Ablage: %s\n%s" % (name, text)},
+                    "%s (vollstaendig im Kontext)" % name)
+        head = text[:CHAT_DOC_MAX]
+        sblock, hit = _chat_doc_search(q, text, len(head))
+        if hit:
+            return ({"role": "system",
+                     "content": ("Chat-Anhang aus der Ablage: %s\nKopf (wörtlich):\n%s\n%s"
+                                 % (name, head, sblock))},
+                    "%s (Kopf + Suchtreffer im Kontext)" % name)
+        if force_head:
+            return ({"role": "system",
+                     "content": "Chat-Anhang aus der Ablage: %s\nKopf (wörtlich):\n%s"
+                                % (name, head)},
+                    "%s (Kopf im Kontext, kein Suchtreffer)" % name)
+        return None, "%s (nur genannt, kein Suchtreffer)" % name
+
+    # the question names one of the stored files (or an ordinal like "die zweite")?
+    # then only that one is consulted
+    qflat = _chat_doc_flat(question)
+    chosen = None
+    for name, text in docs:
+        bare = os.path.splitext(name.lower())[0]          # "01_notiz"
+        bare_nn = bare.split("_", 1)[1] if "_" in bare else bare   # "notiz"
+        if (_chat_doc_flat(name.lower()) in qflat
+                or _chat_doc_flat(bare) in qflat
+                or _chat_doc_flat(bare_nn) in qflat):
+            chosen = (name, text)
+            break
+    if chosen is None:
+        ordn = {"erste": 0, "erster": 0, "erstes": 0, "erstem": 0, "ersten": 0,
+                "zweite": 1, "zweiter": 1, "zweites": 1, "zweitem": 1, "zweiten": 1,
+                "dritte": 2, "dritter": 2, "drittes": 2, "drittem": 2, "dritten": 2,
+                "vierte": 3, "vierter": 3, "viertes": 3, "viertem": 3, "vierten": 3,
+                "fuenfte": 4, "fuenfter": 4, "fuenftes": 4, "fuenften": 4,
+                "sechste": 5, "sechster": 5, "sechstes": 5, "sechsten": 5,
+                "siebente": 6, "siebenter": 6, "siebentes": 6, "siebenten": 6,
+                "achte": 7, "achter": 7, "achtes": 7, "achten": 7}
+        for w in re.split(r"[^a-z]+", qflat):
+            if w in ("letzte", "letzter", "letztes"):
+                chosen = docs[-1]
+                break
+            if w in ordn and ordn[w] < len(docs):
+                chosen = docs[ordn[w]]
+                break
+
+    # a bare pick ("die zweite", "der erste text") carries no search intent of its
+    # own: search with the previous question instead, so the topic asked for first
+    # still finds its lines (13.12.). A pick that also names the topic keeps it.
+    # An explicit picker pick (UI file selector, 13.12.) wins over everything.
+    search_q = question
+    if pick:
+        for name, text in docs:
+            if name == pick:
+                chosen = (name, text)
+                break
+    if prior_question and (chosen is not None or len(docs) == 1):
+        def pickish(w: str) -> bool:
+            # exact, as a prefix ("dokume" of "dokument") or as an inflected form
+            # that grows from a base word ("ersten" from "erste")
+            return (w in _CHAT_PICK_WORDS
+                    or any(s.startswith(w) or w.startswith(s) for s in _CHAT_PICK_WORDS))
+        kws = [w for w in _chat_doc_keywords(question) if not pickish(w)]
+        if not kws:
+            search_q = prior_question
+
+    out: list = []
+    listed: list = []
+    ask_first = False
+    if chosen is not None:
+        blk, label = block(chosen[0], chosen[1], True, search_q)
+        out.append(blk)
+        listed.append(label)
+    elif len(docs) >= 2:
+        # several documents stored and the question names none: ask first, search nothing
+        ask_first = True
+        listed.append("mehrere Dokumente gespeichert: " + ", ".join(n for n, _ in docs))
+    elif docs:
+        blk, label = block(docs[0][0], docs[0][1], False, search_q)
+        if blk is not None:
+            out.append(blk)
+        listed.append(label)
+    for fname in sorted(names.values()):
+        if os.path.splitext(fname)[1].lower() in _CHAT_IMG_EXTS:
+            listed.append("%s (Bild, nicht im Kontext)" % fname)
+    if listed:
+        tail = (". Suche und beantworte nichts daraus, frage den Nutzer zuerst, "
+                "welches Dokument gemeint ist.") if ask_first else ""
+        out.append({"role": "system",
+                    "content": "[Ablage im Chat-Ordner: " + "; ".join(listed) + tail + "]"})
+    return out
 
 
 # ---------------------------------------------------------------- exclusivity across all engines
@@ -5849,6 +6107,7 @@ class Handler(BaseHTTPRequestHandler):
         # engines ignore the unknown field. Gated by _chat_cjk_on at the payload.
         cjk = bool(body.get("cjk_filter"))
         u0 = None
+        cid = ""      # admin chat id (set in the admin branch below; "" for family/new chats)
         la = None   # admin: the last assistant message being continued
         if not cont:
             user = _chat_clean_messages([{"role": "user", "content": body.get("message")}])
@@ -5947,6 +6206,28 @@ class Handler(BaseHTTPRequestHandler):
                     doc_big = (dname, head, sblock, rest,
                                bool(rest) and (not hit or _chat_doc_wants_overview(q)))
 
+        # attachment archive (13.12., Topse): a follow-up question without a fresh
+        # attachment can still reach what the chat folder holds - stored documents get
+        # the same keyword search (small ones in full), one honest marker names
+        # everything in the folder, images included. Skipped when this round brings
+        # its own document (the fresh pipeline dominates) and for "Weiter".
+        stored_msgs: list = []
+        if not family and not cont and cid and doc_big is None:
+            try:
+                # the previous user question (from the stored history, the current
+                # round is not in it yet) gives a bare pick its search intent;
+                # attach_pick is the UI's file selector and wins over name/ordinal
+                prior_q = ""
+                for m in reversed(chat.get("messages") or []):
+                    if m.get("role") == "user" and str(m.get("content") or "").strip():
+                        prior_q = _chat_msg_text(m)
+                        break
+                stored_msgs = chat_attach_blocks(cid, _chat_msg_text(u0) if u0 else "",
+                                                 prior_q,
+                                                 pick=str(body.get("attach_pick") or "")[:200])
+            except Exception:
+                stored_msgs = []
+
         if not CHAT_LOCK.acquire(blocking=False):
             self.send_json(409, {"ok": False, "code": "busy",
                                  "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
@@ -6028,6 +6309,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     mk = "[Dokument-Anhang %s: vollstaendig im Kontext (%d Zeichen)]" % (dname, total)
                 msgs.insert(-1, {"role": "system", "content": mk})
+            # attachment archive (13.12.): stored documents from earlier rounds and the
+            # honest marker line go in right before the question, same slot as doc_big.
+            for sm in stored_msgs:
+                msgs.insert(-1, sm)
             # web search (plan T4): the model first judges whether the question needs
             # current information at all — greetings and small talk skip the search
             # silently. When it does, chat_search_rounds (Ideen 1+4) searches up to
@@ -6176,6 +6461,15 @@ class Handler(BaseHTTPRequestHandler):
                     if not saved:
                         try:
                             chat_save(chat)
+                        except Exception:
+                            pass
+                    if not cont:
+                        # attachment archive (13.12.): this round's attachments go into
+                        # the chat folder, so later questions in the same chat find them
+                        # again (chat_attach_blocks). Best effort - a storage problem
+                        # never breaks the chat.
+                        try:
+                            chat_store_attachments(cid, doc, u0)
                         except Exception:
                             pass
         finally:
@@ -6689,7 +6983,8 @@ class Handler(BaseHTTPRequestHandler):
             if not c:
                 self.send_json(404, {"ok": False, "message": "not_found"})
                 return
-            self.send_json(200, {"ok": True, "chat": c})
+            self.send_json(200, {"ok": True, "chat": c,
+                                 "attachments": chat_attach_list(cid)})
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
