@@ -113,10 +113,10 @@ Auf dem Phone (die Phone- und Geräte-Bilder verwenden Platzhalter-Namen und -Ad
 
 Das Dashboard startet mit einem **Hero-Bereich**, der auf jedem Tab sichtbar
 bleibt: die Leistungs-Ringe, das aktuelle Modell und AI Full Stop. Darunter
-organisieren fünf **Tabs** (neu in 0.4.0) den Rest — **Übersicht · Engines ·
-Dienste · Verlauf · Protokoll**. Ein Bereich nach dem anderen, bei jeder
-Fenstergröße und mit mehr Engines nutzbar; der zuletzt benutzte Tab bleibt
-gemerkt. Bereiche lassen sich einzeln per `config.json` ausblenden (Schlüssel
+organisieren **sechs Tabs** den Rest — **Übersicht · Engines · Dienste · Chat ·
+Verlauf · Protokoll** (Tab-Layout neu in 0.4.0, der Chat-Tab ist neu). Ein
+Bereich nach dem anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar;
+der zuletzt benutzte Tab bleibt gemerkt. Bereiche lassen sich einzeln per `config.json` ausblenden (Schlüssel
 `ui.hide`, verwaltet auf der Seite *Quellen*, Karte *Bereiche*).
 Die folgende Gruppe zeigt jeweils den passenden Tab.
 
@@ -233,17 +233,20 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   bis zum ersten Token (wie beim Speed-Test). Denk-Modelle bekommen einen
   aufklappbaren Denk-Bereich.
 - **Nachrichten**: Markdown-Darstellung (Überschriften, Fett, Listen,
-  Codeblöcke, Links), Kopieren pro Antwort, „Neu generieren" für die letzte
-  Antwort und Teilen als Text, `.md`-Download oder über das System-Teilen-Menü.
+  Codeblöcke, Links) und Teilen als Text, `.md`-Download oder über das
+  System-Teilen-Menü. Unter jeder Antwort fasst ein „Zusammenfassen"-Knopf die
+  Antwort als kurze Notiz zusammen; der „Memory"-Knopf schlägt einen Eintrag
+  zum Behalten vor (siehe unten).
 - **Zahnrad-Menü (⚙)**: Prompt pro Chat (nur Admin), Chat-Ordner, die Web-Such-
   „Quellen", die Memory-Liste und eine Volltext-Suche über alle gespeicherten
   Chats; Drucken und Teilen hängen am Ende desselben Menüs. Prompts haben eine
   Priorität: Chat-Prompt > persönlicher Standard (im Zahnrad gesetzt, liegt in
   `data/chat-settings.json`) > mitgelieferter Standard.
-- **Admin-Chats** liegen auf dem PC in `data/chats/<id>/chat.json`: Chat-Liste
-  im Tab, optionaler System-Prompt pro Chat, Löschen und eine automatische
-  Zusammenfassung, wenn ein Chat lang wird (eine gestrichelte Marker-Linie
-  ersetzt die alten Seiten).
+- **Admin-Chats** liegen auf dem PC in `data/chats/<id>/chat.json`: eine Reiter-
+  Zeile für die letzten fünf Chats plus Dialog „Mehr …" für den Rest, lesbare
+  Ordnernamen (der erste Prompt wird Titel), optionaler System-Prompt pro Chat,
+  Löschen und eine automatische Zusammenfassung, wenn ein Chat lang wird
+  (eine gestrichelte Marker-Linie ersetzt die alten Seiten).
 - **Familie-Geräte**: Chat ist **standardmäßig aus**. Ein Admin schaltet es pro
   Gerät auf der Seite „Geräte" frei („Chat erlauben"). Familien-Chats werden
   **niemals auf dem Server gespeichert** — nur im localStorage dieses Browsers —
@@ -268,6 +271,9 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   (max. 2,5 MB); der extrahierte Text ist Kontext nur für diese eine Antwort
   und wird nie im Chat gespeichert. Auf Familien-Geräten ist der Anhang auf
   `chat.family.doc_max_chars` Zeichen begrenzt (Standard 2000).
+- **Umlaut-Chips**: Auf englischer Tastatur `ae`, `oe` oder `ue` im Wort tippen
+  und den vorgeschlagenen Chip antippen für ä/ö/ü — im Chat-Eingabefeld, im
+  Prompt-Feld und im Memory-Textfeld. Ersetzt wird nie automatisch.
 - **Bilder**: Der Bild-Knopf erscheint nur, wenn das geladene Modell in
   `chat.vision_models` in `config.json` steht.
 - **Eine Antwort gleichzeitig**: Läuft eine Antwort, wird ein zweiter Versand

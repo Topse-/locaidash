@@ -110,9 +110,10 @@ On the phone (the phone and device images use placeholder names and addresses):
 ## Features
 
 The dashboard opens with a **hero area** that stays visible on every tab: the
-performance rings, the active model and AI Full Stop. Below it, five **tabs**
-(new in 0.4.0) organize the rest — **Overview · Engines · Services · History ·
-Logs**. One area at a time, usable at any window size and with more engines;
+performance rings, the active model and AI Full Stop. Below it, **six tabs**
+organize the rest — **Overview · Engines · Services · Chat · History · Logs**
+(tab layout new in 0.4.0, the Chat tab is new). One area at a time, usable at
+any window size and with more engines;
 the last used tab is remembered. Areas can be hidden individually via
 `config.json` (key `ui.hide`, managed on the *Sources* page, card *Areas*).
 Each group below shows the matching tab.
@@ -225,17 +226,20 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   run. Per answer the tab shows engine/model, tokens, tok/s and the time to the
   first token (like the speed test). Reasoning models get a collapsible
   thinking area.
-- **Messages**: Markdown rendering (headings, bold, lists, code blocks, links),
-  copy per answer, *Regenerate* for the last answer, and share as text, `.md`
-  download or the system share menu.
+- **Messages**: Markdown rendering (headings, bold, lists, code blocks, links)
+  and share as text, `.md` download or the system share menu. Under each answer
+  a *Summarize* button condenses it into a short note and a *Memory* button
+  suggests an entry worth keeping (see below).
 - **Gear menu (⚙)**: the per-chat prompt (admin only), the chat folder, the web
   search *sources*, the memory list and a full-text search over the saved chats;
   print and share sit at the end of the same menu. Prompts follow a priority:
   per-chat prompt > personal default (set in the gear, stored in
   `data/chat-settings.json`) > bundled default.
-- **Admin chats** are stored on the PC in `data/chats/<id>/chat.json`: a chat
-  list in the tab, an optional per-chat system prompt, delete, and an automatic
-  summary when a chat gets long (a dashed marker line replaces the old pages).
+- **Admin chats** are stored on the PC in `data/chats/<id>/chat.json`: a tab row
+  for the last five chats plus a *More ...* dialog for the rest, readable folder
+  names (the first prompt becomes the title), an optional per-chat system prompt,
+  delete, and an automatic summary when a chat gets long (a dashed marker line
+  replaces the old pages).
 - **Family devices**: chat is **off by default**. An admin enables it per
   device on the *Devices* page (*Allow chat*). Family chats are **never stored
   on the server** — only in that browser's localStorage — and use a fixed,
@@ -258,6 +262,9 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   (max 2.5 MB); the extracted text is context for that one answer only and is
   never stored in the chat. On family devices the attachment is capped at
   `chat.family.doc_max_chars` characters (default 2000).
+- **Umlaut chips**: on an English keyboard type `ae`, `oe` or `ue` inside a word
+  and tap the suggested chip to get ä/ö/ü — in the chat input, the prompt field
+  and the memory text area. Nothing is replaced automatically.
 - **Images**: the image button only appears when the loaded model is listed in
   `chat.vision_models` in `config.json`.
 - **One answer at a time**: while an answer runs, a second send is refused with

@@ -7,10 +7,13 @@ versioning: [SemVer](https://semver.org/).
 - **Native chat tab** (between Services and History): talk directly to the model that
   is loaded right now (Basalt → Strata → added engines) without Open WebUI. Streaming
   answers with a stop button and per-answer stats (tokens, tok/s, time to first token),
-  a collapsible thinking area for reasoning models, Markdown rendering, copy and
-  *Regenerate* per answer, and share (text, `.md` download, system share). Admin chats
-  are stored on the PC (`data/chats/<id>/chat.json`) with a chat list, a per-chat system
-  prompt and automatic summarization (marker line) when the context window gets long;
+  a collapsible thinking area for reasoning models, Markdown rendering, share
+  (text, `.md` download, system share) and print. Under each answer a *Summarize*
+  button condenses it into a short note and a *Memory* button suggests an entry to
+  keep. Admin chats are stored on the PC (`data/chats/<id>/chat.json`) with a tab row
+  for the last five chats plus a *More ...* dialog for the rest, readable folder names
+  (first prompt as the title), a per-chat system prompt and automatic summarization
+  (marker line) when the context window gets long;
   family devices get chat only when an admin enables it per device on *Devices*
   (*Allow chat*) — family chats stay in the browser's localStorage, never on the
   server, with a fixed simple prompt and limits. An optional web-search toggle relays
@@ -32,6 +35,10 @@ versioning: [SemVer](https://semver.org/).
   (max 2.5 MB; the extracted text is context for one answer only, never stored in
   the chat; family devices are capped via the new `chat.family.doc_max_chars`,
   default 2000).
+- **Umlaut suggestion chips** (German on an English keyboard): typing `ae`, `oe` or
+  `ue` inside a word shows small chips with ä/ö/ü — tapping one replaces the tip,
+  nothing changes automatically. Active in the chat input, the prompt field and the
+  memory text area.
 - **Backup selection dialog (admin only, optional)**: when `backup.options` in `config.json` maps the switches of
   your backup script (`basalt_all`, `qwen_skip`, `wsl`), the backup button asks on every run what should be
   backed up and passes the chosen switches to the script. Without `backup.options` the button starts the script
