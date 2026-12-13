@@ -71,6 +71,7 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 - [Datenschutz](#datenschutz)
 - [Screenshots](#screenshots)
 - [Funktionen](#funktionen)
+- [Chat](#chat)
 - [Sicherheitsmodell](#sicherheitsmodell)
 - [HTTPS](#https)
 - [Voraussetzungen](#voraussetzungen)

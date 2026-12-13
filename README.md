@@ -69,6 +69,7 @@ and desktop, with a dark UI, in German and English.
 - [Privacy](#privacy)
 - [Screenshots](#screenshots)
 - [Features](#features)
+- [Chat](#chat)
 - [Security model](#security-model)
 - [HTTPS](#https)
 - [Requirements](#requirements)
