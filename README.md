@@ -230,12 +230,12 @@ model that is loaded right now (Basalt → Strata → your added engines) — no
 WebUI needed. Everything stays on your PC and inside your LAN/VPN.
 
 <p align="center">
-  <img src="docs/screenshots/chat.png" alt="Chat tab on the PC: a question answered in German with pinyin and tone notes" width="700">
+  <img src="docs/screenshots/chat-en.png" alt="Chat tab on the PC (English interface): a question answered in German with pinyin and tone notes" width="700">
 </p>
 <p align="center">
   <sub><b>Chat</b> — the answer, the mode chips and the input on the PC</sub>
   &nbsp;
-  <img src="docs/screenshots/chat-gear-phone.png" alt="Chat tab on the phone: the gear menu with all entries" width="220">
+  <img src="docs/screenshots/chat-gear-phone-en.png" alt="Chat tab on the phone (English interface): the gear menu with all entries" width="220">
 </p>
 <p align="center">
   <sub><b>Gear menu</b> — all entries fully visible on the phone</sub>
@@ -305,9 +305,23 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   questions („what is this about?") or questions without a search hit get a
   bounded summary of the remainder instead. A marker line tells the model
   exactly which parts are visible — so its answer never claims more (or less)
-  than it actually got. The extracted text is context for that one answer only
-  and is never stored in the chat. On family devices the attachment is capped
-  at `chat.family.doc_max_chars` characters (default 2000).
+  than it actually got. The extracted text is context for that one answer. On
+  family devices the attachment is capped at `chat.family.doc_max_chars`
+  characters (default 2000).
+- **Attachment archive**: attachments stay in the chat folder
+  (`data/chats/<id>/attachments/`) — documents and images — and later questions
+  in the same chat can use them again without re-attaching. A single stored
+  document is searched like a fresh attachment (small ones in full, big ones
+  head + hits with their line numbers, no hit -> named only); if several
+  documents are stored and the question names none, nothing is searched and
+  the model first asks which one is meant — naming a file in the question
+  picks it directly, and a bare pick („die zweite") keeps the topic of the
+  previous question. Next to the chat input a small file picker lists the
+  chat's stored documents — the pick travels with the next message, so the
+  model consults exactly that file. Images are listed by name (their bytes are never
+  re-sent), and an honest marker line tells the model exactly what it sees.
+  Admin chats only — family chats stay in the browser and nothing is stored
+  server-side.
 - **Umlaut chips**: on an English keyboard type `ae`, `oe` or `ue` inside a word
   and tap the suggested chip to get ä/ö/ü — in the chat input, the prompt field
   and the memory text area. Nothing is replaced automatically.

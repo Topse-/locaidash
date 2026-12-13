@@ -2,6 +2,23 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+### Added
+- **Chat: attachment archive (Verlauf-Ablage)**: a chat's attachments (documents and
+  images) are now kept in the chat folder (`data/chats/<id>/attachments/`) and stay
+  available for later questions in the same chat. Documents get a text sidecar
+  (`attachments/text/`) for the keyword search. With a single stored document the
+  search works like a fresh attachment (small ones in full, big ones as head +
+  search hits with their original line numbers, no hit -> named only); with
+  several stored documents and no file named in the question, nothing is
+  searched and the model first asks which one is meant — naming a file picks it
+  directly, a bare pick („die zweite") keeps the topic of the previous
+  question for the search, and a file picker next to the chat input lets the
+  user pick the stored document for the next message. Images are stored as
+  original files and named
+  in the honest marker line — their bytes are never re-sent. Admin chats only; family
+  chats stay in the browser and nothing is stored server-side.
+
 ## [0.5.0] - 2026-12-13
 ### Added
 - **Native chat tab** (between Services and History): talk directly to the model that

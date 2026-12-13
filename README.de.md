@@ -315,9 +315,24 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   Suchtreffer bekommen stattdessen eine begrenzte Zusammenfassung des Rests.
   Eine Marker-Zeile sagt dem Modell genau, welche Teile sichtbar sind — seine
   Antwort behauptet deshalb nie mehr (oder weniger), als sie tatsächlich
-  bekommen hat. Der extrahierte Text ist Kontext nur für diese eine Antwort und
-  wird nie im Chat gespeichert. Auf Familien-Geräten ist der Anhang auf
-  `chat.family.doc_max_chars` Zeichen begrenzt (Standard 2000).
+  bekommen hat. Der extrahierte Text ist Kontext nur für diese eine Antwort.
+  Auf Familien-Geräten ist der Anhang auf `chat.family.doc_max_chars` Zeichen
+  begrenzt (Standard 2000).
+- **Anhang-Ablage**: Anhänge bleiben im Chat-Ordner (`data/chats/<id>/attachments/`)
+  — Dokumente und Bilder — und spätere Fragen im selben Chat können sie ohne
+  erneutes Anhängen wieder nutzen. Liegt nur ein Dokument im Ordner, wird es
+  wie ein frischer Anhang durchsucht (kleine vollständig, große als Kopf +
+  Treffer mit Zeilennummern, ohne Treffer nur genannt). Liegen mehrere
+  Dokumente im Ordner und die Frage benennt keines, wird gar nicht erst
+  gesucht, sondern das Modell fragt zuerst, welches gemeint ist — benennt die
+  Frage ein File, nimmt sie dieses eine, und eine knappe Auswahl („die
+  zweite") behält das Thema der vorherigen Frage bei. Neben dem Chat-Eingabefeld
+  listet ein kleiner Datei-Wähler die abgelegten Dokumente des Chats — die
+  Auswahl wandert mit der nächsten Nachricht mit, das Modell befragt dann
+  genau dieses File. Bilder werden beim Namen
+  genannt (ihre Daten nie erneut gesendet), und eine ehrliche Marker-Zeile sagt
+  dem Modell genau, was es sieht. Nur Admin-Chats — Familien-Chats bleiben im
+  Browser, es wird nichts serverseitig gespeichert.
 - **Umlaut-Chips**: Auf englischer Tastatur `ae`, `oe` oder `ue` im Wort tippen
   und den vorgeschlagenen Chip antippen für ä/ö/ü — im Chat-Eingabefeld, im
   Prompt-Feld und im Memory-Textfeld. Ersetzt wird nie automatisch.
