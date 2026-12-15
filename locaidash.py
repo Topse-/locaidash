@@ -102,6 +102,11 @@ OWUI_STOP = OWUI_DIR / "stop-owui.ps1"
 OC_START = TOOLS / "OpenCode-Server-start.ps1"
 OC_STOP = TOOLS / "OpenCode-Server-stop.ps1"
 OC_PC_BASALT = TOOLS / "Basalt-opencode.ps1"
+OC_CFG = TOOLS / "opencode.config.json"   # the config the phone start script reads (password_file etc.)
+# OpenCode desktop app (paths.opencode_desktop): the app uses its own configuration (engine/model),
+# the dashboard only starts/stops it. Its log folder reports the (random) service port per app start.
+OC_DESKTOP = _x(_P.get("opencode_desktop", r"%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe"))
+OC_DESKTOP_LOGS = Path(os.path.expandvars(r"%APPDATA%\ai.opencode.desktop\logs"))
 # OpenCode PC project pulldown (optional): projects_root = folder with one subfolder per project;
 # only real subfolders are ever offered (never arbitrary paths). default_project preselects; the
 # last started project is remembered in data/opencode-pc.json so phone and PC show the same choice.
@@ -415,12 +420,13 @@ def ps_file(path: Path, *args: str, timeout: int = 180) -> tuple[int, str]:
     return run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path), *args], timeout=timeout)
 
 
-def _pc_spawn(script: Path, *args: str) -> None:
+def _pc_spawn(script: Path, *args: str) -> subprocess.Popen:
     """Fire-and-forget for interactive scripts (e.g. OpenCode on the PC): the child gets its own
     visible console window (CREATE_NEW_CONSOLE) and blocks until the user closes it. No waiting,
-    no log redirection - the window itself is the interface."""
-    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
-                     cwd=str(script.parent), creationflags=NEW_CONSOLE)
+    no log redirection - the window itself is the interface. The Popen is returned so the caller
+    can track the window (the Stoppen button closes only windows this dashboard started)."""
+    return subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
+                            cwd=str(script.parent), creationflags=NEW_CONSOLE)
 
 
 def listeners() -> dict[int, list[tuple[str, int]]]:
@@ -452,7 +458,7 @@ def probe_host(port: int, lis: dict[int, list[tuple[str, int]]]) -> str:
 
 def processes() -> list[dict]:
     code, out = run(["powershell.exe", "-NoProfile", "-Command",
-                     "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | ConvertTo-Json -Compress"],
+                     "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,ExecutablePath,CommandLine | ConvertTo-Json -Compress"],
                     timeout=30)
     try:
         data = json.loads(out)
@@ -835,6 +841,7 @@ def service_status() -> dict:
     except Exception:
         b = {}
     st = strata_model()
+    ocd = oc_desktop_state(procs)
     owui_code, _ = http_get(f"http://{probe_host(3000, lis)}:3000/health", timeout=4) if up(3000) else (0, "")
     sx_code, _ = http_get(f"http://{probe_host(8888, lis)}:8888/", timeout=4) if up(8888) else (0, "")
     oc_code, _ = http_get(f"http://{probe_host(4096, lis)}:4096/", timeout=4) if up(4096) else (0, "")
@@ -846,6 +853,9 @@ def service_status() -> dict:
         "strata": {"up": st["serving"] or st["app_running"], "port": st["serving"], "model": st.get("model")},
         "owui": {"up": up(3000), "http": owui_code, "light": traffic_light(up(3000), owui_code)},
         "opencode": {"up": up(4096), "http": oc_code, "light": traffic_light(up(4096), oc_code, auth_ok=True)},
+        "opencode_desktop": ocd,
+        # terminal row LED: only the windows this dashboard started (in-memory, never foreign ones)
+        "opencode_pc": {"up": any(_oc_pc_alive(p) for p in _OC_PC_PROCS)},
         "searxng": {"up": up(8888), "http": sx_code, "light": traffic_light(up(8888), sx_code)},
         **wsl_related_status(),
     }
@@ -4232,8 +4242,11 @@ def _owui_fail(head: str, logp: Path) -> dict:
     return {"ok": False, "message": f"{head}\nLog: logs/{logp.name}\n{_owui_log_tail(logp)}"}
 
 
-def _script_watch(proc: subprocess.Popen, logp: Path, name: str, port: int, word: str, timeout: float) -> dict:
-    """Wait for the port, but notice at once if the start script dies (exit code + log tail)."""
+def _script_watch(proc: subprocess.Popen, logp: Path, name: str, port: int, word: str, timeout: float,
+                  no_model_rc: int = 0) -> dict:
+    """Wait for the port, but notice at once if the start script dies (exit code + log tail).
+    no_model_rc: the script's exit code for "no model is running" - shown as the same clean
+    message the OpenCode-PC row gives (0 = no such code)."""
     t0 = time.time()
     end = t0 + timeout
     while True:
@@ -4244,6 +4257,8 @@ def _script_watch(proc: subprocess.Popen, logp: Path, name: str, port: int, word
                 return {"ok": True, "message": f"{name} {word}."}
             if rc == 0:
                 return _owui_fail(f"{name}-Start unvollstaendig: Das Startskript endete mit Code 0, aber Port {port} ist nicht offen.", logp)
+            if no_model_rc and rc == no_model_rc:
+                return _owui_fail("Kein Modell laeuft - bitte zuerst ein Modell starten.", logp)
             return _owui_fail(f"{name}-Start abgebrochen: Das Startskript endete nach {int(time.time() - t0)} s mit Code {rc}.", logp)
         if up:
             time.sleep(min(2.0, OWUI_POLL * 2))   # short grace: a script that fails right after the port opened
@@ -4265,7 +4280,8 @@ def _missing_script(label: str, script: Path, tpl: str) -> dict:
                                     f"Vorlage: templates/{tpl}/ aus dem locAIdash-Ordner dorthin kopieren (siehe AGENTS.md)."}
 
 
-def _start_script(label: str, script: Path, tpl: str, port: int, slug: str, word: str, timeout: float = 90) -> dict:
+def _start_script(label: str, script: Path, tpl: str, port: int, slug: str, word: str, timeout: float = 90,
+                  no_model_rc: int = 0) -> dict:
     if not script.is_file():
         return _missing_script(label, script, tpl)
     logp = LOG_DIR / f"{slug}-start-{datetime.now().strftime('%Y-%m-%d_%H%M%S')}.log"
@@ -4273,7 +4289,7 @@ def _start_script(label: str, script: Path, tpl: str, port: int, slug: str, word
         proc = spawn_watched(_script_cmd(script), str(script.parent), logp, env=clean_py_env())
     except OSError as e:
         return {"ok": False, "message": f"{label}-Start fehlgeschlagen: {e}"}
-    return _script_watch(proc, logp, label, port, word, timeout)
+    return _script_watch(proc, logp, label, port, word, timeout, no_model_rc=no_model_rc)
 
 
 def act_owui(kind: str) -> dict:
@@ -4309,7 +4325,7 @@ def act_opencode(kind: str) -> dict:
     if kind == "start":
         if 4096 in listeners():
             return {"ok": True, "message": "OpenCode-Phone-Server laeuft bereits."}
-        return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "gestartet", 90)
+        return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "gestartet", 90, no_model_rc=7)
     if not OC_STOP.is_file():
         return _missing_script("OpenCode-Phone-Server", OC_STOP, "opencode")
     code, out = ps_file(OC_STOP, timeout=60)
@@ -4325,7 +4341,75 @@ def act_opencode_restart() -> dict:
             return _missing_script("OpenCode-Phone-Server", OC_STOP, "opencode")
         ps_file(OC_STOP, timeout=60)
         wait_port(4096, False, 30)
-    return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "neu gestartet", 90)
+    return _start_script("OpenCode-Phone-Server", OC_START, "opencode", 4096, "opencode", "neu gestartet", 90, no_model_rc=7)
+
+
+def _oc_server_pw_file() -> Path:
+    """The password file the phone start script uses: 'password_file' from opencode.config.json
+    (relative paths resolve against tools_dir), default 'opencode-server.pw'. Same lookup as the
+    script. Its content is only ever used in memory - never logged or printed."""
+    try:
+        cfg = json.loads(OC_CFG.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError, AttributeError):
+        cfg = {}
+    rel = cfg.get("password_file") if isinstance(cfg, dict) else None
+    p = Path(os.path.expandvars(str(rel) if rel else "opencode-server.pw"))
+    return p if p.is_absolute() else TOOLS / p
+
+
+def _oc_pair_code(host: str, pw: str) -> tuple[int, str]:
+    """POST /api/pair on the running phone server (Basic Auth, user 'opencode', password from the
+    password file). Returns (status, code); the code is '' when the server refused or did not
+    answer. The password stays in memory - it is never logged."""
+    cred = base64.b64encode(("opencode:" + pw).encode()).decode()
+    req = urllib.request.Request(f"http://{host}:{PORTS['opencode']}/api/pair", data=b"", method="POST",
+                                 headers={"Authorization": "Basic " + cred, "Content-Length": "0",
+                                          "User-Agent": "locaidash"})
+    try:
+        with urllib.request.urlopen(req, timeout=8) as r:
+            body = json.loads(r.read().decode("utf-8", "replace"))
+            return r.status, str((body or {}).get("code") or "")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+    except Exception:
+        return 0, ""
+
+
+def act_opencode_phone_login() -> dict:
+    """One-tap phone login (Idee Topse, 15.12.): the dashboard creates a single-use link on the
+    running phone server (POST /api/pair, Basic Auth from the password file) and shows it as a QR
+    code. On the phone: tap the link - the server sets its session cookie (400 days) and the user
+    is signed in, no password typing. On the PC: scan the QR code with the phone. The link is
+    valid 5 minutes and works once; password and code are never logged."""
+    lis = listeners()
+    if PORTS["opencode"] not in lis:
+        return {"ok": False, "message": "OpenCode-Phone-Server laeuft nicht - bitte zuerst starten."}
+    addrs = [a for a, _ in lis.get(PORTS["opencode"], [])]
+    lan = [a for a in addrs if a not in ("127.0.0.1", "::1", "0.0.0.0", "::")]
+    if lan:
+        host = lan[0]                       # the address the server really listens on (phone can reach it)
+    elif any(a in ("0.0.0.0", "::") for a in addrs):
+        host = pair_host()                  # binds everywhere: use the host the phone uses for this PC
+    else:
+        return {"ok": False, "message": "Der Phone-Server lauscht nur auf diesem PC - von einem Phone nicht erreichbar."}
+    if not host:
+        return {"ok": False, "message": "Keine LAN-Adresse fuer den Link gefunden (allowed_hosts pruefen)."}
+    pw_file = _oc_server_pw_file()
+    try:
+        pw = pw_file.read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        return {"ok": False, "message": f"Passwort-Datei nicht gefunden: {pw_file.name} (erwartet in {pw_file.parent})."}
+    if len(pw) < 16:
+        return {"ok": False, "message": "Passwort-Datei ist leer oder zu kurz."}
+    status, code = _oc_pair_code(host, pw)
+    if status == 401:
+        return {"ok": False, "message": "Der Phone-Server nimmt das Passwort aus der Datei nicht an. Bitte OpenCode Phone neu starten."}
+    if not code:
+        return {"ok": False, "message": f"Phone-Server lehnt den Link ab (Code {status})." if status
+                else "Phone-Server antwortet nicht."}
+    url = f"http://{host}:{PORTS['opencode']}/auth/connect/{code}"
+    return {"ok": True, "url": url, "qr": qr_svg(url, 4),
+            "message": "Anmeldelink bereit - 5 Minuten gueltig, einmalig nutzbar."}
 
 
 def oc_pc_projects() -> list[str]:
@@ -4380,23 +4464,26 @@ def _oc_pc_model() -> dict | None:
     return None
 
 
-def act_opencode_pc(kind: str, engine: str | None, project: str | None = None) -> dict:
-    """OpenCode on the PC itself (the pulldown stays for future engines): the user's own
-    interactive script in a visible window. Before starting it checks freshly (engine-
-    independent, see _oc_pc_model) that a model runs; if none does it says so and starts
-    nothing - starting engines/models stays with the engine rows. The detected engine/model go
-    to the script as -Engine/-Modell. With opencode_pc.projects_root set, the project pulldown
-    passes -Projekt <folder> so the script skips its folder dialog (startable from the phone)."""
-    if kind != "start" or engine != "basalt":
+def act_opencode_pc(kind: str, project: str | None = None) -> dict:
+    """OpenCode PC - Terminal row: the user's own interactive script in a visible window. Engine
+    and model come from a fresh check (_oc_pc_model: Basalt first, then Strata) - the row has no
+    engine pulldown. Before starting it checks that a model runs; if none does it says so and
+    starts nothing (engine/model start stays with the engine rows). With opencode_pc.projects_root
+    set, the project pulldown passes -Projekt <folder> so the script skips its folder dialog
+    (startable from the phone). The dashboard keeps the Popen of the window it started, so
+    "stop" closes only its own windows - never a terminal the user opened by hand."""
+    if kind == "stop":
+        return _oc_pc_stop()
+    if kind != "start":
         return {"ok": False, "message": "Ungueltige Eingabe."}
     script = OC_PC_BASALT
-    disp = engine.capitalize()
     if not script.is_file():
         return {"ok": False, "message": f"OpenCode-PC-Startskript nicht gefunden: {script.name} (erwartet in {script.parent}). "
                                         f"Keine Vorlage vorhanden: das Skript muss im tools_dir liegen."}
     m = _oc_pc_model()
     if not m:
         return {"ok": False, "message": "Kein Modell laeuft - bitte zuerst ein Modell starten."}
+    disp = str(m.get("engine") or "").capitalize()
     args: list[str] = ["-Engine", m["engine"]]
     if m.get("name"):
         args += ["-Modell", m["name"]]
@@ -4408,13 +4495,154 @@ def act_opencode_pc(kind: str, engine: str | None, project: str | None = None) -
             return {"ok": False, "message": "Ungueltige Eingabe."}
         args += ["-Projekt", str(OC_PC_ROOT / proj)]
     try:
-        _pc_spawn(script, *args)
+        proc = _pc_spawn(script, *args)
     except OSError as e:
         return {"ok": False, "message": f"OpenCode-PC ({disp})-Start fehlgeschlagen: {e}"}
+    if proc is not None and getattr(proc, "pid", None):
+        _OC_PC_PROCS.append(proc)
     if proj:
         _oc_pc_remember(proj)
         return {"ok": True, "message": f"OpenCode-PC ({disp}) startet in einem neuen Fenster (Projekt: {proj})."}
     return {"ok": True, "message": f"OpenCode-PC ({disp}) startet in einem neuen Fenster."}
+
+
+# Terminal windows this dashboard started (Popen of the visible console): only those are ever
+# closed by the Stoppen button. In-memory on purpose - after a dashboard restart the old windows
+# are unknown again and the button says "war bereits aus" instead of closing something foreign.
+_OC_PC_PROCS: list = []
+
+
+def _oc_pc_alive(p) -> bool:
+    try:
+        return p is not None and p.poll() is None
+    except Exception:
+        return False
+
+
+def _oc_pc_stop() -> dict:
+    """Close the terminal window(s) this dashboard started. The OpenCode session inside ends with
+    the window (the UI asks first). Console trees need taskkill /T /F; dead Popen objects are
+    dropped from the list."""
+    procs = [p for p in _OC_PC_PROCS if _oc_pc_alive(p)]
+    _OC_PC_PROCS[:] = procs
+    if not procs:
+        return {"ok": True, "message": "OpenCode-PC-Terminal war bereits aus."}
+    _taskkill([p.pid for p in procs], force=True)
+    deadline = time.time() + _OC_PC_STOP_WAIT
+    while time.time() < deadline and any(_oc_pc_alive(p) for p in procs):
+        time.sleep(0.2)
+    left = [p for p in procs if _oc_pc_alive(p)]
+    if left:
+        return {"ok": False, "message": f"OpenCode-PC-Terminal liess sich nicht schliessen (PID {left[0].pid})."}
+    _OC_PC_PROCS[:] = [p for p in _OC_PC_PROCS if _oc_pc_alive(p)]   # drop the closed windows
+    return {"ok": True, "message": "OpenCode-PC-Terminal gestoppt."}
+
+
+_OC_PC_STOP_WAIT = 5.0          # seconds to wait for the killed trees to disappear (tests shorten it)
+_OC_DESKTOP_STOP_WAIT = 5.0     # seconds between the graceful stop attempt and the forced one
+
+
+def _taskkill(pids: list[int], force: bool = False, timeout: int = 30) -> int:
+    args = ["taskkill.exe", "/PID", ",".join(str(p) for p in pids), "/T"]
+    if force:
+        args.append("/F")
+    code, _out = run(args, timeout=timeout)
+    return code
+
+
+def _pid_running(pid: int) -> bool:
+    try:
+        return any(int(p.get("ProcessId") or 0) == pid for p in processes())
+    except Exception:
+        return False
+
+
+def oc_desktop_state(procs: list[dict] | None = None) -> dict:
+    """Is the OpenCode desktop app running, and which service port does its newest log report?
+    Matched by executable path - the terminal CLI may also be named opencode.exe, the name alone
+    is not enough. The service port is random per app start, loopback-only, and read from the app
+    log: after an app update the log format may change, then the port stays None (the LED still
+    shows the app as running)."""
+    if procs is None:
+        procs = processes()
+    exe = str(OC_DESKTOP).casefold()
+    hits = [p for p in procs if str(p.get("ExecutablePath") or "").casefold() == exe]
+    return {"up": bool(hits), "port": _oc_desktop_port() if hits else None}
+
+
+def _oc_desktop_port() -> int | None:
+    try:
+        dirs = sorted((d for d in OC_DESKTOP_LOGS.iterdir() if d.is_dir()), key=lambda d: d.name)
+        if not dirs:
+            return None
+        text = (dirs[-1] / "main.log").read_text(encoding="utf-8", errors="replace")[-20000:]
+    except OSError:
+        return None
+    hits = re.findall(r"url: 'http://127\.0\.0\.1:(\d{2,5})'", text)
+    return int(hits[-1]) if hits else None
+
+
+def _oc_desktop_main_pid() -> int | None:
+    """PID of the app's main process (renderer/GPU children carry --type= in their command line)."""
+    exe = str(OC_DESKTOP).casefold()
+    hits = [p for p in processes() if str(p.get("ExecutablePath") or "").casefold() == exe]
+    mains = [p for p in hits if "--type=" not in str(p.get("CommandLine") or "")]
+    pool = mains or hits
+    if not pool:
+        return None
+    try:
+        return min(int(p.get("ProcessId") or 0) for p in pool) or None
+    except (TypeError, ValueError):
+        return None
+
+
+def act_opencode_desktop(kind: str, project: str | None = None) -> dict:
+    """OpenCode PC - Desktop row: start/stop the OpenCode desktop app. The app uses its own
+    configuration (like a double click today); the project pulldown is passed as a start argument
+    (best effort - the app may ignore it, especially when it already runs). Stopping the app ends
+    running assistant sessions inside it - the UI asks first, and AI Full Stop leaves the desktop
+    checkbox unchecked by default."""
+    if kind == "stop":
+        return _oc_desktop_stop()
+    if kind != "start":
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    if oc_desktop_state()["up"]:
+        return {"ok": True, "message": "OpenCode-Desktop laeuft bereits."}
+    if not OC_DESKTOP.is_file():
+        return {"ok": False, "message": f"Nicht gefunden: {OC_DESKTOP}"}
+    args: list[str] = []
+    projects = oc_pc_projects()
+    if projects:
+        proj = str(project or "").strip() or oc_pc_default()
+        if proj not in projects:            # only real subfolders of projects_root, never arbitrary paths
+            return {"ok": False, "message": "Ungueltige Eingabe."}
+        args = [str(OC_PC_ROOT / proj)]
+        _oc_pc_remember(proj)
+    try:
+        subprocess.Popen([str(OC_DESKTOP), *args], cwd=str(OC_DESKTOP.parent), close_fds=True)
+    except OSError as e:
+        return {"ok": False, "message": f"OpenCode-Desktop-Start fehlgeschlagen: {e}"}
+    if args:
+        return {"ok": True, "message": f"OpenCode-Desktop startet (Projekt: {Path(args[0]).name})."}
+    return {"ok": True, "message": "OpenCode-Desktop startet."}
+
+
+def _oc_desktop_stop() -> dict:
+    if not oc_desktop_state()["up"]:
+        return {"ok": True, "message": "OpenCode-Desktop war bereits aus."}
+    pid = _oc_desktop_main_pid()
+    if not pid:
+        return {"ok": True, "message": "OpenCode-Desktop war bereits aus."}   # quit between the two checks
+    _taskkill([pid])                        # graceful first: WM_CLOSE lets the app clean up
+    deadline = time.time() + _OC_DESKTOP_STOP_WAIT
+    while time.time() < deadline and _pid_running(pid):
+        time.sleep(0.25)
+    if _pid_running(pid):
+        _taskkill([pid], force=True)
+        time.sleep(0.5)
+    if _pid_running(pid):
+        return {"ok": False, "message": f"OpenCode-Desktop liess sich nicht stoppen (PID {pid})."}
+    return {"ok": True, "message": "OpenCode-Desktop gestoppt."}
 
 
 def act_searxng(kind: str = "restart") -> dict:
@@ -4481,61 +4709,77 @@ def act_power(kind: str) -> dict:
 
 
 
-def act_stop_all() -> dict:
-    """Gaming-Modus: alle AI-Dienste stoppen, falls sie laufen. Das Dashboard bleibt an."""
+def act_stop_all(desktop: bool = False, engines: bool = True, web: bool = True, phone: bool = True) -> dict:
+    """Gaming-Modus: alle AI-Dienste stoppen, die der UI-Dialog angekreuzt hat. Das Dashboard
+    bleibt an. Die Desktop-App ist opt-in (desktop=False): ihr Stopp beendet laufende
+    Assistenten-Sessions in der App - der Dialog hat sie deshalb standardmäßig abgewählt."""
     lines: list[str] = []
     ok = True
 
-    if service_status()["basalt"]["up"]:
-        r = act_basalt("stop", None)
-        if r.get("ok"):
-            lines.append("Basalt: gestoppt")
+    if engines:
+        if service_status()["basalt"]["up"]:
+            r = act_basalt("stop", None)
+            if r.get("ok"):
+                lines.append("Basalt: gestoppt")
+            else:
+                ok = False
+                lines.append("Basalt: Stopp fehlgeschlagen. " + (r.get("message") or ""))
         else:
-            ok = False
-            lines.append("Basalt: Stopp fehlgeschlagen. " + (r.get("message") or ""))
-    else:
-        lines.append("Basalt: war bereits aus")
+            lines.append("Basalt: war bereits aus")
 
-    st = strata_model()
-    if st.get("serving") or st.get("app_running"):
-        r = act_strata("stop")
-        if r.get("ok"):
-            lines.append("Strata: gestoppt")
+        st = strata_model()
+        if st.get("serving") or st.get("app_running"):
+            r = act_strata("stop")
+            if r.get("ok"):
+                lines.append("Strata: gestoppt")
+            else:
+                ok = False
+                lines.append("Strata: Stopp fehlgeschlagen. " + (r.get("message") or ""))
         else:
-            ok = False
-            lines.append("Strata: Stopp fehlgeschlagen. " + (r.get("message") or ""))
-    else:
-        lines.append("Strata: war bereits aus")
+            lines.append("Strata: war bereits aus")
 
-    if 4096 in listeners():
-        r = act_opencode("stop")
-        if r.get("ok"):
-            lines.append("OpenCode Phone: gestoppt")
+    if phone:
+        if 4096 in listeners():
+            r = act_opencode("stop")
+            if r.get("ok"):
+                lines.append("OpenCode Phone: gestoppt")
+            else:
+                ok = False
+                lines.append("OpenCode Phone: Stopp fehlgeschlagen. " + (r.get("message") or ""))
         else:
-            ok = False
-            lines.append("OpenCode Phone: Stopp fehlgeschlagen. " + (r.get("message") or ""))
-    else:
-        lines.append("OpenCode Phone: war bereits aus")
+            lines.append("OpenCode Phone: war bereits aus")
 
-    if 3000 in listeners():
-        r = act_owui("stop")
-        if r.get("ok"):
-            lines.append("Open WebUI: gestoppt")
+    if web:
+        if 3000 in listeners():
+            r = act_owui("stop")
+            if r.get("ok"):
+                lines.append("Open WebUI: gestoppt")
+            else:
+                ok = False
+                lines.append("Open WebUI: Stopp fehlgeschlagen. " + (r.get("message") or ""))
         else:
-            ok = False
-            lines.append("Open WebUI: Stopp fehlgeschlagen. " + (r.get("message") or ""))
-    else:
-        lines.append("Open WebUI: war bereits aus")
+            lines.append("Open WebUI: war bereits aus")
 
-    if 8888 in listeners():
-        r = act_searxng("stop")
-        if r.get("ok"):
-            lines.append("SearXNG: gestoppt")
+        if 8888 in listeners():
+            r = act_searxng("stop")
+            if r.get("ok"):
+                lines.append("SearXNG: gestoppt")
+            else:
+                ok = False
+                lines.append("SearXNG: Stopp fehlgeschlagen. " + (r.get("message") or ""))
         else:
-            ok = False
-            lines.append("SearXNG: Stopp fehlgeschlagen. " + (r.get("message") or ""))
-    else:
-        lines.append("SearXNG: war bereits aus")
+            lines.append("SearXNG: war bereits aus")
+
+    if desktop:
+        if oc_desktop_state()["up"]:
+            r = act_opencode_desktop("stop")
+            if r.get("ok"):
+                lines.append("OpenCode-Desktop: gestoppt")
+            else:
+                ok = False
+                lines.append("OpenCode-Desktop: Stopp fehlgeschlagen. " + (r.get("message") or ""))
+        else:
+            lines.append("OpenCode-Desktop: war bereits aus")
 
     distros = wsl_running_distros() if WSL_ENABLED else []
     if not WSL_ENABLED:
@@ -4572,11 +4816,16 @@ ACTIONS = {
     "opencode_start": lambda b: act_opencode("start"),
     "opencode_stop": lambda b: act_opencode("stop"),
     "opencode_restart": lambda b: act_opencode_restart(),
-    "opencode_pc_start": lambda b: act_opencode_pc("start", b.get("engine"), b.get("project")),
+    "opencode_phone_login": lambda b: act_opencode_phone_login(),
+    "opencode_pc_start": lambda b: act_opencode_pc("start", b.get("project")),
+    "opencode_pc_stop": lambda b: act_opencode_pc("stop"),
+    "opencode_desktop_start": lambda b: act_opencode_desktop("start", b.get("project")),
+    "opencode_desktop_stop": lambda b: act_opencode_desktop("stop"),
     "searxng_start": lambda b: act_searxng("start"),
     "searxng_restart": lambda b: act_searxng("restart"),
     "searxng_stop": lambda b: act_searxng("stop"),
-    "stop_all": lambda b: act_stop_all(),
+    "stop_all": lambda b: act_stop_all(desktop=bool(b.get("desktop")), engines=bool(b.get("engines", True)),
+                                       web=bool(b.get("web", True)), phone=bool(b.get("phone", True))),
     "model_start": act_model_start,
     "backup": lambda b: act_backup(b),
     "engine_unload": act_engine_unload,
@@ -4609,6 +4858,18 @@ def _oc_pc_plan(body: dict) -> list[str]:
     return [cmd]
 
 
+def _oc_desktop_plan(body: dict) -> list[str]:
+    """Dry-run plan for the OpenCode desktop row: the app exe, plus the project folder as start
+    argument when a project pulldown exists (the app may ignore it - it uses its own config)."""
+    cmd = f'"{OC_DESKTOP}"'
+    projects = oc_pc_projects()
+    if projects:
+        proj = str(body.get("project") or "").strip() or oc_pc_default()
+        if proj in projects:
+            cmd += f' "{OC_PC_ROOT / proj}"'
+    return [cmd]
+
+
 def dry_plan(name: str, body: dict | None = None) -> list[str]:
     """The predefined commands an action runs (shown in dry-run mode; nothing is executed)."""
     body = body or {}
@@ -4619,7 +4880,12 @@ def dry_plan(name: str, body: dict | None = None) -> list[str]:
         "opencode_start": [_ps_cmd(OC_START)],
         "opencode_stop": [_ps_cmd(OC_STOP)],
         "opencode_restart": [_ps_cmd(OC_STOP), _ps_cmd(OC_START)],
+        "opencode_phone_login": ["POST /api/pair auf den laufenden Phone-Server (Basic Auth aus der Passwort-Datei)",
+                                 "Dashboard zeigt Einmal-Link + QR-Code (5 Minuten gueltig, einmalig)"],
         "opencode_pc_start": _oc_pc_plan(body),
+        "opencode_pc_stop": ["taskkill.exe /PID <eigenes Terminal-Fenster> /T /F"],
+        "opencode_desktop_start": _oc_desktop_plan(body),
+        "opencode_desktop_stop": ["taskkill.exe /PID <OpenCode.exe> /T (erst normal, dann /F)"],
         "searxng_start": [_ps_cmd(SEARX_START)],
         "searxng_stop": [_ps_cmd(SEARX_STOP)],
         "searxng_restart": [_ps_cmd(SEARX_STOP), _ps_cmd(SEARX_START)],
@@ -4679,6 +4945,7 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Ungueltiger Pfad\.", "Invalid path."),
     (r"Pfad muss absolut sein\.", "Path must be absolute."),
     (r"Ordner nicht gefunden: ", "Folder not found: "),
+    (r"Passwort-Datei nicht gefunden: (.+) \(erwartet in (.+?)\)\.", r"Password file not found: \1 (expected in \2)."),
     (r"Datei nicht gefunden: ", "File not found: "),
     (r"Port muss eine Zahl zwischen 1 und 65535 sein\.", "Port must be a number between 1 and 65535."),
     (r"Port muss eine Zahl sein\.", "Port must be a number."),
@@ -4745,14 +5012,31 @@ MSG_EN: list[tuple[str, str]] = [
     (r"OpenCode-Phone-Server neu gestartet\.", "OpenCode Phone server restarted."),
     (r"OpenCode-Phone-Server gestartet\.", "OpenCode Phone server started."),
     (r"OpenCode-Phone-Server gestoppt\.", "OpenCode Phone server stopped."),
+    (r"OpenCode-Phone-Server laeuft nicht - bitte zuerst starten\.", "The OpenCode Phone server is not running - please start it first."),
+    (r"Der Phone-Server lauscht nur auf diesem PC - von einem Phone nicht erreichbar\.", "The phone server only listens on this PC - a phone cannot reach it."),
+    (r"Keine LAN-Adresse fuer den Link gefunden \(allowed_hosts pruefen\)\.", "No LAN address found for the link (check allowed_hosts)."),
+    (r"Passwort-Datei ist leer oder zu kurz\.", "The password file is empty or too short."),
+    (r"Der Phone-Server nimmt das Passwort aus der Datei nicht an\. Bitte OpenCode Phone neu starten\.", "The phone server does not accept the password from the file. Please restart OpenCode Phone."),
+    (r"Phone-Server lehnt den Link ab \(Code (-?\d+)\)\.", r"The phone server refused the link (code \1)."),
+    (r"Phone-Server antwortet nicht\.", "The phone server did not answer."),
+    (r"Anmeldelink bereit - 5 Minuten gueltig, einmalig nutzbar\.", "Login link ready - valid for 5 minutes, single use."),
     (r"Start fehlgeschlagen \(Code (-?\d+)\)\.", r"Start failed (code \1)."),
     (r"Port 4096 lauscht noch \(Code (-?\d+)\)\.", r"Port 4096 is still listening (code \1)."),
-    (r"OpenCode-PC \(Basalt\) startet in einem neuen Fenster\.", "OpenCode PC (Basalt) is starting in a new window."),
-    (r"OpenCode-PC \(Basalt\) startet in einem neuen Fenster \(Projekt: (.+)\)\.",
-     r"OpenCode PC (Basalt) is starting in a new window (project: \1)."),
+    (r"OpenCode-PC \((\w+)\) startet in einem neuen Fenster\.", r"OpenCode PC (\1) is starting in a new window."),
+    (r"OpenCode-PC \((\w+)\) startet in einem neuen Fenster \(Projekt: (.+)\)\.",
+     r"OpenCode PC (\1) is starting in a new window (project: \2)."),
     (r"Kein Modell laeuft - bitte zuerst ein Modell starten\.", "No model is running - please start a model first."),
     (r"OpenCode-PC-Startskript nicht gefunden: (\S+) \(erwartet in (.+?)\)\. Keine Vorlage vorhanden: das Skript muss im tools_dir liegen\.",
      r"OpenCode PC start script not found: \1 (expected in \2). No template exists: the script must be in tools_dir."),
+    (r"OpenCode-PC-Terminal war bereits aus\.", "OpenCode PC terminal was already off."),
+    (r"OpenCode-PC-Terminal gestoppt\.", "OpenCode PC terminal stopped."),
+    (r"OpenCode-PC-Terminal liess sich nicht schliessen \(PID (\d+)\)\.", r"OpenCode PC terminal could not be closed (PID \1)."),
+    (r"OpenCode-Desktop laeuft bereits\.", "OpenCode Desktop is already running."),
+    (r"OpenCode-Desktop startet \(Projekt: (.+)\)\.", r"OpenCode Desktop is starting (project: \1)."),
+    (r"OpenCode-Desktop startet\.", "OpenCode Desktop is starting."),
+    (r"OpenCode-Desktop gestoppt\.", "OpenCode Desktop stopped."),
+    (r"OpenCode-Desktop war bereits aus\.", "OpenCode Desktop was already off."),
+    (r"OpenCode-Desktop liess sich nicht stoppen \(PID (\d+)\)\.", r"OpenCode Desktop could not be stopped (PID \1)."),
     (r"SearXNG laeuft nicht\.", "SearXNG is not running."),
     (r"SearXNG laeuft bereits\.", "SearXNG is already running."),
     (r"SearXNG gestartet\.", "SearXNG started."),

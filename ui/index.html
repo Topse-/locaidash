@@ -135,6 +135,9 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .dlg-txt small{font-size:12px;color:var(--muted)}
 .dlg-note{font-size:12px;color:var(--muted);margin-top:10px}
 .dlg-btns{display:flex;gap:8px;margin-top:12px}.dlg-btns .btn{flex:1}
+/* one-tap phone login dialog: QR code + single-use link (Topse, 15.12.) */
+.oc-login-qr{display:flex;justify-content:center;margin:10px 0}.oc-login-qr svg{width:200px;height:200px}
+.oc-login-url{display:block;font-size:12px;color:var(--muted);word-break:break-all;text-align:center}
 .picker{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line2)}.picker .btn{width:100%}
 .est{font-size:12px;color:var(--muted);margin:-2px 0 6px;font-variant-numeric:tabular-nums}.est.bad{color:var(--amber)}
 .vbar{position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-bottom:8px;display:flex}
@@ -300,7 +303,7 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
   <div class="banners">
     <div class="banner b-warn" id="vramWarn" hidden>
       <div class="txt"><strong data-i18n="vram_warn_t">VRAM nach „AI Full Stop“ noch belegt</strong><span id="vramWarnTxt"></span></div>
-      <button class="btn btn-warn sm" type="button" data-act="stop_all" data-confirm="c_stop_all" data-i18n="again">Erneut stoppen</button>
+      <button class="btn btn-warn sm" type="button" data-act="stop_all" data-dlg="fsDlg" data-i18n="again">Erneut stoppen</button>
     </div>
     <div class="banner b-red" id="powerBanner" hidden>
       <div class="txt"><strong id="powerTxt"></strong></div>
@@ -357,7 +360,7 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
         <button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button>
       </div>
       <div>
-        <button class="fullstop" type="button" data-act="stop_all" data-confirm="c_stop_all">AI Full Stop</button>
+        <button class="fullstop" type="button" data-act="stop_all" data-dlg="fsDlg">AI Full Stop</button>
         <p class="stop-hint" data-i18n="stop_hint">Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen</p>
       </div>
     </div>
@@ -437,17 +440,24 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
           <button class="btn sm" type="button" data-act="searxng_restart" data-confirm="c_sx_restart" data-i18n="restart">Neustart</button>
           <button class="btn sm btn-red" type="button" data-act="searxng_stop" data-confirm="c_sx_stop" data-i18n="stop">Stoppen</button>
         </div></div>
+      <div class="svc-row" id="rowOcDesk" data-admin="1"><i class="led" id="dOcDesk"></i><div class="name">OpenCode PC · Desktop<small id="tOcDesk"></small></div>
+        <div class="acts">
+          <select id="ocDeskProject" aria-label="Projekt" hidden></select>
+          <button class="btn sm btn-green" type="button" data-act="opencode_desktop_start" data-project-sel="ocDeskProject" data-i18n="start">Starten</button>
+          <button class="btn sm btn-red" type="button" data-act="opencode_desktop_stop" data-dlg="ocDeskDlg" data-i18n="stop">Stoppen</button>
+        </div></div>
+      <div class="svc-row" id="rowOcPc" data-admin="1"><i class="led" id="dOcPc"></i><div class="name">OpenCode PC · Terminal<small id="tOcPc"></small></div>
+        <div class="acts">
+          <select id="ocPcProject" aria-label="Projekt" hidden></select>
+          <button class="btn sm btn-green" type="button" data-act="opencode_pc_start" data-project-sel="ocPcProject" data-i18n="start">Starten</button>
+          <button class="btn sm btn-red" type="button" data-act="opencode_pc_stop" data-dlg="ocTermDlg" data-i18n="stop">Stoppen</button>
+        </div></div>
       <div class="svc-row" id="rowOc"><i class="led" id="dOc"></i><div class="name">OpenCode Phone<small id="tOc"></small></div>
         <div class="acts">
+          <button class="btn sm btn-cyan" type="button" data-act="opencode_phone_login" data-i18n="oc_phone_login">Am Phone anmelden</button>
           <button class="btn sm btn-green" type="button" data-act="opencode_start" data-i18n="start">Starten</button>
           <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
           <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
-        </div></div>
-      <div class="svc-row" id="rowOcPc" data-admin="1"><div class="name">OpenCode PC</div>
-        <div class="acts">
-          <select id="ocPcEngine" aria-label="Engine"><option value="basalt">Basalt</option></select>
-          <select id="ocPcProject" aria-label="Projekt" hidden></select>
-          <button class="btn sm btn-green" type="button" data-act="opencode_pc_start" data-engine-sel="ocPcEngine" data-project-sel="ocPcProject" data-i18n="start">Starten</button>
         </div></div>
     </div>
 
@@ -661,6 +671,62 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
     </div>
   </div>
 </div>
+<!-- OpenCode stop dialogs: the red buttons ask first, with the session warning a plain
+     confirm() cannot carry. Go runs the action; cancel, backdrop and Escape just close. -->
+<div class="dlg-wrap" id="ocDeskDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ocDeskDlgT">
+    <h3 id="ocDeskDlgT" data-i18n="c_oc_desk">OpenCode PC · Desktop wirklich stoppen?</h3>
+    <div class="dlg-txt"><small data-i18n="c_oc_desk_d">Die App wird geschlossen. Läuft in der App eine Assistenten-Session – zum Beispiel dieser Chat –, endet sie damit.</small></div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="ocDeskDlgX" data-i18n="dlg_cancel">Abbrechen</button>
+      <button class="btn btn-red" type="button" id="ocDeskDlgGo" data-i18n="stop">Stoppen</button>
+    </div>
+  </div>
+</div>
+<div class="dlg-wrap" id="ocTermDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ocTermDlgT">
+    <h3 id="ocTermDlgT" data-i18n="c_oc_term">OpenCode PC · Terminal wirklich stoppen?</h3>
+    <div class="dlg-txt"><small data-i18n="c_oc_term_d">Es wird nur das Terminal-Fenster geschlossen, das das Dashboard gestartet hat. Läuft darin eine OpenCode-Sitzung, endet sie damit.</small></div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="ocTermDlgX" data-i18n="dlg_cancel">Abbrechen</button>
+      <button class="btn btn-red" type="button" id="ocTermDlgGo" data-i18n="stop">Stoppen</button>
+    </div>
+  </div>
+</div>
+<!-- AI Full Stop dialog: what should be stopped? The desktop app is opt-in - stopping it ends
+     running assistant sessions in the app (e.g. this chat), so its checkbox starts unchecked. -->
+<div class="dlg-wrap" id="fsDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="fsDlgT">
+    <h3 id="fsDlgT" data-i18n="fs_t">Wirklich alles stoppen?</h3>
+    <label class="dlg-row"><input type="checkbox" id="fsEngines" checked>
+      <span class="dlg-txt"><b data-i18n="fs_engines">Basalt und Strata stoppen</b><small data-i18n="fs_engines_d">Modelle werden entladen.</small></span></label>
+    <label class="dlg-row"><input type="checkbox" id="fsWeb" checked>
+      <span class="dlg-txt"><b data-i18n="fs_web">Open WebUI und SearXNG stoppen</b></span></label>
+    <label class="dlg-row"><input type="checkbox" id="fsPhone" checked>
+      <span class="dlg-txt"><b data-i18n="fs_phone">OpenCode-Phone-Server stoppen</b><small data-i18n="fs_phone_d">Port 4096.</small></span></label>
+    <label class="dlg-row"><input type="checkbox" id="fsDesktop">
+      <span class="dlg-txt"><b data-i18n="fs_desktop">OpenCode PC · Desktop stoppen</b><small data-i18n="fs_desktop_d">Auch laufende Assistenten-Sessions (z. B. dieser Chat) laufen damit nicht weiter.</small></span></label>
+    <p class="dlg-note" data-i18n="fs_note">Die Desktop-Zeile ist standardmäßig nicht angehakt – nur ankreuzen, wenn die App wirklich stoppen soll.</p>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="fsDlgX" data-i18n="dlg_cancel">Abbrechen</button>
+      <button class="btn btn-red" type="button" id="fsDlgGo" data-i18n="stop">Stoppen</button>
+    </div>
+  </div>
+</div>
+<!-- One-tap phone login (Idee Topse, 15.12.): the dashboard created a single-use link on the
+     OpenCode Phone server. On the phone: tap "Open here". On the PC: scan the QR with the phone. -->
+<div class="dlg-wrap" id="ocLoginDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ocLoginDlgT">
+    <h3 id="ocLoginDlgT" data-i18n="oc_login_t">Am Phone anmelden</h3>
+    <div class="oc-login-qr" id="ocLoginQr"></div>
+    <a class="oc-login-url" id="ocLoginLink" href="#" target="_blank" rel="noopener noreferrer"></a>
+    <p class="dlg-note" data-i18n="oc_login_hint">Der Link gilt 5 Minuten und nur einmal. Auf dem PC: QR-Code mit dem Phone scannen. Auf dem Phone: „Hier öffnen“ tippen.</p>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="ocLoginDlgX" data-i18n="oc_login_close">Schließen</button>
+      <a class="btn btn-cyan" id="ocLoginGo" href="#" target="_blank" rel="noopener noreferrer" data-i18n="oc_login_open">Hier öffnen</a>
+    </div>
+  </div>
+</div>
 <script nonce="__NONCE__">
 (function(){
 "use strict";
@@ -678,11 +744,21 @@ const I18N = {
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
   vram_warn:"Noch {u} von {t} GB belegt. Prüfe, ob ein Prozess hängt, bevor du spielst.",
   pw_restart:"Neustart in {s} s",pw_shutdown:"Herunterfahren in {s} s",busy:"Aktion läuft …",working:"Läuft …",
-  c_stop_all:"AI Full Stop: alle AI-Dienste stoppen? Gestoppt werden, falls sie laufen: Basalt, Strata, OpenCode Phone, Open WebUI und SearXNG (bei aktiviertem WSL-Modul auch WSL). locAIdash bleibt an.",
   c_basalt_stop:"Basalt wirklich stoppen?",c_strata_start:"Strata starten? Das kann einige Minuten dauern.",c_strata_stop:"Strata wirklich stoppen?",
   c_owui_restart:"Open WebUI neu starten? Laufende Chats werden kurz unterbrochen.",c_owui_stop:"Open WebUI wirklich stoppen?",
   c_sx_restart:"SearXNG neu starten? Die Websuche ist kurz weg.",c_sx_stop:"SearXNG wirklich stoppen? Die Websuche ist dann weg.",
   c_oc_stop:"OpenCode-Phone-Server stoppen?",c_oc_restart:"OpenCode-Phone-Server neu starten?",
+  oc_phone_login:"Am Phone anmelden",oc_login_t:"Am Phone anmelden",oc_login_open:"Hier öffnen",oc_login_close:"Schließen",
+  oc_login_hint:"Der Link gilt 5 Minuten und nur einmal. Auf dem PC: QR-Code mit dem Phone scannen. Auf dem Phone: „Hier öffnen“ tippen.",
+  oc_login_ok:"Anmeldelink erstellt.",
+  c_oc_desk:"OpenCode PC · Desktop wirklich stoppen?",
+  c_oc_desk_d:"Die App wird geschlossen. Läuft in der App eine Assistenten-Session – zum Beispiel dieser Chat –, endet sie damit.",
+  c_oc_term:"OpenCode PC · Terminal wirklich stoppen?",
+  c_oc_term_d:"Es wird nur das Terminal-Fenster geschlossen, das das Dashboard gestartet hat. Läuft darin eine OpenCode-Sitzung, endet sie damit.",
+  fs_t:"Wirklich alles stoppen?",fs_engines:"Basalt und Strata stoppen",fs_engines_d:"Modelle werden entladen.",
+  fs_web:"Open WebUI und SearXNG stoppen",fs_phone:"OpenCode-Phone-Server stoppen",fs_phone_d:"Port 4096.",
+  fs_desktop:"OpenCode PC · Desktop stoppen",fs_desktop_d:"Auch laufende Assistenten-Sessions (z. B. dieser Chat) laufen damit nicht weiter.",
+  fs_note:"Die Desktop-Zeile ist standardmäßig nicht angehakt – nur ankreuzen, wenn die App wirklich stoppen soll.",
   l_green:"läuft · antwortet",l_amber:"Port offen · antwortet nicht",c_standby:"PC jetzt in den Standby schicken?",c_restart:"PC neu starten? (30 s Vorlauf)",
   c_shutdown:"PC herunterfahren? (30 s Vorlauf)",sp_no_engine:"Kein Modell geladen, Speed-Test nicht möglich.",sp_busy:"Speed-Test läuft bereits.",
   sp_fail:"Speed-Test fehlgeschlagen: {m}",sp_ok:"Speed-Test {e}: {v} tok/s ({n} Tokens, erstes Token nach {f} ms)",approx:" · geschätzt",
@@ -751,11 +827,21 @@ const I18N = {
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
   vram_warn:"Still {u} of {t} GB in use. Check for a stuck process before gaming.",
   pw_restart:"Restart in {s} s",pw_shutdown:"Shutdown in {s} s",busy:"Action running …",working:"Working …",
-  c_stop_all:"AI Full Stop: stop all AI services? Stops, if running: Basalt, Strata, OpenCode Phone, Open WebUI and SearXNG (and WSL if the WSL module is enabled). locAIdash stays on.",
   c_basalt_stop:"Really stop Basalt?",c_strata_start:"Start Strata? This can take a few minutes.",c_strata_stop:"Really stop Strata?",
   c_owui_restart:"Restart Open WebUI? Running chats are briefly interrupted.",c_owui_stop:"Really stop Open WebUI?",
   c_sx_restart:"Restart SearXNG? Web search is briefly unavailable.",c_sx_stop:"Really stop SearXNG? Web search will be unavailable.",
   c_oc_stop:"Stop the OpenCode Phone server?",c_oc_restart:"Restart the OpenCode Phone server?",
+  oc_phone_login:"Sign in on phone",oc_login_t:"Sign in on the phone",oc_login_open:"Open here",oc_login_close:"Close",
+  oc_login_hint:"The link is valid for 5 minutes and works once. On the PC: scan the QR code with the phone. On the phone: tap “Open here”.",
+  oc_login_ok:"Login link created.",
+  c_oc_desk:"Really stop OpenCode PC · Desktop?",
+  c_oc_desk_d:"The app will close. Any assistant session running in the app – such as this chat – ends with it.",
+  c_oc_term:"Really stop OpenCode PC · Terminal?",
+  c_oc_term_d:"Only the terminal window this dashboard started is closed. An OpenCode session running in it ends with the window.",
+  fs_t:"Really stop everything?",fs_engines:"Stop Basalt and Strata",fs_engines_d:"Models are unloaded.",
+  fs_web:"Stop Open WebUI and SearXNG",fs_phone:"Stop the OpenCode Phone server",fs_phone_d:"Port 4096.",
+  fs_desktop:"Stop OpenCode PC · Desktop",fs_desktop_d:"Running assistant sessions (e.g. this chat) do not continue either.",
+  fs_note:"The desktop row is unchecked by default – only tick it when the app should really stop.",
   l_green:"running · responding",l_amber:"port open · not responding",c_standby:"Put the PC to sleep now?",c_restart:"Restart the PC? (30 s delay)",
   c_shutdown:"Shut down the PC? (30 s delay)",sp_no_engine:"No model loaded, speed test not possible.",sp_busy:"Speed test already running.",
   sp_fail:"Speed test failed: {m}",sp_ok:"Speed test {e}: {v} tok/s ({n} tokens, first token after {f} ms)",approx:" · estimated",
@@ -933,6 +1019,16 @@ function renderS(s){
     $(d).classList.toggle("on", l === "green"); $(d).classList.toggle("amber", l === "amber");
     $(d).title = l; $(tx).textContent = l === "green" ? t("l_green") : l === "amber" ? t("l_amber") + (o.http ? " (HTTP " + o.http + ")" : "") : t("stopped");
   });
+  // OpenCode rows: desktop app (service port read from its log) and the terminal window(s)
+  // this dashboard started - only those are ever closed by Stoppen
+  const ocd = sv.opencode_desktop || {}, ocp = sv.opencode_pc || {};
+  const dD = $("dOcDesk"), dT = $("dOcPc");
+  dD.classList.toggle("on", !!ocd.up); dD.title = ocd.up ? t("running") : t("stopped");
+  $("tOcDesk").textContent = ocd.up ? t("running") + (ocd.port ? " · Port " + ocd.port : "") : t("stopped");
+  dT.classList.toggle("on", !!ocp.up); dT.title = ocp.up ? t("running") : t("stopped");
+  $("tOcPc").textContent = ocp.up ? t("running") : t("stopped");
+  if (ocd.up) n++;                       // the two OpenCode-PC rows count like the service rows
+  if (ocp.up) n++;
   $("hServices").textContent = t("n_running", {n});
   // status
   document.querySelectorAll(".wslrow").forEach(x => x.hidden = !BOOT.wsl);   // WSL is an optional module (config wsl.enabled)
@@ -1214,25 +1310,77 @@ async function pollS(force){
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollM(); pollS(); } });
 setInterval(pollM, 2500); setInterval(pollS, 10000);
 
-document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("click", async () => {
-  const act = btn.dataset.act, ck = btn.dataset.confirm;
-  if (ck && !confirm(t(ck))) return;
-  const body = {action: act}; if (btn.dataset.model) body.model = $("bmodel").value;
-  if (btn.dataset.engineSel) body.engine = $(btn.dataset.engineSel).value;
-  if (btn.dataset.projectSel) body.project = $(btn.dataset.projectSel).value;
+async function actRun(act, body, btn){
   msg(t("working")); btn.disabled = true;
   try { const r = await api("/api/action", body); msg(r.message || JSON.stringify(r), r.ok); }
   catch(e) { msg(t("err_conn"), false); }
   finally { btn.disabled = false; pollM(); pollS(true); if (act === "backup") loadBackup(); }
-}));
-const ocPcProj = $("ocPcProject");   // project pulldown: filled from opencode_pc.projects_root (BOOT), hidden when not configured
-if (ocPcProj && (BOOT.ocpc_projects || []).length) {
-  const ps = BOOT.ocpc_projects;
-  ps.forEach(p => { const o = document.createElement("option"); o.value = p; o.textContent = p; ocPcProj.appendChild(o); });
-  if (ps.includes(BOOT.ocpc_project)) ocPcProj.value = BOOT.ocpc_project;
-  ocPcProj.setAttribute("aria-label", t("proj"));
-  ocPcProj.hidden = false;
 }
+function actBody(btn){
+  const body = {action: btn.dataset.act};
+  if (btn.dataset.model) body.model = $("bmodel").value;
+  if (btn.dataset.projectSel) body.project = $(btn.dataset.projectSel).value;
+  return body;
+}
+document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("click", () => {
+  const act = btn.dataset.act, ck = btn.dataset.confirm;
+  if (act === "opencode_phone_login") { ocLoginRun(btn); return; }   // own flow: link + QR dialog
+  if (btn.dataset.dlg) { ocDlgOpen(btn.dataset.dlg, act, btn); return; }   // dialog asks first (with the warning)
+  if (ck && !confirm(t(ck))) return;
+  actRun(act, actBody(btn), btn);
+}));
+// OpenCode stop dialogs (desktop / terminal) + AI Full Stop checkbox dialog: the pending
+// action runs when Go is pressed; cancel, backdrop click and Escape just close the dialog.
+let ocPending = null;
+function ocDlgOpen(id, act, btn){
+  ocPending = {act: act, btn: btn};
+  if (id === "fsDlg") { $("fsEngines").checked = true; $("fsWeb").checked = true; $("fsPhone").checked = true; $("fsDesktop").checked = false; }
+  $(id).hidden = false;
+}
+function ocDlgClose(id){ $(id).hidden = true; ocPending = null; }
+[["ocDeskDlg", "ocDeskDlgX", "ocDeskDlgGo"], ["ocTermDlg", "ocTermDlgX", "ocTermDlgGo"]].forEach(([id, x, go]) => {
+  $(x).addEventListener("click", () => ocDlgClose(id));
+  $(id).addEventListener("click", e => { if (e.target === $(id)) ocDlgClose(id); });
+  $(go).addEventListener("click", () => { const p = ocPending; ocDlgClose(id); if (p) actRun(p.act, {action: p.act}, p.btn); });
+});
+$("fsDlgX").addEventListener("click", () => ocDlgClose("fsDlg"));
+$("fsDlg").addEventListener("click", e => { if (e.target === $("fsDlg")) ocDlgClose("fsDlg"); });
+// One-tap phone login: the action returns a single-use link (+ QR). On the phone the user taps
+// "Open here"; on the PC the QR code is scanned with the phone. X, backdrop and Escape just close.
+async function ocLoginRun(btn){
+  btn.disabled = true; msg(t("working"));
+  try {
+    const r = await api("/api/action", {action: "opencode_phone_login"});
+    if (r.ok && r.url) {
+      $("ocLoginQr").innerHTML = r.qr || "";
+      $("ocLoginLink").href = r.url; $("ocLoginLink").textContent = r.url;
+      $("ocLoginGo").href = r.url;
+      $("ocLoginDlg").hidden = false;
+      msg(t("oc_login_ok"));
+    } else msg(r.message || t("err_conn"), !!r.ok);
+  } catch(e) { msg(t("err_conn"), false); }
+  finally { btn.disabled = false; pollM(); pollS(true); }
+}
+$("ocLoginDlgX").addEventListener("click", () => ocDlgClose("ocLoginDlg"));
+$("ocLoginDlg").addEventListener("click", e => { if (e.target === $("ocLoginDlg")) ocDlgClose("ocLoginDlg"); });
+$("fsDlgGo").addEventListener("click", () => {
+  const p = ocPending; ocDlgClose("fsDlg");
+  if (p) actRun("stop_all", {action: "stop_all", engines: $("fsEngines").checked, web: $("fsWeb").checked,
+                             phone: $("fsPhone").checked, desktop: $("fsDesktop").checked}, p.btn);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") ["ocDeskDlg", "ocTermDlg", "fsDlg", "ocLoginDlg"].forEach(id => { if (!$(id).hidden) ocDlgClose(id); }); });
+// project pulldowns (terminal + desktop row): filled from opencode_pc.projects_root (BOOT), hidden
+// when not configured. Both show the same project and stay in sync - the choice is remembered
+// on the server, so phone and dashboard preselect the same project.
+["ocPcProject", "ocDeskProject"].forEach(id => {
+  const sel = $(id); if (!sel || !(BOOT.ocpc_projects || []).length) return;
+  const ps = BOOT.ocpc_projects;
+  ps.forEach(p => { const o = document.createElement("option"); o.value = p; o.textContent = p; sel.appendChild(o); });
+  if (ps.includes(BOOT.ocpc_project)) sel.value = BOOT.ocpc_project;
+  sel.setAttribute("aria-label", t("proj"));
+  sel.hidden = false;
+  sel.addEventListener("change", () => { ["ocPcProject", "ocDeskProject"].forEach(x => { const s2 = $(x); if (s2) s2.value = sel.value; }); });
+});
 $("speedBtn").addEventListener("click", async () => {
   const b = $("speedBtn"); b.disabled = true; msg(t("working"));
   try {
@@ -1284,9 +1432,11 @@ $("exLock").addEventListener("change", async function(){
 // sources: hide disabled ones, apply the chosen order
 (function(){
   const S = BOOT.sources || {}, off = new Set(S.disabled || []);
-  const map = {basalt: ["engBasalt"], strata: ["engStrata"], owui: ["rowOwui"], searxng: ["rowSx"], opencode: ["rowOc", "rowOcPc"]};
+  const map = {basalt: ["engBasalt"], strata: ["engStrata"], owui: ["rowOwui"], searxng: ["rowSx"], opencode: ["rowOcDesk", "rowOcPc", "rowOc"]};
   Object.keys(map).forEach(k => { if (off.has(k)) map[k].forEach(id => { const e = $(id); if (e) e.hidden = true; }); });
-  (S.order || []).forEach(k => { const e = $(map[k] && map[k][0]); if (e && e.id.startsWith("row")) e.parentNode.appendChild(e); });
+  // all rows of a source group move together (keeping their order inside the group),
+  // otherwise a multi-row group like OpenCode would be split by the reordering
+  (S.order || []).forEach(k => { (map[k] || []).forEach(id => { const e = $(id); if (e && e.id.startsWith("row")) e.parentNode.appendChild(e); }); });
   const eo = (S.order || []).filter(k => k === "basalt" || k === "strata");
   if (eo[0] === "strata") { const b = $("engBasalt"), s = $("engStrata"); b.parentNode.insertBefore(s, b); }
 })();

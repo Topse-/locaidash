@@ -79,11 +79,16 @@ class T(unittest.TestCase):
         self.assertEqual(st["opencode"]["http"], 200)
         self.assertEqual(st["opencode"]["light"], "green")
         self.assertIn("http://192.0.2.93:4096/", urls)
+        # OpenCode rows report their own state: desktop app (no matching process here) and the
+        # terminal windows this dashboard started (none tracked) - both off
+        self.assertEqual(st["opencode_desktop"], {"up": False, "port": None})
+        self.assertEqual(st["opencode_pc"], {"up": False})
 
     def test_roles(self):
         self.assertTrue(L.role_allows("admin", "power_shutdown"))
         for a in ("power_shutdown", "backup", "owui_restart", "stop_all", "basalt_start", "model_start",
-                  "searxng_start", "opencode_pc_start", "speedtest"):
+                  "searxng_start", "opencode_pc_start", "opencode_pc_stop", "opencode_desktop_start",
+                  "opencode_desktop_stop", "speedtest"):
             self.assertFalse(L.role_allows("family", a), a)
         L.FAMILY_CAN_START_MODELS = True
         try:
@@ -121,6 +126,7 @@ class T(unittest.TestCase):
         L._oc_pc_model = lambda: {"engine": "basalt", "name": "Qwen4-35B-A3B"}
         try:
             for name in ("owui_restart", "searxng_restart", "searxng_start", "opencode_restart", "opencode_pc_start",
+                         "opencode_pc_stop", "opencode_desktop_start", "opencode_desktop_stop",
                          "power_shutdown", "strata_stop", "stop_all"):
                 r = L.run_action(name, {}, "test")
                 self.assertTrue(r.get("dry_run"), name)
@@ -128,12 +134,15 @@ class T(unittest.TestCase):
             r = L.run_action("owui_restart", {}, "test")
             self.assertEqual(len(r["plan"]), 2)
             self.assertIn("-File", r["plan"][1])
-            r = L.run_action("opencode_pc_start", {"engine": "basalt"}, "test")
+            r = L.run_action("opencode_pc_start", {}, "test")
             self.assertTrue(r.get("dry_run"))
             self.assertEqual(len(r["plan"]), 1)
             self.assertIn("Basalt-opencode.ps1", r["plan"][0])
             self.assertIn('-Engine "basalt"', r["plan"][0])
             self.assertIn('-Modell "Qwen4-35B-A3B"', r["plan"][0])
+            r = L.run_action("opencode_desktop_start", {}, "test")
+            self.assertTrue(r.get("dry_run"))
+            self.assertEqual(len(r["plan"]), 1)
         finally:
             L._oc_pc_model = saved_model
 
@@ -1698,12 +1707,18 @@ class WindowsCore(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp(prefix="core-", dir=TMP))
         self.saved = {k: getattr(L, k) for k in ("OC_START", "OC_STOP", "OC_PC_BASALT", "SEARX_START", "SEARX_STOP",
                                                  "STRATA_STOP", "listeners", "spawn_watched", "ps_file", "_script_cmd", "_pc_spawn",
-                                                 "OWUI_POLL", "LOG_DIR", "OC_PC_ROOT", "OC_PC_DEFAULT", "OC_PC_STATE", "_oc_pc_model")}
+                                                 "OWUI_POLL", "LOG_DIR", "OC_PC_ROOT", "OC_PC_DEFAULT", "OC_PC_STATE", "_oc_pc_model",
+                                                 "OC_DESKTOP", "OC_DESKTOP_LOGS", "_OC_PC_PROCS", "_OC_PC_STOP_WAIT",
+                                                 "_OC_DESKTOP_STOP_WAIT", "_taskkill", "_pid_running", "oc_desktop_state",
+                                                 "_oc_desktop_main_pid", "_oc_desktop_port")}
         L.OC_START, L.OC_STOP = self.d / "OpenCode-Server-start.ps1", self.d / "OpenCode-Server-stop.ps1"
         L.OC_PC_BASALT = self.d / "Basalt-opencode.ps1"
         L.SEARX_START, L.SEARX_STOP = self.d / "SearXNG-start.ps1", self.d / "SearXNG-stop.ps1"
         L.STRATA_STOP = self.d / "Strata-stop.ps1"
         L.OC_PC_ROOT, L.OC_PC_DEFAULT, L.OC_PC_STATE = None, "", self.d / "opencode-pc.json"
+        L.OC_DESKTOP = self.d / "ai.opencode.desktop" / "OpenCode.exe"     # never the real app
+        L.OC_DESKTOP_LOGS = self.d / "oc-desktop-logs"
+        L._OC_PC_PROCS = []
         L.listeners = lambda: {}
         L.OWUI_POLL = 0.05
         L.LOG_DIR = self.d
@@ -1753,14 +1768,26 @@ class WindowsCore(unittest.TestCase):
 
     def test_early_exit_shows_code_and_log(self):
         L.OC_START.write_text("# fake", encoding="utf-8")
-        L._script_cmd = lambda script: [sys.executable, "-c", "import sys; print('boom-detail'); sys.exit(7)"]
+        L._script_cmd = lambda script: [sys.executable, "-c", "import sys; print('boom-detail'); sys.exit(5)"]
         L.spawn_watched = self.saved["spawn_watched"]
         t0 = time.time()
         r = L.act_opencode("start")
         self.assertLess(time.time() - t0, 15)
         self.assertFalse(r["ok"])
-        self.assertIn("Code 7", r["message"])
+        self.assertIn("Code 5", r["message"])
         self.assertIn("boom-detail", r["message"])
+
+    def test_opencode_no_model_exit7_shows_clean_message(self):
+        # The phone start script exits 7 when no model runs; the dashboard then shows the same
+        # clean message as the OpenCode-PC row (not the generic "script died with code N").
+        L.OC_START.write_text("# fake", encoding="utf-8")
+        L._script_cmd = lambda script: [sys.executable, "-c",
+                                        "import sys; print('ERROR (exit 7): no model is running'); sys.exit(7)"]
+        L.spawn_watched = self.saved["spawn_watched"]
+        r = L.act_opencode("start")
+        self.assertFalse(r["ok"])
+        self.assertIn("Kein Modell laeuft - bitte zuerst ein Modell starten.", r["message"])
+        self.assertIn("No model is running - please start a model first.", L.tr(r["message"], "en"))
 
     def test_success_when_port_opens(self):
         L.SEARX_START.write_text("# fake", encoding="utf-8")
@@ -1798,23 +1825,34 @@ class WindowsCore(unittest.TestCase):
 
     def test_opencode_pc_start(self):
         spawned = []
-        L._pc_spawn = lambda *a: spawned.append(a)
-        r = L.act_opencode_pc("start", "basalt")
+
+        class FakePopen:                       # the dashboard tracks the window via the Popen
+            pid = 4242
+
+            def poll(self):
+                return None
+
+        L._pc_spawn = lambda *a: spawned.append(a) or FakePopen()
+        r = L.act_opencode_pc("start")
         self.assertFalse(r["ok"])            # fail fast, but never point to templates/ (none exist)
         self.assertIn("nicht gefunden", r["message"])
         self.assertIn("Basalt-opencode.ps1", r["message"])
         self.assertNotIn("templates/", r["message"])
         self.assertEqual(spawned, [])
-        for bad in ("strata", "owui", None):   # Basalt is the only engine for this row
-            r = L.act_opencode_pc("start", bad)
+        for bad in ("stopx", "restart", None, ""):   # only "start" and "stop" exist on this row
+            r = L.act_opencode_pc(bad)
             self.assertFalse(r["ok"])
             self.assertEqual(r["message"], "Ungueltige Eingabe.")
-        self.assertFalse(L.act_opencode_pc("stop", "basalt")["ok"])
+        # stop without a tracked window: nothing to close, reported as already off
+        r = L.act_opencode_pc("stop")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["message"], "OpenCode-PC-Terminal war bereits aus.")
+        self.assertEqual(L.tr(r["message"], "en"), "OpenCode PC terminal was already off.")
         # script present: fire-and-forget in a visible window, no port waiting, no -Projekt
         # (opencode_pc.projects_root not configured -> the script's folder dialog stays, as before);
-        # the fresh model check passes -Engine/-Modell to the script
+        # engine+model come from the fresh model check (no engine pulldown on this row)
         (self.d / "Basalt-opencode.ps1").write_text("# fake", encoding="utf-8")
-        r = L.act_opencode_pc("start", "basalt")
+        r = L.act_opencode_pc("start")
         self.assertTrue(r["ok"], r)
         self.assertEqual(r["message"], "OpenCode-PC (Basalt) startet in einem neuen Fenster.")
         self.assertEqual(len(spawned), 1)
@@ -1822,22 +1860,177 @@ class WindowsCore(unittest.TestCase):
                                       "-Modell", "Qwen4-35B-A3B"))
         self.assertEqual(spawned[0][0].name, "Basalt-opencode.ps1")
         self.assertIn("OpenCode PC (Basalt) is starting in a new window.", L.tr(r["message"], "en"))
+        self.assertEqual(len(L._OC_PC_PROCS), 1)                     # window is tracked for Stoppen
         # no model runs anywhere: refuse and start nothing (engine/model start stays with the rows)
         n = len(spawned)
         L._oc_pc_model = lambda: None
-        r = L.act_opencode_pc("start", "basalt")
+        r = L.act_opencode_pc("start")
         self.assertFalse(r["ok"])
         self.assertEqual(r["message"], "Kein Modell laeuft - bitte zuerst ein Modell starten.")
         self.assertIn("No model is running", L.tr(r["message"], "en"))
         self.assertEqual(len(spawned), n)
-        # basalt still loading: -Engine without -Modell
+        # basalt still loading: -Engine without -Modell; strata engine is accepted too (automatik)
         L._oc_pc_model = lambda: {"engine": "basalt", "name": None}
-        r = L.act_opencode_pc("start", "basalt")
+        r = L.act_opencode_pc("start")
         self.assertTrue(r["ok"], r)
         self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt"))
+        L._oc_pc_model = lambda: {"engine": "strata", "name": "m1"}
+        r = L.act_opencode_pc("start")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["message"], "OpenCode-PC (Strata) startet in einem neuen Fenster.")
+        self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "strata", "-Modell", "m1"))
         en = L.tr("OpenCode-PC-Startskript nicht gefunden: Basalt-opencode.ps1 (erwartet in X). "
                   "Keine Vorlage vorhanden: das Skript muss im tools_dir liegen.", "en")
         self.assertIn("No template exists", en)
+
+    def test_opencode_pc_stop(self):
+        # Stoppen closes only the windows this dashboard started - and only those
+        class FakePopen:
+            def __init__(self, pid, dead=False):
+                self.pid, self._dead = pid, dead
+
+            def poll(self):
+                return 0 if self._dead else None
+
+        L._OC_PC_STOP_WAIT = 0.05
+        killed = []
+        L._taskkill = lambda pids, force=False, timeout=30: killed.append((pids, force)) or 0
+        # already-dead windows are dropped, nothing killed
+        L._OC_PC_PROCS[:] = [FakePopen(11, dead=True)]
+        r = L.act_opencode_pc("stop")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["message"], "OpenCode-PC-Terminal war bereits aus.")
+        self.assertEqual(killed, [])
+        self.assertEqual(L._OC_PC_PROCS, [])
+        # live window: force-kill the tree, wait until gone, report stopped
+        p = FakePopen(22)
+        L._OC_PC_PROCS[:] = [p]
+        L._taskkill = lambda pids, force=False, timeout=30: (killed.append((pids, force)), setattr(p, "_dead", True))[0]
+        r = L.act_opencode_pc("stop")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["message"], "OpenCode-PC-Terminal gestoppt.")
+        self.assertEqual(L.tr(r["message"], "en"), "OpenCode PC terminal stopped.")
+        self.assertEqual(killed, [([22], True)])
+        self.assertEqual(L._OC_PC_PROCS, [])
+        # a window that survives the kill: reported as failure, kept out of the list only when dead
+        p2 = FakePopen(33)
+        L._OC_PC_PROCS[:] = [p2]
+        r = L.act_opencode_pc("stop")
+        self.assertFalse(r["ok"])
+        self.assertIn("liess sich nicht schliessen", r["message"])
+        self.assertIn("PID 33", r["message"])
+        self.assertEqual(L._OC_PC_PROCS, [p2])
+
+    def test_opencode_desktop_state(self):
+        # state is matched by executable path - the terminal CLI can also be named opencode.exe
+        exe = str(L.OC_DESKTOP)
+        procs = [{"ProcessId": 7, "Name": "OpenCode.exe", "ExecutablePath": exe.upper()},   # case-insensitive
+                 {"ProcessId": 8, "Name": "opencode.exe", "ExecutablePath": r"C:\other\opencode.exe"}]
+        st = L.oc_desktop_state(procs)
+        self.assertTrue(st["up"])
+        self.assertIsNone(st["port"])                       # no log folder yet
+        self.assertFalse(L.oc_desktop_state(procs[1:])["up"])
+        self.assertFalse(L.oc_desktop_state([])["up"])
+        # port: the newest log folder wins (names sort like timestamps)
+        newer = self.d / "oc-desktop-logs" / "2026-12-15T10-00-00"
+        newer.mkdir(parents=True)
+        (newer / "main.log").write_text("start\nurl: 'http://127.0.0.1:28894'\n", encoding="utf-8")
+        older = self.d / "oc-desktop-logs" / "2026-12-14T10-00-00"
+        older.mkdir()
+        (older / "main.log").write_text("url: 'http://127.0.0.1:1111'\n", encoding="utf-8")
+        self.assertEqual(L._oc_desktop_port(), 28894)
+        # main pid: renderer/GPU children (--type=) never count, only the app itself
+        real_procs = L.processes
+        try:
+            L.processes = lambda: [{"ProcessId": 9, "Name": "OpenCode.exe", "ExecutablePath": exe,
+                                    "CommandLine": f'"{exe}" --type=renderer'},
+                                   {"ProcessId": 5, "Name": "OpenCode.exe", "ExecutablePath": exe,
+                                    "CommandLine": f'"{exe}"'}]
+            self.assertEqual(L._oc_desktop_main_pid(), 5)
+        finally:
+            L.processes = real_procs
+
+    def test_opencode_desktop(self):
+        # guards: missing exe, already running, unknown kind - nothing is ever spawned here
+        r = L.act_opencode_desktop("start")
+        self.assertFalse(r["ok"])
+        self.assertIn("Nicht gefunden", r["message"])
+        L.oc_desktop_state = lambda procs=None: {"up": True, "port": 1234}
+        r = L.act_opencode_desktop("start")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["message"], "OpenCode-Desktop laeuft bereits.")
+        self.assertEqual(L.tr(r["message"], "en"), "OpenCode Desktop is already running.")
+        self.assertEqual(L.act_opencode_desktop("x")["message"], "Ungueltige Eingabe.")
+        # stop while off: reported as already off
+        L.oc_desktop_state = lambda procs=None: {"up": False, "port": None}
+        r = L.act_opencode_desktop("stop")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["message"], "OpenCode-Desktop war bereits aus.")
+        self.assertEqual(L.tr(r["message"], "en"), "OpenCode Desktop was already off.")
+        # stop while running: graceful taskkill first, main pid only
+        L._OC_DESKTOP_STOP_WAIT = 0.05
+        running = {"on": True}
+        L.oc_desktop_state = lambda procs=None: {"up": running["on"], "port": 1234}
+        L._oc_desktop_main_pid = lambda: 555
+        L._pid_running = lambda pid: running["on"]
+        killed = []
+        L._taskkill = lambda pids, force=False, timeout=30: (killed.append((pids, force)), running.update(on=False))[0]
+        r = L.act_opencode_desktop("stop")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["message"], "OpenCode-Desktop gestoppt.")
+        self.assertEqual(L.tr(r["message"], "en"), "OpenCode Desktop stopped.")
+        self.assertEqual(killed, [([555], False)])          # graceful first, no /F
+        # graceful does not work -> forced kill
+        killed.clear()
+        running["on"] = True
+
+        def kill2(pids, force=False, timeout=30):
+            killed.append((pids, force))
+            if force:
+                running["on"] = False
+            return 0
+        L._taskkill = kill2
+        r = L.act_opencode_desktop("stop")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([f for _p, f in killed], [False, True])
+        # nothing works: reported as failure
+        killed.clear()
+        running["on"] = True
+        L._taskkill = lambda pids, force=False, timeout=30: killed.append((pids, force)) or 0
+        r = L.act_opencode_desktop("stop")
+        self.assertFalse(r["ok"])
+        self.assertIn("liess sich nicht stoppen", r["message"])
+        self.assertIn("PID 555", r["message"])
+        # start for real: Popen with the exe (patched - the real app is never touched)
+        L.OC_DESKTOP.parent.mkdir(parents=True, exist_ok=True)
+        L.OC_DESKTOP.write_bytes(b"")
+        L.oc_desktop_state = lambda procs=None: {"up": False, "port": None}
+        seen = {}
+        real_popen = L.subprocess.Popen
+        L.subprocess.Popen = lambda *a, **k: seen.update(cmd=a[0]) or object()
+        try:
+            r = L.act_opencode_desktop("start")
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["message"], "OpenCode-Desktop startet.")
+            self.assertEqual(L.tr(r["message"], "en"), "OpenCode Desktop is starting.")
+            self.assertEqual(seen["cmd"], [str(L.OC_DESKTOP)])
+            # with a project pulldown: the folder goes as start argument (best effort) and is remembered
+            root = self.d / "projects"
+            root.mkdir()
+            (root / "newsapp").mkdir()
+            L.OC_PC_ROOT = root
+            r = L.act_opencode_desktop("start", "newsapp")
+            self.assertTrue(r["ok"], r)
+            self.assertEqual(r["message"], "OpenCode-Desktop startet (Projekt: newsapp).")
+            self.assertIn("project: newsapp", L.tr(r["message"], "en"))
+            self.assertEqual(seen["cmd"], [str(L.OC_DESKTOP), str(root / "newsapp")])
+            self.assertEqual(L.oc_pc_default(), "newsapp")
+            # unknown project: refused, nothing spawned
+            seen.clear()
+            self.assertFalse(L.act_opencode_desktop("start", "../x")["ok"])
+            self.assertEqual(seen, {})
+        finally:
+            L.subprocess.Popen = real_popen
 
     def test_opencode_pc_project(self):
         spawned = []
@@ -1853,7 +2046,7 @@ class WindowsCore(unittest.TestCase):
         self.assertEqual(L.oc_pc_default(), "locaidash-dev")      # first folder, nothing remembered yet
         # start passes -Engine/-Modell (from the fresh model check) and -Projekt <folder> so the
         # script skips its folder dialog
-        r = L.act_opencode_pc("start", "basalt", "newsapp")
+        r = L.act_opencode_pc("start", "newsapp")
         self.assertTrue(r["ok"], r)
         self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt",
                                        "-Modell", "Qwen4-35B-A3B", "-Projekt", str(root / "newsapp")))
@@ -1863,11 +2056,11 @@ class WindowsCore(unittest.TestCase):
         self.assertEqual(L.oc_pc_default(), "newsapp")
         self.assertEqual(json.loads(L.OC_PC_STATE.read_text(encoding="utf-8")), {"project": "newsapp"})
         # empty project falls back to the preselection; dry-run plan shows -Engine/-Modell and -Projekt too
-        r = L.act_opencode_pc("start", "basalt", "")
+        r = L.act_opencode_pc("start", "")
         self.assertTrue(r["ok"], r)
         self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt",
                                        "-Modell", "Qwen4-35B-A3B", "-Projekt", str(root / "newsapp")))
-        plan = L.dry_plan("opencode_pc_start", {"engine": "basalt", "project": "locaidash-dev"})
+        plan = L.dry_plan("opencode_pc_start", {"project": "locaidash-dev"})
         self.assertEqual(len(plan), 1)
         self.assertIn("-Engine", plan[0])
         self.assertIn("-Modell", plan[0])
@@ -1876,7 +2069,7 @@ class WindowsCore(unittest.TestCase):
         # only real subfolders: no traversal, no unknown names, no paths - nothing is spawned
         n = len(spawned)
         for bad in ("../x", "..\\x", "nope", str(root / "newsapp"), "file.txt"):
-            self.assertFalse(L.act_opencode_pc("start", "basalt", bad)["ok"], bad)
+            self.assertFalse(L.act_opencode_pc("start", bad)["ok"], bad)
         self.assertEqual(len(spawned), n)
         # config default_project wins over "first folder" while nothing was started yet
         L.OC_PC_STATE.unlink()
@@ -1886,7 +2079,7 @@ class WindowsCore(unittest.TestCase):
         L.OC_PC_ROOT = None
         self.assertEqual(L.oc_pc_projects(), [])
         self.assertEqual(L.oc_pc_default(), "")
-        r = L.act_opencode_pc("start", "basalt", "newsapp")
+        r = L.act_opencode_pc("start", "newsapp")
         self.assertTrue(r["ok"], r)
         self.assertEqual(spawned[-1], (self.d / "Basalt-opencode.ps1", "-Engine", "basalt",
                                        "-Modell", "Qwen4-35B-A3B"))
@@ -1895,13 +2088,26 @@ class WindowsCore(unittest.TestCase):
     def test_new_service_buttons_in_ui(self):
         ui = self.text(self.ROOT / "ui" / "index.html")
         self.assertIn('data-act="searxng_start"', ui)
-        self.assertIn('id="rowOcPc" data-admin="1"', ui)      # admin-only row
+        self.assertIn('id="rowOcDesk" data-admin="1"', ui)    # desktop-app row, admin only
+        self.assertIn('id="rowOcPc" data-admin="1"', ui)      # terminal row, admin only
+        self.assertIn('data-act="opencode_desktop_start"', ui)
+        self.assertIn('data-act="opencode_desktop_stop"', ui)
         self.assertIn('data-act="opencode_pc_start"', ui)
-        self.assertIn('data-engine-sel="ocPcEngine"', ui)     # pulldown value goes into the action body
-        self.assertIn('<select id="ocPcEngine" aria-label="Engine"><option value="basalt">Basalt</option></select>', ui)
-        self.assertIn('id="ocPcProject"', ui)                 # project pulldown (filled from BOOT, hidden when unset)
+        self.assertIn('data-act="opencode_pc_stop"', ui)
+        self.assertNotIn("ocPcEngine", ui)                    # no engine pulldown: engine+model come from the running model
+        self.assertNotIn("data-engine-sel", ui)
+        self.assertIn('id="ocPcProject"', ui)                 # project pulldowns (filled from BOOT, hidden when unset)
+        self.assertIn('id="ocDeskProject"', ui)
         self.assertIn('data-project-sel="ocPcProject"', ui)
-        self.assertIn('"rowOc", "rowOcPc"', ui)               # hidden together when the opencode source is off
+        self.assertIn('data-project-sel="ocDeskProject"', ui)
+        self.assertIn('data-dlg="ocDeskDlg"', ui)             # stop buttons ask with a warning dialog ...
+        self.assertIn('data-dlg="ocTermDlg"', ui)
+        self.assertIn('data-dlg="fsDlg"', ui)                 # AI Full Stop asks with the checkbox dialog
+        self.assertNotIn('data-confirm="c_stop_all"', ui)
+        # the sources map drives both: hiding the opencode source hides all three rows, and the
+        # services-card reorder moves them as one group — stacked Desktop, Terminal, Phone
+        self.assertIn('"rowOcDesk", "rowOcPc", "rowOc"', ui)
+        self.assertNotIn('class="auto"', ui)                  # the Automatik chip is gone (Topse 15.12.)
 
     def test_basalt_preflight(self):
         saved = L.BASALT_BIN, L.BASALT_HELPER, L.BASALT_MODELS, L.gpu_holders
@@ -1951,6 +2157,116 @@ class WindowsCore(unittest.TestCase):
         self.assertIn("wsl.enabled", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
         for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md"):
             self.assertNotIn("Hand" + "y", self.text(p), p.name)
+
+
+class PhoneLogin(unittest.TestCase):
+    """One-tap phone login (act_opencode_phone_login, Idee Topse 15.12.): single-use link + QR
+    from the running phone server. Network and files are mocked - no real server, and the real
+    password file is never read."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="oclogin-", dir=TMP))
+        self.saved = {k: getattr(L, k) for k in ("TOOLS", "OC_CFG", "listeners", "_oc_pair_code", "pair_host")}
+        L.TOOLS = self.d
+        L.OC_CFG = self.d / "opencode.config.json"
+        L.listeners = lambda: {}
+        L.pair_host = lambda: "192.168.9.9"
+        self.calls = []
+
+        def fake(host, pw):
+            self.calls.append((host, pw))
+            return 200, "PAIRCODE123"
+        L._oc_pair_code = fake
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            setattr(L, k, v)
+
+    def test_server_down_says_start_first(self):
+        r = L.act_opencode_phone_login()
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["message"], "OpenCode-Phone-Server laeuft nicht - bitte zuerst starten.")
+        self.assertEqual(L.tr(r["message"], "en"), "The OpenCode Phone server is not running - please start it first.")
+
+    def test_loopback_only_cannot_reach_from_phone(self):
+        L.listeners = lambda: {4096: [("127.0.0.1", 1)]}
+        r = L.act_opencode_phone_login()
+        self.assertFalse(r["ok"])
+        self.assertIn("nur auf diesem PC", r["message"])
+        self.assertIn("only listens on this PC", L.tr(r["message"], "en"))
+
+    def test_all_interfaces_uses_pair_host(self):
+        L.listeners = lambda: {4096: [("0.0.0.0", 1)]}
+        (self.d / "opencode-server.pw").write_text("P" * 32, encoding="utf-8")
+        r = L.act_opencode_phone_login()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.calls[-1][0], "192.168.9.9")
+        self.assertEqual(r["url"], "http://192.168.9.9:4096/auth/connect/PAIRCODE123")
+
+    def test_link_and_qr_and_password_never_leaks(self):
+        L.listeners = lambda: {4096: [("192.168.178.93", 8212)]}
+        (self.d / "opencode-server.pw").write_text("Geheim" * 8, encoding="utf-8")
+        r = L.act_opencode_phone_login()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.calls[-1], ("192.168.178.93", "Geheim" * 8))   # host + password from the file
+        self.assertEqual(r["url"], "http://192.168.178.93:4096/auth/connect/PAIRCODE123")
+        self.assertIn("<svg", r["qr"])
+        self.assertEqual(r["message"], "Anmeldelink bereit - 5 Minuten gueltig, einmalig nutzbar.")
+        self.assertIn("5 minutes", L.tr(r["message"], "en"))
+        blob = json.dumps(r, ensure_ascii=False)
+        self.assertNotIn("GeheimGeheim", blob)          # the password is nowhere in the response
+
+    def test_password_file_from_config(self):
+        L.listeners = lambda: {4096: [("10.0.0.5", 1)]}
+        (self.d / "my.pw").write_text("Y" * 20, encoding="utf-8")
+        L.OC_CFG.write_text(json.dumps({"password_file": "my.pw"}), encoding="utf-8")
+        r = L.act_opencode_phone_login()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(self.calls[-1], ("10.0.0.5", "Y" * 20))
+
+    def test_missing_password_file(self):
+        L.listeners = lambda: {4096: [("192.168.178.93", 1)]}
+        r = L.act_opencode_phone_login()
+        self.assertFalse(r["ok"])
+        self.assertIn("Passwort-Datei nicht gefunden", r["message"])
+        self.assertIn("Password file not found", L.tr(r["message"], "en"))
+
+    def test_short_password_file(self):
+        L.listeners = lambda: {4096: [("192.168.178.93", 1)]}
+        (self.d / "opencode-server.pw").write_text("kurz", encoding="utf-8")
+        r = L.act_opencode_phone_login()
+        self.assertFalse(r["ok"])
+        self.assertIn("leer oder zu kurz", r["message"])
+
+    def test_401_says_restart(self):
+        L.listeners = lambda: {4096: [("192.168.178.93", 1)]}
+        (self.d / "opencode-server.pw").write_text("Z" * 32, encoding="utf-8")
+        L._oc_pair_code = lambda host, pw: (401, "")
+        r = L.act_opencode_phone_login()
+        self.assertFalse(r["ok"])
+        self.assertIn("neu starten", r["message"])
+        self.assertIn("restart", L.tr(r["message"], "en"))
+
+    def test_server_not_answering(self):
+        L.listeners = lambda: {4096: [("192.168.178.93", 1)]}
+        (self.d / "opencode-server.pw").write_text("W" * 32, encoding="utf-8")
+        L._oc_pair_code = lambda host, pw: (0, "")
+        r = L.act_opencode_phone_login()
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["message"], "Phone-Server antwortet nicht.")
+        self.assertEqual(L.tr(r["message"], "en"), "The phone server did not answer.")
+
+    def test_registered_admin_only_with_dry_plan_and_ui_button(self):
+        self.assertIn("opencode_phone_login", L.ACTIONS)
+        self.assertNotIn("opencode_phone_login", L.FAMILY_MODEL_ACTIONS)   # family devices never see/run it
+        self.assertFalse(L.role_allows("family", "opencode_phone_login"))
+        self.assertTrue(L.role_allows("admin", "opencode_phone_login"))
+        self.assertTrue(L.dry_plan("opencode_phone_login"))
+        ui = (self.ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('data-act="opencode_phone_login"', ui)
+        self.assertIn('id="ocLoginDlg"', ui)
 
 
 class Memory(unittest.TestCase):

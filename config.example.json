@@ -29,6 +29,7 @@
     "basalt_root": "C:\\basalt",
     "owui_dir": "C:\\open-webui",
     "strata_desktop": "%LOCALAPPDATA%\\Programs\\Strata\\strata-desktop.exe",
+    "opencode_desktop": "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\OpenCode.exe",
     "strata_instances": "%USERPROFILE%\\.strata\\data\\native-instances",
     "strata_log_dir": "%LOCALAPPDATA%\\Strata\\install",
     "basalt_models_dir": ""

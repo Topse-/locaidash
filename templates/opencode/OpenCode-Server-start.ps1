@@ -13,6 +13,11 @@
 #   "auto-lan" (the PC's private LAN address). Use your LAN address only inside your home network or VPN.
 # - Server password: read from a file (password_file; created with restricted rights if missing).
 #   It is passed to the server process through its environment and never printed or logged.
+# - Engine pick-up (automatic, same order as the dashboard's OpenCode rows): Basalt first - health at
+#   http://127.0.0.1:8080, no API key needed - then the newest Strata instance file. If no model is
+#   running anywhere the script exits 7 and starts nothing: start a model first (dashboard engine
+#   rows), then run this script again. With Basalt the model is registered in the OpenCode config
+#   via basalt-model.py ensure-opencode (basalt_helper in opencode.config.json).
 # - Strata key pick-up (strata_pickup, default on): the newest Strata instance file (strata_instances_dir)
 #   holds the current port and API key. Strata creates a new key at every start, so run this script again
 #   (the dashboard does this after a Strata start) and the server gets STRATA_BASE_URL, STRATA_API_KEY and
@@ -22,6 +27,7 @@
 # Exit codes: 0 = running (started now or already running)   2 = invalid settings or port used by another program
 #             3 = opencode not found                          4 = password file problem
 #             5 = server exited before it was ready           6 = timeout: not listening (process left running)
+#             7 = no model is running (start Basalt or Strata with a model first)
 [CmdletBinding()]
 param(
     [string]$ToolsDir = '',
@@ -53,6 +59,9 @@ $ProjectDir = [string](Pick $ProjectDir 'project_dir' $env:USERPROFILE)
 $PwFile = Rel ([Environment]::ExpandEnvironmentVariables([string](Pick '' 'password_file' 'opencode-server.pw')))
 $InstanceDir = [Environment]::ExpandEnvironmentVariables([string](Pick '' 'strata_instances_dir' '%USERPROFILE%\.strata\data\native-instances'))
 $StrataPickup = [bool](Pick '' 'strata_pickup' $true)
+$BasaltPickup = [bool](Pick '' 'basalt_pickup' $true)
+$BasaltHelper = [Environment]::ExpandEnvironmentVariables([string](Pick '' 'basalt_helper' ''))
+$BasaltUrl = 'http://127.0.0.1:8080'   # Basalt listens here, fixed; no API key
 $TimeoutSec = [int](Pick 0 'timeout_sec' 60)
 $OcExe = [string](Pick '' 'opencode_exe' '')
 $PidFile = Join-Path $ToolsDir 'opencode-server.pid'
@@ -125,6 +134,68 @@ if ($l.Count -gt 0) {
     Fail 2 "port $Port is already used by another program or on another address (${addr}). Stop it (OpenCode-Server-stop.ps1) or choose another port."
 }
 
+# ---------------------------------------------------------------- engine pick-up (Basalt first, then Strata)
+# The server needs a running model. Basalt: health check (no API key). Strata: port and key from
+# the newest instance file. If neither has a loaded model: exit 7, start nothing.
+$modelId = $null; $engine = ''; $strataPort = $null; $key = $null
+if ($BasaltPickup) {
+    try {
+        $h = Invoke-RestMethod -Uri "$BasaltUrl/health" -TimeoutSec 5
+        if ($h.loaded -and $h.model) {
+            $modelId = [string]$h.model; $engine = 'basalt'
+            Say "Basalt found at $BasaltUrl, loaded model: $modelId (no API key needed)."
+        } elseif ($h.loaded) {
+            Say "WARNING: Basalt reports loaded but no model id - trying Strata."
+        } else {
+            Say "Basalt is running but no model is loaded - trying Strata."
+        }
+    } catch {
+        Say "Basalt not reachable at $BasaltUrl - trying Strata."
+    }
+}
+if (-not $engine -and $StrataPickup) {
+    try {
+        $file = Get-ChildItem -LiteralPath $InstanceDir -File -Filter *.json -ErrorAction Stop | Sort-Object LastWriteTime | Select-Object -Last 1
+        if (-not $file) { throw 'no Strata instance file found' }
+        $j = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+        if (-not $j.port -or -not $j.api_key) { throw "port or API key missing in $($file.Name)" }
+        $strataPort = [int]$j.port
+        $key = [string]$j.api_key
+        $script:Secrets += $key
+        $r = Invoke-RestMethod -Uri "http://127.0.0.1:$strataPort/v1/models" -Headers @{ Authorization = "Bearer $key" } -TimeoutSec 10
+        $ids = @($r.data | ForEach-Object { $_.id })
+        if ($ids.Count -eq 0) { throw 'Strata is reachable but no model is loaded' }
+        $modelId = [string]$ids[0]; $engine = 'strata'
+        Say "Strata found on port $strataPort, loaded model: $modelId (key picked up, not shown)."
+    } catch {
+        Say "Strata not usable ($($_.Exception.Message))."
+    }
+}
+if (-not $engine) {
+    Fail 7 'no model is running - start a model first (Basalt or Strata row in the dashboard), then start this script again.'
+}
+if ($engine -eq 'basalt' -and $BasaltHelper) {
+    # Register the model in the OpenCode config (basalt-model.py ensure-opencode). Only a warning on
+    # failure: the model is often registered already. Without basalt_helper this step is skipped.
+    $pyExe = Get-Command py -ErrorAction SilentlyContinue
+    $pyArgs = @('-3')
+    if (-not $pyExe) { $pyExe = Get-Command python -ErrorAction SilentlyContinue; $pyArgs = @() }
+    if (-not $pyExe -or -not (Test-Path -LiteralPath $BasaltHelper)) {
+        Say "WARNING: basalt_helper not usable ($BasaltHelper) - the model was not registered in the OpenCode config. Set basalt_helper in opencode.config.json if OpenCode does not know the model."
+    } else {
+        $env:PYTHONIOENCODING = 'utf-8'
+        $regOk = $false
+        try {
+            foreach ($l in @(& $pyExe.Source @pyArgs $BasaltHelper ensure-opencode --id $modelId)) {
+                $t = [string]$l
+                if ($t.Trim().StartsWith('{')) { try { $regOk = [bool](($t.Trim() | ConvertFrom-Json).ok) } catch { } }
+            }
+        } catch { }
+        if ($regOk) { Say "OpenCode config: model $modelId is registered under provider basalt." }
+        else { Say "WARNING: ensure-opencode did not confirm the model in the OpenCode config. The server starts anyway." }
+    }
+}
+
 # ---------------------------------------------------------------- password (never printed)
 if (-not (Test-Path -LiteralPath $PwFile)) {
     try {
@@ -142,35 +213,19 @@ $pw = ([IO.File]::ReadAllText($PwFile)).Trim()
 if ($pw.Length -lt 16) { Fail 4 "the password in $PwFile is shorter than 16 characters." }
 $script:Secrets += $pw
 
-# ---------------------------------------------------------------- Strata key pick-up (key never printed)
-$strataPort = $null; $key = $null; $modelId = $null
-if ($StrataPickup) {
-    try {
-        $file = Get-ChildItem -LiteralPath $InstanceDir -File -Filter *.json -ErrorAction Stop | Sort-Object LastWriteTime | Select-Object -Last 1
-        if (-not $file) { throw 'no Strata instance file found' }
-        $j = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
-        if (-not $j.port -or -not $j.api_key) { throw "port or API key missing in $($file.Name)" }
-        $strataPort = [int]$j.port
-        $key = [string]$j.api_key
-        $script:Secrets += $key
-        $r = Invoke-RestMethod -Uri "http://127.0.0.1:$strataPort/v1/models" -Headers @{ Authorization = "Bearer $key" } -TimeoutSec 10
-        $ids = @($r.data | ForEach-Object { $_.id })
-        if ($ids.Count -gt 0) { $modelId = [string]$ids[0] }
-        Say "Strata found on port $strataPort, loaded model: $modelId (key picked up, not shown)."
-    } catch {
-        Say "WARNING: Strata not reachable ($($_.Exception.Message)). The server starts anyway; model requests fail until Strata runs with a loaded model. Start this script again afterwards to pick up the new key."
-    }
-}
-
 if (-not (Test-Path -LiteralPath $ProjectDir)) { $ProjectDir = $env:USERPROFILE }
 
 # ---------------------------------------------------------------- start (environment only for the server process)
 $env:OPENCODE_PASSWORD = $pw
 $env:OPENCODE_SERVER_PASSWORD = $pw
-if ($strataPort) { $env:STRATA_BASE_URL = "http://127.0.0.1:$strataPort/v1" }
-if ($key) { $env:STRATA_API_KEY = $key }
-if ($modelId) { $env:OPENCODE_MODEL = "strata/$modelId" }
-Say "Starting OpenCode server on ${Bind}:$Port (project folder: $ProjectDir)"
+if ($engine -eq 'basalt') {
+    $env:OPENCODE_MODEL = "basalt/$modelId"    # no API key: Basalt listens on 127.0.0.1:8080
+} else {
+    if ($strataPort) { $env:STRATA_BASE_URL = "http://127.0.0.1:$strataPort/v1" }
+    if ($key) { $env:STRATA_API_KEY = $key }
+    $env:OPENCODE_MODEL = "strata/$modelId"
+}
+Say "Starting OpenCode server on ${Bind}:$Port with model $env:OPENCODE_MODEL (project folder: $ProjectDir)"
 try {
     $p = Start-Process -FilePath $oc -ArgumentList @('serve', '--hostname', $Bind, '--port', "$Port") `
         -WorkingDirectory $ProjectDir -WindowStyle Hidden -PassThru -RedirectStandardOutput $LogOut -RedirectStandardError $LogErr
