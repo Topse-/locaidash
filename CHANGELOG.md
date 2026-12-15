@@ -4,6 +4,51 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-15
+### Added
+- **OpenCode desktop app row** („OpenCode PC · Desktop“): start and stop the OpenCode desktop
+  app from the Web & Apps card (admin only, LED + status text + project pulldown). New config
+  `paths.opencode_desktop` (default: the usual install location `%LOCALAPPDATA%\Programs\
+  ai.opencode.desktop\OpenCode.exe`). The dashboard finds the app process and reads its
+  service port (loopback only) from the newest `main.log` line (`url: 'http://127.0.0.1:<port>'`).
+  Stoppen asks first — the dialog warns that chat sessions are shared with the terminal and
+  phone server — then closes the app gracefully and only forces it when it does not close.
+  The project pulldown (same list as the terminal row) picks the folder the app opens.
+### Changed
+- **OpenCode PC row is now „OpenCode PC · Terminal“**: the engine pulldown is gone — the row
+  takes the running model automatically (Basalt first, then Strata, same order as the status
+  card). It refuses to start while no model runs („Kein Modell
+  laeuft - bitte zuerst ein Modell starten.“). The row gets an LED, a status subtitle and a red
+  **Stoppen** button (dialog asks first); the stop only closes terminal windows this dashboard
+  started itself, never ones opened by hand.
+- **OpenCode Phone row**: the three OpenCode rows now share one format (LED, name, subtitle,
+  buttons in one row), all stops say „Stoppen“, and they sit stacked (Desktop, Terminal, Phone) —
+  the source-order setting moves all rows of a group together instead of splitting them.
+- **AI Full Stop**: the plain confirm text is replaced by a checkbox dialog — engines, web
+  (Open WebUI + SearXNG) and OpenCode Phone are checked by default, the desktop app is not and
+  its entry warns that running sessions (including this assistant) die with it. Both Full-Stop
+  buttons („AI Full Stop“ and „Erneut stoppen“) open the dialog; the WSL area (when enabled)
+  still stops with the rest and is not part of the dialog.
+- **Phone server start script** (`templates/opencode/OpenCode-Server-start.ps1`): engine
+  pickup like the dashboard rows — Basalt health first (no API key; the model is registered in
+  the OpenCode config via `basalt-model.py ensure-opencode`, new `basalt_helper` setting) and
+  only then the newest Strata instance file (port + key, key only as environment variable).
+  If no model runs anywhere the script now refuses to start (exit code 7) and the dashboard
+  shows the same clean „no model running“ message as the terminal row; before it started
+  anyway and only warned about an unreachable Strata. New `basalt_pickup` setting (default on).
+- **Phone server sign-in button** („Am Phone anmelden", admin only): one tap
+  creates a sign-in link for the running phone server — an OpenCode pairing
+  code plus direct link, shown as QR code and link in a dialog (valid 5
+  minutes, single use). Scan the QR with the phone or tap „Hier öffnen" on
+  the phone; the phone then keeps its own long-lived sign-in and no longer
+  needs the server password. The password is read from the phone server's
+  password file (`password_file` in `opencode.config.json`, same lookup as
+  the start script) and never shown.
+### Fixed
+- Docs (follow-ups to 0.5.0): image formats and the 8 MB limit spelled out in
+  both READMEs and in the 0.5.0 changelog entry, contents lists completed
+  (scope/WSL, support), Chat link added to both contents lists.
+
 ## [0.5.0] - 2026-12-13
 ### Added
 - **Chat: attachment archive (Verlauf-Ablage)**: a chat's attachments (documents and

@@ -186,7 +186,7 @@ Die folgende Gruppe zeigt jeweils den passenden Tab.
   <img src="docs/screenshots/services-de.png" alt="Tab Dienste" width="640">
 </p>
 <p align="center">
-  <sub><b>Dienste</b> — Open WebUI, SearXNG, OpenCode, OpenCode PC, Energie und Sicherung</sub>
+  <sub><b>Dienste</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (Desktop & Terminal), Energie und Sicherung</sub>
 </p>
 
 - **Dienste mit Ampel**: Open WebUI, SearXNG und OpenCode-Server — grün (Port
@@ -197,18 +197,38 @@ Die folgende Gruppe zeigt jeweils den passenden Tab.
 - **Fail-fast-Knöpfe (neu in 0.4.0)**: ein fehlendes Skript wird sofort mit
   einem Hinweis auf `templates/` gemeldet; ein Skript, das früh endet, zeigt
   seinen Exit-Code und die letzten Log-Zeilen, statt drei Minuten zu warten.
-- **OpenCode PC** (nur Admin, neu in 0.4.0): startet dein interaktives
-  OpenCode-Skript auf dem PC selbst in einem eigenen Fenster, mit
-  Engine-Auswahl (vorerst nur Basalt; das Dropdown bleibt für künftige Engines).
-  Es prüft zuerst, dass ein Modell geladen ist, und gibt Engine und Modell an
-  dein Skript weiter. Nutzt dein eigenes `Basalt-opencode.ps1` aus
-  `paths.tools_dir`; dafür gibt es keine Vorlagen.
+- **OpenCode PC · Terminal** (nur Admin): startet dein interaktives OpenCode
+  auf dem PC selbst in einem eigenen Fenster. Kein Engine-Dropdown mehr: die
+  Zeile übernimmt automatisch Engine und Modell des laufenden Modells
+  (Basalt zuerst, dann Strata – gleiche Reihenfolge wie die Status-Karte) und
+  gibt sie per `-Engine`/`-Modell` an dein Skript weiter. Läuft kein Modell,
+  startet sie nicht („Kein Modell laeuft - bitte zuerst ein Modell starten.").
+  Nutzt dein eigenes `Basalt-opencode.ps1` aus `paths.tools_dir`; dafür gibt es
+  keine Vorlagen. Stoppen schließt nur das Terminal-Fenster, das das Dashboard
+  selbst gestartet hat – nie Fenster, die du per Hand geöffnet hast.
   Optionales Projekt-Pulldown: setze `opencode_pc.projects_root` auf einen
   Ordner mit je einem Unterordner pro Projekt (plus
   `opencode_pc.default_project` für die Vorauswahl); der Start gibt dann
   `-Projekt <Ordner>` an dein Skript weiter, das direkt im gewählten Projekt
   startet (kein Ordner-Dialog am PC). Die letzte Auswahl wird gemerkt – gleiche
   Vorauswahl am Phone und am PC.
+- **OpenCode PC · Desktop** (nur Admin): startet und stoppt die
+  OpenCode-Desktop-App – wie ein Doppelklick, die App behält ihre eigene
+  Konfiguration (Engine und Modell stellt sie selbst ein). Der Pfad kommt aus
+  `paths.opencode_desktop` (Default: der übliche Installationsort unter
+  `%LOCALAPPDATA%`). Das Projekt-Pulldown (gleiche Liste wie die
+  Terminal-Zeile) gibt den Ordner als Start-Argument mit – die App kann es
+  ignorieren, besonders wenn sie schon läuft. Stoppen fragt erst nach:
+  laufende Sessions – auch Assistenten-Sessions – enden mit der App.
+- **OpenCode Phone: Anmelde-Knopf (nur Admin)**: „Am Phone anmelden" erzeugt
+  einen Anmeldelink für den laufenden Phone-Server: einen OpenCode-Kopplungscode
+  plus Direkt-Link, als QR-Code und Link in einem Dialog (5 Minuten gültig,
+  einmal nutzbar). QR-Code mit dem Phone scannen oder am Phone „Hier öffnen"
+  tippen – danach behält das Phone seine eigene langfristige Anmeldung und
+  braucht das Server-Passwort nicht mehr. Das Passwort kommt aus der
+  Passwort-Datei des Phone-Servers (`password_file` in
+  `opencode.config.json`, gleiche Suche wie das Startskript) und wird nie
+  angezeigt.
 - **Sicherungs-Knopf** (nur Admin, optional): Ist nichts konfiguriert, bleibt
   der ganze Sicherungs-Block versteckt — sichere dann, wie es dir passt. Mit
   einem `backup`-Eintrag in `config.json` fragt der Knopf, was gesichert werden
@@ -216,8 +236,12 @@ Die folgende Gruppe zeigt jeweils den passenden Tab.
   zeigt den letzten Lauf mit Ergebnis. *Experimentell*: Dialog und
   Ergebnisanzeige hängen von den Schaltern und der Ausgabe deines eigenen
   Skripts ab — bei jedem Skript ist es nicht garantiert gleich.
-- **AI Full Stop** (Hero): stoppt alle AI-Dienste (und WSL, falls es läuft) —
-  zum Beispiel vor dem Spielen — und warnt, wenn danach noch VRAM belegt ist.
+- **AI Full Stop** (Hero): öffnet einen Dialog mit Ankreuz-Liste — Engines,
+  Web (Open WebUI + SearXNG) und OpenCode Phone sind voreingestellt angehakt;
+  die Desktop-App ist es nicht, ihr Eintrag warnt, dass laufende Sessions
+  (auch Assistenten-Sessions) mit der App enden. WSL (falls aktiviert) stoppt
+  immer mit und ist nicht im Dialog. Danach warnt das Dashboard, wenn noch
+  VRAM belegt ist.
 - **Energie**: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
   abbrechbar), jeweils mit Bestätigung.
 - Hinweis zu Wake-on-LAN und **Router-Knopf** (neu in 0.3.0, für jeden Router):
@@ -558,8 +582,12 @@ kopieren, in denen das Dashboard sie sucht. Vorhandene Skripte werden nie übers
 | Basalt (Modell-Helfer) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
 
 Jeder Vorlagen-Ordner hat auch eine `*.config.example.json`: nur kopieren als `*.config.json` neben dem Skript, wenn
-die Standardwerte nicht passen. Die OpenCode-Vorlage übernimmt den Strata-API-Schlüssel automatisch und zeigt ihn nie
-an. Ein Button, dessen Skript fehlt, meldet das sofort und verweist auf `templates/`. Wer ohne KI-Assistent einrichtet,
+die Standardwerte nicht passen. Die OpenCode-Vorlage nimmt Engine und Modell automatisch vom laufenden Modell
+(Basalt zuerst – ohne API-Schlüssel; sonst die neueste Strata-Instanz-Datei) und zeigt den Strata-Schlüssel nie an,
+er lebt nur als Umgebungsvariable des Servers. Läuft gar kein Modell, verweigert der Start (Exit-Code 7) mit einer
+klaren Meldung. Schalter dazu: `basalt_pickup` und `basalt_helper` (Modell-Anmeldung über `basalt-model.py
+ensure-opencode`), analog zu `strata_pickup`.
+Ein Button, dessen Skript fehlt, meldet das sofort und verweist auf `templates/`. Wer ohne KI-Assistent einrichtet,
 bearbeitet `config.json` selbst (siehe `config.example.json`); der Assistent erkennt gängige Pfade zuerst und fragt
 nur den Rest.
 
@@ -839,6 +867,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `paths.opencode_desktop` | Pfad zur OpenCode-Desktop-App `OpenCode.exe` (Standard: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `router` | Router-Knopf: `label` und `url` (nur private LAN-Adresse); leer = allgemeiner Wake-on-LAN-Hinweis. Ersetzt `links.fritzbox` |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |

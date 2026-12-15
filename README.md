@@ -182,7 +182,7 @@ Each group below shows the matching tab.
   <img src="docs/screenshots/services.png" alt="Services tab" width="640">
 </p>
 <p align="center">
-  <sub><b>Services</b> — Open WebUI, SearXNG, OpenCode, OpenCode PC, power and backup</sub>
+  <sub><b>Services</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (desktop & terminal), power and backup</sub>
 </p>
 
 - **Services with traffic lights**: Open WebUI, SearXNG and OpenCode server —
@@ -193,16 +193,37 @@ Each group below shows the matching tab.
 - **Fail-fast buttons (new in 0.4.0)**: a missing script is reported at once
   with a pointer to `templates/`; a script that exits early shows its exit
   code and the last log lines instead of waiting three minutes.
-- **OpenCode PC (admin only, new in 0.4.0)**: starts your interactive OpenCode
-  script on the PC itself in a visible window, with an engine pulldown (Basalt
-  for now; the pulldown stays for future engines). It checks that a model is
-  loaded first and passes engine and model to your script. Uses your own
+- **OpenCode PC · Terminal (admin only)**: starts your interactive OpenCode
+  on the PC itself in a visible window. The engine pulldown is gone: the row
+  takes engine and model of the running model automatically (Basalt first,
+  then Strata — same order as the status card) and passes them to your script
+  via `-Engine`/`-Modell`. With no model running it starts nothing ("No model
+  is running - please start a model first."). Uses your own
   `Basalt-opencode.ps1` from `paths.tools_dir`; no templates ship for it.
+  Stoppen closes only the terminal window this dashboard started itself —
+  never one you opened by hand.
   Optional project pulldown: set `opencode_pc.projects_root` to a folder with
   one subfolder per project (plus `opencode_pc.default_project` for the
   preselection); start then passes `-Projekt <folder>` to your script, so it
   opens directly in the chosen project (no folder dialog on the PC) and the
   last choice is remembered for phone and PC.
+- **OpenCode PC · Desktop (admin only)**: starts and stops the OpenCode
+  desktop app — like a double click, the app keeps its own configuration
+  (engine and model are set by the app itself). Path from
+  `paths.opencode_desktop` (default: the usual install location under
+  `%LOCALAPPDATA%`). The project pulldown (same list as the terminal row)
+  passes the folder as a start argument — the app may ignore it, especially
+  when it already runs. Stoppen asks first: running sessions — assistant
+  sessions included — end with the app.
+- **OpenCode Phone: sign-in button (admin only)**: "Sign in on phone"
+  ("Am Phone anmelden" in German) creates a sign-in link for the running
+  phone server: an OpenCode pairing code plus a direct link, shown as a QR
+  code and a link in a dialog (valid 5 minutes, single use). Scan the QR
+  with the phone or tap "Open here" on the phone — the phone then keeps its
+  own long-lived sign-in and no longer needs the server password. The
+  password is read from the phone server's password file (`password_file`
+  in `opencode.config.json`, same lookup as the start script) and never
+  shown.
 - **Backup button (admin only, optional)**: if nothing is configured, the
   whole backup block stays hidden — back up however you like. With a `backup`
   entry in `config.json` the button asks what should be backed up (a selection
@@ -210,8 +231,11 @@ Each group below shows the matching tab.
   its result. *Experimental*: the dialog and the result display depend on your
   own script's switches and its output; it is not guaranteed to work the same
   way with every script.
-- **AI Full Stop** (hero): stops all AI services (and WSL if it is running) —
-  for example before gaming — and warns if VRAM is still in use afterwards.
+- **AI Full Stop** (hero): opens a checkbox dialog — engines, web (Open WebUI
+  + SearXNG) and OpenCode Phone are checked by default; the desktop app is
+  not, and its entry warns that running sessions (assistant sessions
+  included) end with it. WSL (when enabled) always stops along and is not
+  part of the dialog. Afterwards the dashboard warns if VRAM is still in use.
 - **Power**: sleep, restart and shutdown (30 second delay, cancellable), each
   with confirmation.
 - **Wake-on-LAN hint and router button** (new in 0.3.0, router-neutral):
@@ -534,10 +558,14 @@ dashboard reads. Existing scripts are never overwritten:
 | Basalt (model helper) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
 
 Each template folder also has a `*.config.example.json`: copy it to `*.config.json` next to the script only if the
-defaults do not fit. The OpenCode template picks up the Strata API key automatically and never prints it. A button
-whose script is missing reports it at once and points to `templates/`. If you set up by hand instead of with an AI
-assistant, edit `config.json` yourself (see `config.example.json`); the assistant detects common paths first and only
-asks for the rest.
+defaults do not fit. The OpenCode template takes engine and model automatically from the running model (Basalt
+first — no API key needed; otherwise the newest Strata instance file) and never prints the Strata key — it lives
+only as an environment variable of the server. With no model running anywhere the start refuses (exit code 7) with
+a clear message. Switches for that: `basalt_pickup` and `basalt_helper` (model registration via
+`basalt-model.py ensure-opencode`), alongside `strata_pickup`.
+A button whose script is missing reports it at once and points to `templates/`. If you set up by hand instead of
+with an AI assistant, edit `config.json` yourself (see `config.example.json`); the assistant detects common paths
+first and only asks for the rest.
 
 ## Install with an AI assistant
 
@@ -801,6 +829,7 @@ See `config.example.json` for a complete template. Important keys:
 | `dry_run` | `true` = test mode, nothing is started or stopped |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
+| `paths.opencode_desktop` | Path to the OpenCode desktop app `OpenCode.exe` (default: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `router` | Router button: `label` and `url` (private LAN address only); empty = generic Wake-on-LAN hint. Replaces `links.fritzbox` |
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |
