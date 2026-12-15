@@ -222,9 +222,9 @@ Die folgende Gruppe zeigt jeweils den passenden Tab.
   laufende Sessions – auch Assistenten-Sessions – enden mit der App.
 - **OpenCode Phone: Anmelde-Knopf (nur Admin)**: „Am Phone anmelden" erzeugt
   einen Anmeldelink für den laufenden Phone-Server: einen OpenCode-Kopplungscode
-  plus Direkt-Link, als QR-Code und Link in einem Dialog (5 Minuten gültig,
-  einmal nutzbar). QR-Code mit dem Phone scannen oder am Phone „Hier öffnen"
-  tippen – danach behält das Phone seine eigene langfristige Anmeldung und
+  plus Direkt-Link in einem Dialog (5 Minuten gültig, einmal nutzbar).
+  Am Phone „Hier öffnen“ tippen – danach behält das Phone seine eigene
+  langfristige Anmeldung und
   braucht das Server-Passwort nicht mehr. Das Passwort kommt aus der
   Passwort-Datei des Phone-Servers (`password_file` in
   `opencode.config.json`, gleiche Suche wie das Startskript) und wird nie

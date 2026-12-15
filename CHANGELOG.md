@@ -3,6 +3,20 @@ All notable changes are documented here. Format: [Keep a Changelog](https://keep
 versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- **Chat Markdown rendering** (15.12.): tables (lines with `|` join into a table even with blank
+  lines between them, `:---`/`:---:`/`---:` alignment), quotes (`>`, nesting works),
+  strikethrough (`~…~` and `~~…~~`), horizontal rules (`---`, `***`, `___`) and nested lists
+  (indentation kept). Code blocks get a copy button that copies just that block.
+- **Chat attachments by paste and drag & drop**: Strg+V (image/file from the clipboard) and
+  dropping a file onto the chat pane attach it like the „+" button does (same 2.5 MB cap).
+- **Chat pinning**: „Anheften“ in the chat gear menu keeps a chat at the first tabs (📌 prefix);
+  works for admin and family chats.
+- **Context hint**: a small line above the chat input shows a rough estimate of the open chat's
+  context (≈ characters/4 tokens + message count) — a guideline, not an exact measure.
+### Changed
+- **Phone sign-in dialog** („Am Phone anmelden“): the QR code is removed —
+  the dialog shows the link and the „Hier öffnen“ button only.
 
 ## [0.5.1] - 2026-12-15
 ### Added

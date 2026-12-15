@@ -217,10 +217,10 @@ Each group below shows the matching tab.
   sessions included — end with the app.
 - **OpenCode Phone: sign-in button (admin only)**: "Sign in on phone"
   ("Am Phone anmelden" in German) creates a sign-in link for the running
-  phone server: an OpenCode pairing code plus a direct link, shown as a QR
-  code and a link in a dialog (valid 5 minutes, single use). Scan the QR
-  with the phone or tap "Open here" on the phone — the phone then keeps its
-  own long-lived sign-in and no longer needs the server password. The
+  phone server: an OpenCode pairing code plus the direct link in a dialog
+  (valid 5 minutes, single use). On the phone tap "Open here" — the phone
+  then keeps its own long-lived sign-in and no longer needs the server
+  password. The
   password is read from the phone server's password file (`password_file`
   in `opencode.config.json`, same lookup as the start script) and never
   shown.
