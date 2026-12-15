@@ -2160,7 +2160,7 @@ class WindowsCore(unittest.TestCase):
 
 
 class PhoneLogin(unittest.TestCase):
-    """One-tap phone login (act_opencode_phone_login, Idee Topse 15.12.): single-use link + QR
+    """One-tap phone login (act_opencode_phone_login, Idee Topse 15.12.): single-use link
     from the running phone server. Network and files are mocked - no real server, and the real
     password file is never read."""
 
@@ -2205,14 +2205,13 @@ class PhoneLogin(unittest.TestCase):
         self.assertEqual(self.calls[-1][0], "192.168.9.9")
         self.assertEqual(r["url"], "http://192.168.9.9:4096/auth/connect/PAIRCODE123")
 
-    def test_link_and_qr_and_password_never_leaks(self):
+    def test_link_and_password_never_leaks(self):
         L.listeners = lambda: {4096: [("192.168.178.93", 8212)]}
         (self.d / "opencode-server.pw").write_text("Geheim" * 8, encoding="utf-8")
         r = L.act_opencode_phone_login()
         self.assertTrue(r["ok"], r)
         self.assertEqual(self.calls[-1], ("192.168.178.93", "Geheim" * 8))   # host + password from the file
         self.assertEqual(r["url"], "http://192.168.178.93:4096/auth/connect/PAIRCODE123")
-        self.assertIn("<svg", r["qr"])
         self.assertEqual(r["message"], "Anmeldelink bereit - 5 Minuten gueltig, einmalig nutzbar.")
         self.assertIn("5 minutes", L.tr(r["message"], "en"))
         blob = json.dumps(r, ensure_ascii=False)

@@ -4408,7 +4408,7 @@ def act_opencode_phone_login() -> dict:
         return {"ok": False, "message": f"Phone-Server lehnt den Link ab (Code {status})." if status
                 else "Phone-Server antwortet nicht."}
     url = f"http://{host}:{PORTS['opencode']}/auth/connect/{code}"
-    return {"ok": True, "url": url, "qr": qr_svg(url, 4),
+    return {"ok": True, "url": url, 
             "message": "Anmeldelink bereit - 5 Minuten gueltig, einmalig nutzbar."}
 
 

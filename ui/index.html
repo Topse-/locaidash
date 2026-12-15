@@ -135,8 +135,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .dlg-txt small{font-size:12px;color:var(--muted)}
 .dlg-note{font-size:12px;color:var(--muted);margin-top:10px}
 .dlg-btns{display:flex;gap:8px;margin-top:12px}.dlg-btns .btn{flex:1}
-/* one-tap phone login dialog: QR code + single-use link (Topse, 15.12.) */
-.oc-login-qr{display:flex;justify-content:center;margin:10px 0}.oc-login-qr svg{width:200px;height:200px}
+/* one-tap phone login dialog: single-use link (Topse, 15.12.; QR removed) */
 .oc-login-url{display:block;font-size:12px;color:var(--muted);word-break:break-all;text-align:center}
 .picker{margin-bottom:10px;padding-bottom:10px;border-bottom:1px solid var(--line2)}.picker .btn{width:100%}
 .est{font-size:12px;color:var(--muted);margin:-2px 0 6px;font-variant-numeric:tabular-nums}.est.bad{color:var(--amber)}
@@ -170,6 +169,19 @@ select.model-sel{width:100%;min-height:44px;border-radius:10px;background:#0b0f1
 .cmsg code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;background:rgba(0,0,0,.3);border-radius:4px;padding:1px 4px}
 .cmsg pre{background:rgba(0,0,0,.3);border:1px solid var(--line2);border-radius:8px;padding:8px;overflow-x:auto;margin:6px 0}
 .cmsg pre code{background:none;padding:0}
+/* Markdown-Ausbau (15.12.): Tabellen, Zitate, Kopieren am Code-Block, Kontext-Anzeige, Drop */
+.codewrap{position:relative}
+.codewrap .code-copy{position:absolute;top:6px;right:6px;display:inline-flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);border:1px solid var(--line2);color:var(--muted);cursor:pointer;padding:3px;border-radius:6px;opacity:.7;line-height:0}
+.codewrap .code-copy:hover{opacity:1;color:var(--cyan)}
+.codewrap .code-copy.ok{opacity:1;color:var(--cyan)}
+.cmsg .md-table-wrap{overflow-x:auto;margin:6px 0}
+.cmsg table.md-table{border-collapse:collapse;max-width:100%}
+.cmsg table.md-table th,.cmsg table.md-table td{border:1px solid var(--line2);padding:3px 8px;font-size:13px}
+.cmsg table.md-table th{background:rgba(0,0,0,.25)}
+.cmsg blockquote.md-quote{border-left:3px solid rgba(143,184,180,.5);margin:6px 0;padding:2px 10px;color:var(--muted)}
+.cmsg blockquote.md-quote p{margin:2px 0}
+.chat-ctx{font-size:11.5px;color:var(--muted);padding:0 2px 4px}
+.chat-input-wrap.drag{outline:2px dashed var(--cyan);outline-offset:-2px;border-radius:8px}
 .cmsg ul,.cmsg ol{padding-left:20px;margin:4px 0}
 .cmsg p{margin:4px 0}
 .cmsg h3,.cmsg h4,.cmsg h5{font-size:14px;margin:6px 0 2px}
@@ -265,6 +277,7 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
   body.printing-chat .cmsg.user{background:#eef4f3}
   body.printing-chat .cmsg .who,body.printing-chat .cmsg .think{color:#5a6675}
   body.printing-chat .cmsg .copy-btn{display:none}
+  body.printing-chat .codewrap .code-copy{display:none}
   body.printing-chat .cmsg .think{border-left-color:#c6ced8}
   body.printing-chat .cmsg code{background:#eef1f4;color:#14181d}
   body.printing-chat .cmsg pre{background:#f5f7f9;border-color:#c6ced8}
@@ -503,6 +516,7 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
             <label class="chk gear-chk"><input type="checkbox" id="chatCjk"> <span data-i18n="chat_cjk">CJK-Filter</span></label>
             <button class="btn sm" type="button" id="chatMemList" data-i18n="chat_mem_list">Memory</button>
             <button class="btn sm" type="button" id="chatSearch" data-i18n="chat_search">Suchen</button>
+            <button class="btn sm" type="button" id="chatPin" data-i18n="chat_pin">Anheften</button>
             <div class="sep"></div>
             <button class="btn sm" type="button" id="chatPrint" data-i18n="chat_print">Drucken</button>
             <button class="btn sm" type="button" id="chatShare" data-i18n="chat_share">Teilen</button>
@@ -531,6 +545,7 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
         <span class="mode-chip" id="chipCjk" data-i18n="chat_cjk">CJK-Filter</span>
       </div>
       <div class="chat-input-wrap">
+        <div class="chat-ctx" id="chatCtx" hidden></div>
         <div class="chat-input-row">
           <button class="btn sm chat-plus" type="button" id="chatImg" data-i18n-title="chat_attach" title="Foto oder Datei anhängen">+</button>
           <select class="chat-pick" id="chatPick" data-admin="1" data-i18n-title="chat_pick" title="Datei aus dem Chat-Ordner" aria-label="Datei" hidden></select>
@@ -714,13 +729,12 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
   </div>
 </div>
 <!-- One-tap phone login (Idee Topse, 15.12.): the dashboard created a single-use link on the
-     OpenCode Phone server. On the phone: tap "Open here". On the PC: scan the QR with the phone. -->
+     OpenCode Phone server. On the phone: tap "Open here". -->
 <div class="dlg-wrap" id="ocLoginDlg" hidden>
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="ocLoginDlgT">
     <h3 id="ocLoginDlgT" data-i18n="oc_login_t">Am Phone anmelden</h3>
-    <div class="oc-login-qr" id="ocLoginQr"></div>
     <a class="oc-login-url" id="ocLoginLink" href="#" target="_blank" rel="noopener noreferrer"></a>
-    <p class="dlg-note" data-i18n="oc_login_hint">Der Link gilt 5 Minuten und nur einmal. Auf dem PC: QR-Code mit dem Phone scannen. Auf dem Phone: „Hier öffnen“ tippen.</p>
+    <p class="dlg-note" data-i18n="oc_login_hint">Der Link gilt 5 Minuten und nur einmal. Am Phone „Hier öffnen“ tippen.</p>
     <div class="dlg-btns">
       <button class="btn" type="button" id="ocLoginDlgX" data-i18n="oc_login_close">Schließen</button>
       <a class="btn btn-cyan" id="ocLoginGo" href="#" target="_blank" rel="noopener noreferrer" data-i18n="oc_login_open">Hier öffnen</a>
@@ -749,7 +763,7 @@ const I18N = {
   c_sx_restart:"SearXNG neu starten? Die Websuche ist kurz weg.",c_sx_stop:"SearXNG wirklich stoppen? Die Websuche ist dann weg.",
   c_oc_stop:"OpenCode-Phone-Server stoppen?",c_oc_restart:"OpenCode-Phone-Server neu starten?",
   oc_phone_login:"Am Phone anmelden",oc_login_t:"Am Phone anmelden",oc_login_open:"Hier öffnen",oc_login_close:"Schließen",
-  oc_login_hint:"Der Link gilt 5 Minuten und nur einmal. Auf dem PC: QR-Code mit dem Phone scannen. Auf dem Phone: „Hier öffnen“ tippen.",
+  oc_login_hint:"Der Link gilt 5 Minuten und nur einmal. Am Phone „Hier öffnen“ tippen.",
   oc_login_ok:"Anmeldelink erstellt.",
   c_oc_desk:"OpenCode PC · Desktop wirklich stoppen?",
   c_oc_desk_d:"Die App wird geschlossen. Läuft in der App eine Assistenten-Session – zum Beispiel dieser Chat –, endet sie damit.",
@@ -791,7 +805,7 @@ const I18N = {
   tab_overview:"Übersicht",tab_engines:"Engines",tab_services:"Dienste",tab_chat:"Chat",tab_history:"Verlauf",tab_logs:"Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
-  chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",chat_refresh:"Mit anderen Geräten synchronisieren",
+  chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",chat_refresh:"Mit anderen Geräten synchronisieren",chat_pin:"Anheften",chat_unpin:"Losheften",chat_ctx_n:"{n} Nachrichten",
   chat_disabled:"Chat ist auf diesem Gerät nicht freigegeben. Ein Admin kann es am PC unter „Geräte“ erlauben.",
   chat_busy:"Belegt: Es läuft schon eine Antwort. Warte kurz oder stoppe sie.",
   chat_think:"Denken",chat_mem:"Memory",chat_sum:"Zusammenfassen",chat_continue:"Weiter",chat_sum_note:"Zusammenfassung",chat_stopped:"(gestoppt)",
@@ -832,7 +846,7 @@ const I18N = {
   c_sx_restart:"Restart SearXNG? Web search is briefly unavailable.",c_sx_stop:"Really stop SearXNG? Web search will be unavailable.",
   c_oc_stop:"Stop the OpenCode Phone server?",c_oc_restart:"Restart the OpenCode Phone server?",
   oc_phone_login:"Sign in on phone",oc_login_t:"Sign in on the phone",oc_login_open:"Open here",oc_login_close:"Close",
-  oc_login_hint:"The link is valid for 5 minutes and works once. On the PC: scan the QR code with the phone. On the phone: tap “Open here”.",
+  oc_login_hint:"The link is valid for 5 minutes and works once. On the phone: tap “Open here”.",
   oc_login_ok:"Login link created.",
   c_oc_desk:"Really stop OpenCode PC · Desktop?",
   c_oc_desk_d:"The app will close. Any assistant session running in the app – such as this chat – ends with it.",
@@ -874,7 +888,7 @@ const I18N = {
   tab_overview:"Overview",tab_engines:"Engines",tab_services:"Services",tab_chat:"Chat",tab_history:"History",tab_logs:"Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
-  chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",chat_refresh:"Sync with other devices",
+  chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",chat_refresh:"Sync with other devices",chat_pin:"Pin",chat_unpin:"Unpin",chat_ctx_n:"{n} messages",
   chat_disabled:"Chat is not enabled on this device. An admin can enable it on the PC under “Devices”.",
   chat_busy:"Busy: an answer is already running. Wait a moment or stop it.",
   chat_think:"Thinking",chat_mem:"Memory",chat_sum:"Summarize",chat_continue:"Continue",chat_sum_note:"Summary",chat_stopped:"(stopped)",
@@ -1324,7 +1338,7 @@ function actBody(btn){
 }
 document.querySelectorAll("[data-act]").forEach(btn => btn.addEventListener("click", () => {
   const act = btn.dataset.act, ck = btn.dataset.confirm;
-  if (act === "opencode_phone_login") { ocLoginRun(btn); return; }   // own flow: link + QR dialog
+  if (act === "opencode_phone_login") { ocLoginRun(btn); return; }   // own flow: link dialog
   if (btn.dataset.dlg) { ocDlgOpen(btn.dataset.dlg, act, btn); return; }   // dialog asks first (with the warning)
   if (ck && !confirm(t(ck))) return;
   actRun(act, actBody(btn), btn);
@@ -1345,14 +1359,13 @@ function ocDlgClose(id){ $(id).hidden = true; ocPending = null; }
 });
 $("fsDlgX").addEventListener("click", () => ocDlgClose("fsDlg"));
 $("fsDlg").addEventListener("click", e => { if (e.target === $("fsDlg")) ocDlgClose("fsDlg"); });
-// One-tap phone login: the action returns a single-use link (+ QR). On the phone the user taps
-// "Open here"; on the PC the QR code is scanned with the phone. X, backdrop and Escape just close.
+// One-tap phone login: the action returns a single-use link. On the phone the user taps
+// "Open here". X, backdrop and Escape just close.
 async function ocLoginRun(btn){
   btn.disabled = true; msg(t("working"));
   try {
     const r = await api("/api/action", {action: "opencode_phone_login"});
     if (r.ok && r.url) {
-      $("ocLoginQr").innerHTML = r.qr || "";
       $("ocLoginLink").href = r.url; $("ocLoginLink").textContent = r.url;
       $("ocLoginGo").href = r.url;
       $("ocLoginDlg").hidden = false;
@@ -1504,16 +1517,18 @@ function chatFamDelete(id){
   chatLsSet("aib_chat_list", chatFamList().filter(x => x.id !== id));
 }
 
-// minimal Markdown renderer: headings, bold, italic, code, code blocks, lists, links — DOM only
+// minimal Markdown renderer (DOM only, no library): headings, bold, italic, strikethrough,
+// inline code, code blocks (with a copy button), lists (nested), links, tables, quotes, rules
 function mdInline(text, parent){
-  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(~~[^~\n]+~~)|(~[^~\n]+~)|(\*[^*\n]+\*)|(_[^_\n]+_)|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g;
   let last = 0, m;
   while ((m = re.exec(text))) {
     if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
     if (m[1]) { const c = document.createElement("code"); c.textContent = m[1].slice(1, -1); parent.appendChild(c); }
     else if (m[2]) { const b = document.createElement("b"); b.textContent = m[2].slice(2, -2); parent.appendChild(b); }
-    else if (m[3] || m[4]) { const i = document.createElement("i"); i.textContent = (m[3] || m[4]).slice(1, -1); parent.appendChild(i); }
-    else if (m[5]) { const a = document.createElement("a"); a.textContent = m[5]; a.href = m[6]; a.target = "_blank"; a.rel = "noopener noreferrer"; parent.appendChild(a); }
+    else if (m[3] || m[4]) { const s = document.createElement("s"); s.textContent = (m[3] || m[4]).replace(/^~+/, "").replace(/~+$/, ""); parent.appendChild(s); }
+    else if (m[5] || m[6]) { const i = document.createElement("i"); i.textContent = (m[5] || m[6]).slice(1, -1); parent.appendChild(i); }
+    else if (m[7]) { const a = document.createElement("a"); a.textContent = m[7]; a.href = m[8]; a.target = "_blank"; a.rel = "noopener noreferrer"; parent.appendChild(a); }
     last = re.lastIndex;
   }
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
@@ -1521,37 +1536,119 @@ function mdInline(text, parent){
 function mdRender(box, text){
   box.textContent = "";
   const lines = String(text || "").split("\n");
-  let i = 0, list = null;
-  const closeList = () => { if (list) { box.appendChild(list); list = null; } };
+  let i = 0, lists = [];                        // list stack: {el, indent, tag}
+  const closeLists = () => { lists = []; };
+  const splitCells = r => r.trim().replace(/^\|/, "").replace(/\|\s*$/, "").split("|").map(s => s.trim());
+  const isSep = c => /^:?-+:?$/.test(c);
   while (i < lines.length) {
     const ln = lines[i];
     if (/^\s*```/.test(ln)) {                       // code block until the closing fence
-      closeList();
-      const pre = document.createElement("pre"), code = document.createElement("code"), buf = [];
+      closeLists();
+      const buf = [];
       i++;
       while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
       i++;
-      code.textContent = buf.join("\n"); pre.appendChild(code); box.appendChild(pre);
+      const txt = buf.join("\n");
+      const wrap = document.createElement("div"); wrap.className = "codewrap";
+      const pre = document.createElement("pre"), code = document.createElement("code");
+      code.textContent = txt; pre.appendChild(code); wrap.appendChild(pre);
+      if (txt.trim()) wrap.appendChild(mdCopyBtn(txt));   // the button copies just this block
+      box.appendChild(wrap);
       continue;
+    }
+    if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(ln)) {       // horizontal rule
+      closeLists(); box.appendChild(document.createElement("hr")); i++; continue;
     }
     const h = ln.match(/^\s*(#{1,3})\s+(.*)/);
     if (h) {
-      closeList();
+      closeLists();
       const el = document.createElement(h[1].length === 1 ? "h3" : h[1].length === 2 ? "h4" : "h5");
       mdInline(h[2], el); box.appendChild(el); i++; continue;
     }
-    const ul = ln.match(/^\s*[-*]\s+(.*)/), ol = ln.match(/^\s*\d+\.\s+(.*)/);
-    if (ul || ol) {
-      const tag = ol ? "OL" : "UL";
-      if (!list || list.tagName !== tag) { closeList(); list = document.createElement(tag); }
-      const item = document.createElement("li");
-      mdInline((ol || ul)[1], item); list.appendChild(item); i++; continue;
+    if (/^\s*>/.test(ln)) {                            // quote: one ">" comes off, recursion keeps nesting
+      closeLists();
+      const buf = [];
+      while (i < lines.length && /^\s*>/.test(lines[i])) { buf.push(lines[i].replace(/^\s*> ?/, "")); i++; }
+      const q = document.createElement("blockquote"); q.className = "md-quote";
+      mdRender(q, buf.join("\n")); box.appendChild(q);
+      continue;
     }
-    if (!ln.trim()) { closeList(); i++; continue; }
-    closeList();
+    if (/^\s*\|/.test(ln)) {                            // table: blank lines between rows are ignored
+      const rows = [];
+      let j = i;
+      while (j < lines.length) {
+        const tl = lines[j];
+        if (!tl.trim()) {                               // skip blanks only while the table continues
+          let k = j; while (k < lines.length && !lines[k].trim()) k++;
+          if (k < lines.length && lines[k].includes("|")) { j = k; continue; }
+          break;
+        }
+        if (!tl.includes("|")) break;
+        rows.push(tl); j++;
+      }
+      const cells = rows.map(splitCells);
+      if (cells.length >= 2 && cells[1].length && cells[1].every(isSep)) {
+        closeLists();
+        const aligns = cells[1].map(c => c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "left");
+        const mkRow = (tag2, row) => {
+          const tr = document.createElement("tr");
+          row.forEach((c, x) => {
+            const cell = document.createElement(tag2);
+            mdInline(c, cell); cell.style.textAlign = aligns[x] || "left";
+            tr.appendChild(cell);
+          });
+          return tr;
+        };
+        const tb = document.createElement("table"); tb.className = "md-table";
+        tb.appendChild(mkRow("th", cells[0]));
+        const bd = document.createElement("tbody");
+        cells.slice(2).forEach(r => bd.appendChild(mkRow("td", r)));
+        tb.appendChild(bd);
+        const tw = document.createElement("div"); tw.className = "md-table-wrap"; tw.appendChild(tb);
+        box.appendChild(tw);
+        i = j; continue;
+      }
+      // no separator row: not a table — the lines fall through and render as text
+    }
+    const lm = ln.match(/^([ \t]*)((?:[-*])|\d+\.)\s+(.*)/);
+    if (lm) {                                            // list item; indent nests into the item above
+      const indent = lm[1].replace(/\t/g, "    ").length;
+      const tag = /^\d+\./.test(lm[2]) ? "OL" : "UL";
+      while (lists.length && lists[lists.length - 1].indent > indent) lists.pop();
+      let L = lists.length ? lists[lists.length - 1] : null;
+      if (!L || L.indent < indent || L.tag !== tag) {
+        const el = document.createElement(tag);
+        if (L && L.indent < indent) {                     // deeper: nest inside the last item
+          const li = L.el.lastElementChild;
+          (li || L.el).appendChild(el);
+        } else box.appendChild(el);                       // same level (other tag) or top level
+        while (lists.length && lists[lists.length - 1].indent >= indent) lists.pop();
+        L = {el: el, indent: indent, tag: tag};
+        lists.push(L);
+      }
+      const item = document.createElement("li");
+      mdInline(lm[3], item); L.el.appendChild(item); i++; continue;
+    }
+    if (!ln.trim()) { closeLists(); i++; continue; }
+    closeLists();
     const p = document.createElement("p"); mdInline(ln, p); box.appendChild(p); i++;
   }
-  closeList();
+}
+// copy button for a code block: copies the block's text only (15.12.)
+function mdCopyBtn(txt){
+  const b = document.createElement("button"); b.type = "button"; b.className = "copy-btn code-copy";
+  b.innerHTML = CHAT_COPY_SVG; b.title = t("chat_copy"); b.setAttribute("aria-label", t("chat_copy"));
+  let busy = false;
+  b.addEventListener("click", () => {
+    if (busy) return;
+    busy = true;
+    const back = () => { b.innerHTML = CHAT_COPY_SVG; b.title = t("chat_copy"); b.classList.remove("ok"); busy = false; };
+    const flash = (svg, key) => { b.innerHTML = svg; b.title = t(key); b.classList.add("ok"); setTimeout(back, 1400); };
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(txt).then(() => flash(CHAT_CHECK_SVG, "chat_copied"), () => flash(CHAT_COPY_SVG, "chat_copy_fail"));
+    else flash(CHAT_COPY_SVG, "chat_copy_fail");
+  });
+  return b;
 }
 
 // chat state: list + current chat + rendering
@@ -1569,20 +1666,41 @@ async function chatLoadList(){
 // register-style tabs for the 5 most recent chats; the open chat is always shown
 function renderChatTabs(){
   const box = $("chatTabs"); while (box.firstChild) box.removeChild(box.firstChild);
-  const shown = chatList.slice(0, 5);
+  const pin = new Set(chatPinnedIds());
+  // pinned chats first (stable inside both groups), then the 5 most recent
+  const shown = chatList.slice().sort((a, b) => (pin.has(b.id) ? 1 : 0) - (pin.has(a.id) ? 1 : 0)).slice(0, 5);
   if (chatCur && !shown.some(c => c.id === chatCur.id))
     shown.unshift({id: chatCur.id, title: chatCur.title || "", count: (chatCur.messages || []).length});
   shown.forEach(c => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "chat-tab" + (chatCur && c.id === chatCur.id ? " on" : "");
     b.dataset.id = c.id;
-    b.textContent = ((c.title || t("tab_chat")) + (c.count ? " · " + c.count : "")).slice(0, 40);
+    b.textContent = ((pin.has(c.id) ? "📌 " : "") + (c.title || t("tab_chat")) + (c.count ? " · " + c.count : "")).slice(0, 40);
     b.title = b.textContent;
     box.appendChild(b);
   });
   $("chatDel").disabled = !chatCur;
   $("chatRename").disabled = !chatCur;
   $("chatMore").hidden = chatList.length <= 5;   // picker only for chats beyond the 5 tabs
+  chatPinUpd();
+}
+// Anheften (15.12.): pinned chats keep the first tabs, stored by chat id (admin and family)
+function chatPinnedIds(){
+  const v = chatLsGet("aib_chat_pinned", []);
+  return Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
+}
+function chatPinToggle(){
+  if (!chatCur) return;
+  let p = chatPinnedIds();
+  p = p.includes(chatCur.id) ? p.filter(x => x !== chatCur.id) : p.concat([chatCur.id]);
+  chatLsSet("aib_chat_pinned", p.slice(-50));
+  renderChatTabs();
+}
+function chatPinUpd(){
+  const b = $("chatPin"); if (!b) return;
+  const on = !!(chatCur && chatPinnedIds().includes(chatCur.id));
+  b.textContent = on ? t("chat_unpin") : t("chat_pin");
+  b.disabled = !chatCur;
 }
 // "Mehr" picker: all chats beyond the 5 tabs, so any old chat can be reopened and continued
 function chatMoreRender(){
@@ -1739,6 +1857,18 @@ function chatRenderLog(){
     if (m.role === "assistant" && m.sources && m.sources.length) log.appendChild(chatSourcesBlock(m.sources));
   });
   chatScroll(true);
+  chatCtxUpd();
+}
+// grobe Kontext-Anzeige (15.12.): geschaetzte Tokens + Nachrichtenzahl des offenen Chats.
+// Der Chat schätzt ~4 Zeichen pro Token; die Zahl ist ein Richtwert, keine Genau-Anzeige.
+function chatCtxUpd(){
+  const el = $("chatCtx"); if (!el) return;
+  const msgs = (chatCur && chatCur.messages) || [];
+  if (!msgs.length) { el.hidden = true; el.textContent = ""; return; }
+  let chars = 0;
+  msgs.forEach(m => { chars += chatMsgText(m).length; });
+  el.textContent = t("ctx") + " ≈ " + nf(Math.round(chars / 4)) + " " + t("chat_tokens") + " · " + t("chat_ctx_n", {n: msgs.length});
+  el.hidden = false;
 }
 function chatScroll(force){
   const log = $("chatLog");
@@ -1949,6 +2079,7 @@ async function chatFinish(st, stopped){
     chatRenderLog();
     await chatLoadList();   // refresh the tab labels (title/count/updated)
   }
+  chatCtxUpd();
   chatScroll(true);
 }
 // "Zusammenfassen" under an AI answer: a one/two-sentence summary of just that
@@ -2207,7 +2338,7 @@ function chatReset(){
   $("chatSys").value = ""; chatDraftLoad();
   chatModeLoad(null);                    // the modes stored for "new chats" (13.12.)
   $("chatLog").textContent = ""; $("chatStats").textContent = "";
-  renderChatTabs(); chatSuggestHide();
+  renderChatTabs(); chatSuggestHide(); chatCtxUpd();
 }
 // Recherche/Ausfuehrlich/CJK-Filter gear toggles: remember per chat + show active chips
 $("chatRecherche").addEventListener("change", () => { chatModeSave(); chatModeChipsUpd(); });
@@ -2488,6 +2619,7 @@ $("chatSearchX").addEventListener("click", chatSearchClose);
 $("chatSearchWrap").addEventListener("click", e => { if (e.target === $("chatSearchWrap")) chatSearchClose(); });
 $("chatSearchGo").addEventListener("click", chatSearchGo);
 $("chatSearchQ").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); chatSearchGo(); } });
+$("chatPin").addEventListener("click", chatPinToggle);
 $("chatWeb").addEventListener("change", chatWebStatus);
 $("chatSys").addEventListener("change", async function(){
   if (!chatCur) return;
@@ -2503,17 +2635,16 @@ $("chatSys").addEventListener("change", async function(){
 $("chatImg").addEventListener("click", () => $("chatFile").click());
 $("chatDocX").addEventListener("click", () => { chatPendingDoc = null; chatDocChipUpd(); msg(t("chat_doc_removed"), true); });
 $("chatPick").addEventListener("change", () => { chatPickFile = $("chatPick").value || null; });
-$("chatFile").addEventListener("change", function(){
-  const f = this.files && this.files[0];
-  this.value = "";
+// Ein Anhang-Weg für alle Quellen (15.12.): "+"-Knopf, Strg+V aus der Zwischenablage, Drag & Drop.
+function chatAttachFile(f){
   if (!f) return;
   // same cap as the server (CHAT_DOC_MAX_BYTES = 2 500 000 bytes raw); base64 stays under the 4 MB body limit
   if (f.size > 2500000) {
-    msg(/\.(txt|md|docx)$/i.test(f.name) ? t("chat_doc_big") : t("chat_img_big"), false);
+    msg(/\.(txt|md|docx)$/i.test(f.name || "") ? t("chat_doc_big") : t("chat_img_big"), false);
     return;
   }
   const rd = new FileReader();
-  if (/\.(txt|md|docx)$/i.test(f.name)) {
+  if (/\.(txt|md|docx)$/i.test(f.name || "")) {
     // document (txt/md/docx): base64 without the data-URL prefix, sent as req.doc with the next message
     rd.onload = () => {
       chatPendingDoc = {name: f.name, data: String(rd.result).replace(/^data:[^;]*;base64,/, "")};
@@ -2526,7 +2657,39 @@ $("chatFile").addEventListener("change", function(){
   rd.onload = () => { chatPendingImg = String(rd.result); $("chatImg").textContent = "+ · 1"; };
   rd.onerror = () => msg(t("err_conn"), false);
   rd.readAsDataURL(f);
+}
+$("chatFile").addEventListener("change", function(){
+  const f = this.files && this.files[0];
+  this.value = "";
+  chatAttachFile(f);
 });
+// Strg+V (15.12.): ein Bild/die Datei aus der Zwischenablage wird Anhang; Text bleibt normale Eingabe
+$("chatInput").addEventListener("paste", e => {
+  const fs = e.clipboardData && e.clipboardData.files;
+  if (!fs || !fs.length) return;
+  e.preventDefault();
+  chatAttachFile(fs[0]);
+});
+// Drag & Drop (15.12.) aufs Chat-Feld: Zähler gegen Flackern durch Kindelemente
+const chatDropFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files");
+let chatDragDepth = 0;
+$("pane-chat").addEventListener("dragenter", e => {
+  if (!chatDropFiles(e)) return;
+  e.preventDefault(); chatDragDepth++; $("pane-chat").classList.add("drag");
+});
+$("pane-chat").addEventListener("dragover", e => { if (chatDropFiles(e)) e.preventDefault(); });
+$("pane-chat").addEventListener("dragleave", () => {
+  chatDragDepth = Math.max(0, chatDragDepth - 1);
+  if (!chatDragDepth) $("pane-chat").classList.remove("drag");
+});
+$("pane-chat").addEventListener("drop", e => {
+  if (!chatDropFiles(e)) return;
+  e.preventDefault();
+  chatDragDepth = 0; $("pane-chat").classList.remove("drag");
+  chatAttachFile(e.dataTransfer.files[0]);
+});
+// Ein danebenfallender Drag darf den Browser nicht dazu bringen, die Datei zu öffnen
+window.addEventListener("drop", e => { if (!$("pane-chat").hidden) e.preventDefault(); });
 // "Drucken": print the current chat's text (title + messages) via the browser's print dialog.
 // .printing-chat switches the print stylesheet to a light, chat-only view.
 $("chatPrint").addEventListener("click", () => {
