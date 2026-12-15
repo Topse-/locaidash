@@ -2,7 +2,7 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.5.2] - 2026-12-16
 ### Added
 - **Chat Markdown rendering** (15.12.): tables (lines with `|` join into a table even with blank
   lines between them, `:---`/`:---:`/`---:` alignment), quotes (`>`, nesting works),

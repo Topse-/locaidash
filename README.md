@@ -278,13 +278,21 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   run. Per answer the tab shows engine/model, tokens, tok/s and the time to the
   first token (like the speed test). Reasoning models get a collapsible
   thinking area.
-- **Messages**: Markdown rendering (headings, bold, lists, code blocks, links)
-  and share as text, `.md` download or the system share menu. Under each answer
-  a *Summarize* button condenses it into a short note and a *Memory* button
-  suggests an entry worth keeping (see below).
+- **Messages**: Markdown rendering (headings, bold, nested lists, tables with
+  alignment, quotes, strikethrough, horizontal rules, code blocks — each with
+  its own copy button — and links) and share as text, `.md` download or the
+  system share menu. Under each answer a *Summarize* button condenses it into a
+  short note and a *Memory* button suggests an entry worth keeping (see below).
+- **Attachments without the picker**: Ctrl+V (a screenshot or file from the
+  clipboard) and dragging a file onto the chat pane attach it like the 📎
+  button does (same 2.5 MB cap).
+- **Context hint**: a small line above the input shows the open chat's rough
+  context size (≈ characters/4 tokens + message count) — a guideline, not an
+  exact measure.
 - **Gear menu (⚙)**: the per-chat prompt (admin only), the chat folder, the web
-  search *sources*, the memory list, the temperature slider and a full-text
-  search over the saved chats; print and share sit at the end of the same menu.
+  search *sources*, the memory list, the temperature slider, *Pin* (keeps a
+  chat at the front tab row with a 📌) and a full-text search over the saved
+  chats; print and share sit at the end of the same menu.
   Prompts follow a priority: per-chat prompt > personal default (set in the
   gear, stored in `data/chat-settings.json`) > bundled default.
 - **Temperature** (gear): a slider from 0.0 to 1.5. With no value set the model

@@ -284,15 +284,23 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   Lauf ab. Pro Antwort zeigt der Tab Engine/Modell, Tokens, tok/s und die Zeit
   bis zum ersten Token (wie beim Speed-Test). Denk-Modelle bekommen einen
   aufklappbaren Denk-Bereich.
-- **Nachrichten**: Markdown-Darstellung (Überschriften, Fett, Listen,
-  Codeblöcke, Links) und Teilen als Text, `.md`-Download oder über das
-  System-Teilen-Menü. Unter jeder Antwort fasst ein „Zusammenfassen"-Knopf die
-  Antwort als kurze Notiz zusammen; der „Memory"-Knopf schlägt einen Eintrag
-  zum Behalten vor (siehe unten).
+- **Nachrichten**: Markdown-Darstellung (Überschriften, Fett, verschachtelte
+  Listen, Tabellen mit Ausrichtung, Zitate, Durchgestrichenes, horizontale
+  Linien, Codeblöcke — jeder mit eigenem Kopieren-Knopf — und Links) und Teilen
+  als Text, `.md`-Download oder über das System-Teilen-Menü. Unter jeder
+  Antwort fasst ein „Zusammenfassen"-Knopf die Antwort als kurze Notiz
+  zusammen; der „Memory"-Knopf schlägt einen Eintrag zum Behalten vor (siehe
+  unten).
+- **Anhängen ohne Auswahler**: Strg+V (Screenshot oder Datei aus der
+  Zwischenablage) und eine Datei aufs Chat-Feld ziehen hängen an wie der
+  📎-Knopf (gleiches Limit von 2,5 MB).
+- **Kontext-Hinweis**: eine kleine Zeile über dem Eingabefeld zeigt die grobe
+  Kontextgröße des offenen Chats (≈ Zeichen/4 Tokens + Nachrichtenzahl) — ein
+  Richtwert, keine Messung.
 - **Zahnrad-Menü (⚙)**: Prompt pro Chat (nur Admin), Chat-Ordner, die Web-Such-
-  „Quellen", die Memory-Liste, der Temperatur-Regler und eine Volltext-Suche
-  über alle gespeicherten Chats; Drucken und Teilen hängen am Ende desselben
-  Menüs. Prompts haben eine Priorität: Chat-Prompt > persönlicher Standard (im
+  „Quellen", die Memory-Liste, der Temperatur-Regler, das Anheften (hält den
+  Chat mit 📌 vorne in der Reiter-Zeile) und eine Volltext-Suche über alle
+  gespeicherten Chats; Drucken und Teilen hängen am Ende desselben Menüs. Prompts haben eine Priorität: Chat-Prompt > persönlicher Standard (im
   Zahnrad gesetzt, liegt in `data/chat-settings.json`) > mitgelieferter Standard.
 - **Temperatur** (Zahnrad): Regler von 0,0 bis 1,5. Ohne eigenen Wert gilt der
   Standard des Modells (bei Qwen4 im Thinking-Modell 1,0 — die offiziell
