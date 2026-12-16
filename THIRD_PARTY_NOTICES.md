@@ -19,6 +19,15 @@ the command line; none are bundled:
 Basalt (MIT), Strata (MIT), Open WebUI (own license with branding clause),
 SearXNG, OpenCode, NVIDIA `nvidia-smi`.
 
+The optional voice-input feature (`templates/whisper/`) transcribes with the
+OpenAI Whisper speech-recognition model (MIT) via faster-whisper (MIT) and
+CTranslate2 (MIT); audio decoding uses PyAV (BSD-3-Clause), whose binary
+wheels bundle FFmpeg libraries (mostly LGPL). None of these are redistributed
+by this project: users install them themselves into a local virtual
+environment, the model file is downloaded by the user, and no audio ever
+leaves the machine. The project's own license (AGPL-3.0-only) is unaffected —
+these permissive licenses may be combined with it.
+
 All product names are trademarks of their respective owners. This project is
 not affiliated with or endorsed by them.
 

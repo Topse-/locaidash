@@ -2,6 +2,25 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+### Added
+- **Voice input in chat** (16.12., admin only): a microphone button next to „+" records speech
+  on the Phone; a local faster-whisper venv transcribes it and the text lands in the input
+  field, ready to edit before sending. Nothing leaves the PC — no browser speech recognition,
+  no cloud. New config block `chat.whisper` (off by default: `enabled`, `python_exe`,
+  `model_dir`, `model_size`, `language`, `timeout_s`, `max_bytes`) and the setup script
+  `templates/whisper/transcribe.py` (own venv, the dashboard stays standard-library only).
+- **PDF attachments in chat**: the „+" button also accepts `.pdf` (2.5 MB cap). The text layer
+  is extracted with standard-library code (Flate and plain streams, Tj/TJ/' operators). Scanned
+  PDFs without a text layer get a clear message — attach the scan as a photo instead, the
+  vision model can read images.
+### Changed
+- `THIRD_PARTY_NOTICES.md` now lists the optional voice-input components: the OpenAI Whisper
+  model, faster-whisper and CTranslate2 (all MIT), PyAV (BSD-3-Clause, whose binary wheels
+  bundle FFmpeg libraries, mostly LGPL). None are redistributed — users install them
+  themselves — and the project's own license (AGPL-3.0-only) is unaffected. Both READMEs
+  point to the notices from the voice-input section.
+
 ## [0.5.2] - 2026-12-16
 ### Added
 - **Chat Markdown rendering** (15.12.): tables (lines with `|` join into a table even with blank

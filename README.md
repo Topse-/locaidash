@@ -286,6 +286,14 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
 - **Attachments without the picker**: Ctrl+V (a screenshot or file from the
   clipboard) and dragging a file onto the chat pane attach it like the 📎
   button does (same 2.5 MB cap).
+- **Voice input** (admin only): the microphone button next to the „+" button
+  records speech on the Phone; a local faster-whisper venv transcribes it and
+  the text lands in the input field, ready to edit before sending. The audio
+  never leaves the PC — no browser speech recognition, no cloud. Setup once:
+  `templates/whisper/README.md` (own venv + model download, then `chat.whisper`
+  in `config.json`; off by default). All components are installed separately by
+  the user under permissive licenses (MIT / BSD); nothing is bundled — see
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Context hint**: a small line above the input shows the open chat's rough
   context size (≈ characters/4 tokens + message count) — a guideline, not an
   exact measure.
@@ -339,8 +347,11 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   entry worth keeping. The gear's *Memory* entry lists the saved entries — view,
   edit and delete (admin: `data/memory.json`; family devices: that browser's
   localStorage).
-- **Documents**: the 📎 button also accepts `.txt`, `.md` and `.docx` files
-  (max 2.5 MB). Big documents (more than ~12,000 characters of extracted text)
+- **Documents**: the 📎 button also accepts `.txt`, `.md`, `.docx` and `.pdf`
+  files (max 2.5 MB). PDF text is extracted with standard-library code; a
+  scanned PDF has no text layer and gets a clear message — attach the scan as
+  a photo instead, the vision model can read images. Big documents (more than
+  ~12,000 characters of extracted text)
   are used in three parts: the beginning goes in verbatim, a keyword search
   digs through the rest (hits keep their original line numbers), and overview
   questions („what is this about?") or questions without a search hit get a

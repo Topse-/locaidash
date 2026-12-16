@@ -294,6 +294,15 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
 - **Anhängen ohne Auswahler**: Strg+V (Screenshot oder Datei aus der
   Zwischenablage) und eine Datei aufs Chat-Feld ziehen hängen an wie der
   📎-Knopf (gleiches Limit von 2,5 MB).
+- **Spracheingabe** (nur Admin): Der Mikrophon-Knopf neben „+" nimmt auf dem
+  Phone Sprache auf; ein lokales faster-whisper-venv schreibt sie um, und der
+  Text steht im Eingabefeld — zum Korrigieren, bevor er abgeschickt wird. Das
+  Tonfile verlässt den PC nicht — keine Browser-Spracherkennung, keine Cloud.
+  Einmalig einrichten: `templates/whisper/README.md` (eigene venv + Modell-
+  Download, dann `chat.whisper` in `config.json`; standardmäßig aus). Alle
+  Bausteine werden getrennt vom Nutzer installiert und stehen unter laxen
+  Lizenzen (MIT/BSD); nichts wird mitgeliefert — siehe
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Kontext-Hinweis**: eine kleine Zeile über dem Eingabefeld zeigt die grobe
   Kontextgröße des offenen Chats (≈ Zeichen/4 Tokens + Nachrichtenzahl) — ein
   Richtwert, keine Messung.
@@ -348,8 +357,11 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   Sätze zum Behalten vor. Im Zahnrad listet „Memory" die gespeicherten Einträge
   auf — Ansehen, Bearbeiten und Löschen (Admin: `data/memory.json`;
   Familien-Geräte: der localStorage dieses Browsers).
-- **Dokumente**: Der 📎-Knopf nimmt auch `.txt`-, `.md`- und `.docx`-Dateien an
-  (max. 2,5 MB). Große Dokumente (mehr als ~12.000 Zeichen extrahierter Text)
+- **Dokumente**: Der 📎-Knopf nimmt auch `.txt`-, `.md`-, `.docx`- und
+  `.pdf`-Dateien an (max. 2,5 MB). PDF-Text wird mit Bordmitteln extrahiert;
+  ein gescanntes PDF hat keine Textebene und bekommt eine klare Meldung — am
+  besten das Foto anhängen, das Modell kann Bilder lesen. Große Dokumente
+  (mehr als ~12.000 Zeichen extrahierter Text)
   werden in drei Teilen genutzt: Der Anfang steht wörtlich im Kontext, eine
   Stichwortsuche durchsucht den Rest (Treffer behalten ihre originalen
   Zeilennummern), und Übersichtsfragen („worum geht es?") oder Fragen ohne

@@ -56,6 +56,13 @@
   "chat": {
     "vision_models": ["Example-Vision.basalt"],
     "searxng_url": "http://127.0.0.1:8888",
+    "whisper": {
+      "enabled": false,
+      "python_exe": "C:\\whisper\\.venv\\Scripts\\python.exe",
+      "model_dir": "C:\\whisper\\models",
+      "model_size": "small",
+      "language": ""
+    },
     "family": {
       "system_prompt": "Du bist ein hilfsbereiter Assistent fuer die Familie. Antworte kurz und in einfacher Sprache.",
       "max_answer_tokens": 400,

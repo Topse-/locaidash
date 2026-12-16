@@ -256,6 +256,9 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
 /* input row (Topse 13.12.): "+"-Button links am Eingabefeld wie in Messengern (Foto/Datei),
    ⟳ als eigene kleine Zeile UEBER dem Websuche-Haeckchen (Spalte zwischen Feld und Button) */
 .chat-input-row .chat-plus{font-size:20px;font-weight:600;line-height:1;min-height:38px;width:38px;padding:0;color:var(--cyan);flex:0 0 auto}
+.chat-input-row .chat-mic{font-size:17px;line-height:1;min-height:38px;width:38px;padding:0;flex:0 0 auto}
+.chat-mic.rec{color:#ff5d5d;border-color:#ff5d5d;animation:micPulse 1.2s infinite}
+@keyframes micPulse{0%,100%{opacity:1}50%{opacity:.45}}
 .chat-actions-row .chat-refresh{font-size:19px;font-weight:750;line-height:1;min-height:34px;padding:0 10px;color:var(--cyan)}
 .chat-actions-row .chk{gap:5px;font-size:12.5px}
 .chat-actions-row .chk input{width:15px;min-height:15px;accent-color:#7d8a99}
@@ -548,9 +551,10 @@ mark{background:rgba(143,184,180,.35);color:inherit;border-radius:3px;padding:0 
         <div class="chat-ctx" id="chatCtx" hidden></div>
         <div class="chat-input-row">
           <button class="btn sm chat-plus" type="button" id="chatImg" data-i18n-title="chat_attach" title="Foto oder Datei anhängen">+</button>
+          <button class="btn sm chat-mic" type="button" id="chatMic" data-admin="1" data-i18n-title="chat_mic" title="Sprache aufnehmen (lokal)" aria-label="Sprache aufnehmen" hidden>🎙️</button>
           <select class="chat-pick" id="chatPick" data-admin="1" data-i18n-title="chat_pick" title="Datei aus dem Chat-Ordner" aria-label="Datei" hidden></select>
           <textarea id="chatInput" rows="1" spellcheck="true" data-i18n-ph="chat_ph" placeholder="Nachricht …" aria-label="Chat"></textarea>
-          <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx" hidden>
+          <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx,.pdf" hidden>
         </div>
         <div class="chat-actions-row">
           <button class="btn sm chat-refresh" type="button" id="chatRefresh" data-i18n-title="chat_refresh">⟳</button>
@@ -828,7 +832,11 @@ const I18N = {
    chat_web_script_missing:"SearXNG-Startskript nicht gefunden.",chat_web_starting:"SearXNG startet …",
    chat_web_down:"SearXNG läuft nicht – die Websuche ist gerade nicht verfügbar.",
    chat_doc_big:"Dokument zu groß (max. 2,5 MB).",
-   chat_doc_removed:"Dokument entfernt."},
+   chat_doc_removed:"Dokument entfernt.",
+   chat_mic:"Sprache aufnehmen (lokal)",chat_mic_stop:"Aufnahme stoppen",chat_mic_on:"Aufnehmen … (lokal)",
+   chat_mic_work:"Umschreiben … (lokal)",chat_mic_done:"Text ins Eingabefeld übernommen.",
+   chat_mic_fail:"Umschreiben fehlgeschlagen.",chat_mic_big:"Aufnahme zu groß (max. 3 MB).",
+   chat_mic_denied:"Mikrofon nicht freigegeben.",chat_mic_missing:"Spracherkennung ist nicht eingerichtet."},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -911,7 +919,11 @@ const I18N = {
    chat_web_script_missing:"SearXNG start script not found.",chat_web_starting:"SearXNG is starting ...",
    chat_web_down:"SearXNG is not running - web search is currently unavailable.",
    chat_doc_big:"Document too large (max. 2.5 MB).",
-   chat_doc_removed:"Document removed."}
+   chat_doc_removed:"Document removed.",
+   chat_mic:"Record speech (local)",chat_mic_stop:"Stop recording",chat_mic_on:"Recording … (local)",
+   chat_mic_work:"Transcribing … (local)",chat_mic_done:"Text added to the input field.",
+   chat_mic_fail:"Transcription failed.",chat_mic_big:"Recording too large (max. 3 MB).",
+   chat_mic_denied:"Microphone not allowed.",chat_mic_missing:"Speech recognition is not set up."}
  };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -2633,6 +2645,66 @@ $("chatSys").addEventListener("change", async function(){
   }
 });
 $("chatImg").addEventListener("click", () => $("chatFile").click());
+// Sprach-Eingabe (16.12., nur lokal): der Mikrophon-Knopf nimmt mit MediaRecorder auf, der
+// Server schreibt lokal mit faster-whisper um (chat.whisper in config.json,
+// templates/whisper/), der Text landet im Eingabefeld zum Korrigieren. Nie Cloud — die
+// Browser-Sprachfunktion wird bewusst nicht benutzt.
+let chatRec = null;
+function chatMicUpd(){
+  const b = $("chatMic");
+  b.classList.toggle("rec", !!chatRec);
+  b.title = chatRec ? t("chat_mic_stop") : t("chat_mic");
+  b.setAttribute("aria-label", b.title);
+}
+if (BOOT.chat && BOOT.chat.whisper) { $("chatMic").hidden = false; chatMicUpd(); }
+$("chatMic").addEventListener("click", async () => {
+  if (chatRec) { try { chatRec.mr.stop(); } catch (e) {} return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+    msg(t("chat_mic_missing"), false); return;
+  }
+  let st;
+  try { st = await navigator.mediaDevices.getUserMedia({audio: true}); }
+  catch (e) { msg(t("chat_mic_denied"), false); return; }
+  let mr;
+  try { mr = new MediaRecorder(st, {mimeType: "audio/webm", audioBitsPerSecond: 64000}); }
+  catch (e) {
+    try { mr = new MediaRecorder(st); }
+    catch (e2) { st.getTracks().forEach(x => x.stop()); msg(t("chat_mic_missing"), false); return; }
+  }
+  const chunks = [];
+  chatRec = {mr: mr, stream: st};
+  mr.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  mr.onstop = async () => {
+    const rec = chatRec; chatRec = null; chatMicUpd();
+    if (rec && rec.stream) rec.stream.getTracks().forEach(x => x.stop());
+    const blob = new Blob(chunks, {type: (mr.mimeType || "audio/webm").split(";")[0]});
+    if (!blob.size) { msg(t("chat_mic_fail"), false); return; }
+    if (blob.size > 3000000) { msg(t("chat_mic_big"), false); return; }   // server: WHISPER_MAX_BYTES
+    msg(t("chat_mic_work"), true);
+    const b64 = await new Promise(res => {
+      const rd = new FileReader();
+      rd.onload = () => res(String(rd.result).replace(/^data:[^;]*;base64,/, ""));
+      rd.onerror = () => res("");
+      rd.readAsDataURL(blob);
+    });
+    if (!b64) { msg(t("chat_mic_fail"), false); return; }
+    const ext = ((mr.mimeType || "").split(";")[0].split("/")[1] || "webm");
+    let r = null;
+    try { r = await api("/api/chat/transcribe", {audio: b64, ext: ext}); }
+    catch (e) {}
+    if (r && r.ok && r.text) {
+      const inp = $("chatInput");
+      inp.value = (inp.value ? inp.value.replace(/\s+$/, "") + " " : "") + r.text;
+      inp.focus();
+      msg(t("chat_mic_done"), true);
+    } else {
+      msg((r && r.message) || t("chat_mic_fail"), false);
+    }
+  };
+  mr.start();
+  msg(t("chat_mic_on"), true);
+  chatMicUpd();
+});
 $("chatDocX").addEventListener("click", () => { chatPendingDoc = null; chatDocChipUpd(); msg(t("chat_doc_removed"), true); });
 $("chatPick").addEventListener("change", () => { chatPickFile = $("chatPick").value || null; });
 // Ein Anhang-Weg für alle Quellen (15.12.): "+"-Knopf, Strg+V aus der Zwischenablage, Drag & Drop.
@@ -2640,12 +2712,12 @@ function chatAttachFile(f){
   if (!f) return;
   // same cap as the server (CHAT_DOC_MAX_BYTES = 2 500 000 bytes raw); base64 stays under the 4 MB body limit
   if (f.size > 2500000) {
-    msg(/\.(txt|md|docx)$/i.test(f.name || "") ? t("chat_doc_big") : t("chat_img_big"), false);
+    msg(/\.(txt|md|docx|pdf)$/i.test(f.name || "") ? t("chat_doc_big") : t("chat_img_big"), false);
     return;
   }
   const rd = new FileReader();
-  if (/\.(txt|md|docx)$/i.test(f.name || "")) {
-    // document (txt/md/docx): base64 without the data-URL prefix, sent as req.doc with the next message
+  if (/\.(txt|md|docx|pdf)$/i.test(f.name || "")) {
+    // document (txt/md/docx/pdf): base64 without the data-URL prefix, sent as req.doc with the next message
     rd.onload = () => {
       chatPendingDoc = {name: f.name, data: String(rd.result).replace(/^data:[^;]*;base64,/, "")};
       chatDocChipUpd();

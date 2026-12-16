@@ -19,6 +19,7 @@ import threading
 import time
 import unittest
 import zipfile
+import zlib
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -937,6 +938,27 @@ class ExclusiveHttp(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertTrue(_json.loads(data)["ok"])
         self.assertTrue(L.ENGINE_EXCLUSIVE)
+
+    def test_transcribe_admin_needs_setup(self):
+        # the test config has no chat.whisper: the endpoint says so instead of failing obscurely
+        import json as _json
+        tok, sess, s = self._dev("admin", "Phone")
+        h = {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+             "Cookie": f"aib_device={tok}; aib_session={sess}"}
+        st, hdr, data = self._req("POST", "/api/chat/transcribe", _json.dumps({"audio": "aGVsbG8="}), h,
+                                  "192.168.1.20")
+        self.assertEqual(st, 503, data)
+        self.assertEqual(_json.loads(data).get("code"), "whisper_missing")
+
+    def test_transcribe_family_blocked(self):
+        # family devices: chat is off per device by default, and voice input is admin-only
+        import json as _json
+        tok, sess, s = self._dev("family", "Tablet")
+        h = {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+             "Cookie": f"aib_device={tok}; aib_session={sess}"}
+        st, hdr, data = self._req("POST", "/api/chat/transcribe", _json.dumps({"audio": "aGVsbG8="}), h,
+                                  "192.168.1.20")
+        self.assertEqual(st, 403, data)
 
     def test_pair_page_hint_on_own_lan_ip(self):
         st, hdr, data = self._req("GET", "/pair", headers={"Accept-Language": "de"}, ip="192.168.1.10")
@@ -2325,7 +2347,7 @@ class Memory(unittest.TestCase):
 
 class ChatExtras(unittest.TestCase):
     """Gear-batch: chat settings, memory update/delete, full-text search, document
-    extraction (txt/md/docx) and the web-search source post-filter (offline)."""
+    extraction (txt/md/docx/pdf) and the web-search source post-filter (offline)."""
 
     def setUp(self):
         for p in (L.CHAT_SETTINGS_FILE, L.MEMORY_FILE):
@@ -2465,7 +2487,7 @@ class ChatExtras(unittest.TestCase):
         self.assertEqual(t, "Erster Absatz\nZweiter & Absatz\tmit Tab")
 
     def test_doc_errors(self):
-        self.assertEqual(L.chat_doc_extract("x.pdf", "aGk="), ("", "bad_ext"))
+        self.assertEqual(L.chat_doc_extract("x.doc", "aGk="), ("", "bad_ext"))
         self.assertEqual(L.chat_doc_extract("x.txt", "!!!keine base64!!!"), ("", "unreadable"))
         self.assertEqual(L.chat_doc_extract("x.txt", ""), ("", "unreadable"))          # empty
         self.assertEqual(L.chat_doc_extract("x.txt", base64.b64encode(b"   \r\n ").decode()),
@@ -2487,6 +2509,78 @@ class ChatExtras(unittest.TestCase):
             self.assertEqual((t, err), ("Hallo", None))                                  # capped
         finally:
             L.CHAT_DOC_MAX = saved
+
+    def test_doc_pdf(self):
+        def pdf_bytes(content: bytes, compress: bool = True) -> bytes:
+            """A minimal one-page PDF with the given content stream."""
+            stream = zlib.compress(content) if compress else content
+            objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+                    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+                    b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream"]
+            out = bytearray(b"%PDF-1.4\n")
+            for i, o in enumerate(objs, 1):
+                out += str(i).encode() + b" 0 obj\n" + o + b"\nendobj\n"
+            out += b"trailer\n<< /Size 5 /Root 1 0 R >>\n"
+            return bytes(out)
+
+        content = (b"BT /F1 12 Tf 72 720 Td (Hello PDF) Tj ET\n"
+                   b"BT 72 700 Td (Zweite \\374 Zeile) Tj ET\n"
+                   b"BT [(TJ-Test) -200 ( hier)] TJ ET")
+        t, err = L.chat_doc_extract("d.pdf", base64.b64encode(pdf_bytes(content)).decode())
+        self.assertIsNone(err)
+        self.assertEqual(t, "Hello PDF\nZweite ü Zeile\nTJ-Test hier")
+        # an uncompressed content stream is read as well
+        t, err = L.chat_doc_extract("u.pdf", base64.b64encode(pdf_bytes(b"BT (Uncomp) Tj ET",
+                                                                        compress=False)).decode())
+        self.assertEqual((t, err), ("Uncomp", None))
+        # a scan (image only, no text layer) gets the clear "no_text" error
+        t, err = L.chat_doc_extract("s.pdf", base64.b64encode(pdf_bytes(b"q 100 0 0 100 cm /Im0 Do Q")).decode())
+        self.assertEqual((t, err), ("", "no_text"))
+
+    def test_whisper_ready_and_script(self):
+        # default test config: voice input is off
+        self.assertFalse(L.whisper_ready())
+        # with a configured, existing venv python + script it is ready
+        saved = (L.WHISPER_ON, L._WH, L.WHISPER_PY, L.WHISPER_SCRIPT)
+        try:
+            py = TMP / "fake-python.exe"
+            py.write_bytes(b"")
+            L.WHISPER_ON = True
+            L._WH = {"python_exe": str(py)}
+            L.WHISPER_PY = py
+            L.WHISPER_SCRIPT = Path(__file__).resolve().parents[1] / "templates" / "whisper" / "transcribe.py"
+            self.assertTrue(L.whisper_ready())
+        finally:
+            L.WHISPER_ON, L._WH, L.WHISPER_PY, L.WHISPER_SCRIPT = saved
+        # the shipped transcription script is valid Python
+        src = (Path(__file__).resolve().parents[1] / "templates" / "whisper" / "transcribe.py").read_text(encoding="utf-8")
+        compile(src, "transcribe.py", "exec")
+
+    def test_whisper_script_fallback(self):
+        # regression 16.12.: _x("") resolved to APP_DIR and was truthy, so the "or" fallback
+        # was silently swallowed — a whisper config WITHOUT a "script" key made the server
+        # hand the app folder itself to the venv python ("can't find '__main__' module").
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        cfg["chat"] = {"whisper": {"enabled": True, "python_exe": str(TMP / "no-such-python.exe")}}
+        (TMP / "config-whisper.json").write_text(json.dumps(cfg), encoding="utf-8")
+        try:
+            os.environ["LOCAIDASH_CONFIG"] = str(TMP / "config-whisper.json")
+            importlib.reload(L)
+            self.assertEqual(L.WHISPER_SCRIPT,
+                             Path(__file__).resolve().parents[1] / "templates" / "whisper" / "transcribe.py")
+            self.assertFalse(L.whisper_ready())   # missing python -> not ready, clear 503 instead
+        finally:
+            os.environ["LOCAIDASH_CONFIG"] = str(TMP / "config.json")
+            importlib.reload(L)
+            # re-apply the stubs from the top of the file (the reload replaced them)
+            L.listeners = lambda: {}
+            L.processes = lambda: []
+            L.gpu_holders = lambda: {"strata_procs": [], "strata_serving": False,
+                                     "strata_holds": True, "basalt_holds": False}
+            L.metrics = lambda lang="de": {"gpu": {"ok": True, "temp_c": 55, "power_w": 120.5,
+                                                   "util_pct": 40, "used_mib": 4000, "total_mib": 16303},
+                                           "ram": {"pct": 33, "total_gib": 64}}
 
     # ---- web-search source post-filter ----
     def test_host_helpers(self):

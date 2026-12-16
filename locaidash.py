@@ -28,11 +28,13 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 import zipfile
+import zlib
 from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from http import cookies
@@ -228,6 +230,30 @@ CHAT_FAMILY = {
     # a document attachment must not exceed the family context limits (review 13.12.)
     "doc_max_chars": max(200, int(_FAM.get("doc_max_chars", 2000))),
 }
+# voice input (16.12.): local speech-to-text with faster-whisper in its own venv — never a
+# cloud service, the audio never leaves the PC. The dashboard stays stdlib-only: the
+# transcription runs as a subprocess (templates/whisper/transcribe.py). Off until configured.
+_WH = CHAT_CFG.get("whisper") or {}
+WHISPER_ON = bool(_WH.get("enabled", False))
+# _x("") would resolve to APP_DIR itself (an empty path becomes "." -> the app folder) and,
+# being truthy, would swallow the "or" fallback — so expand only non-empty values
+_wh_py = str(_WH.get("python_exe") or "").strip()
+_wh_script = str(_WH.get("script") or "").strip()
+_wh_models = str(_WH.get("model_dir") or "").strip()
+WHISPER_PY = _x(_wh_py) if _wh_py else Path("")
+WHISPER_SCRIPT = _x(_wh_script) if _wh_script else (APP_DIR / "templates" / "whisper" / "transcribe.py")
+WHISPER_MODELS = _x(_wh_models) if _wh_models else Path("")
+WHISPER_MODEL = str(_WH.get("model_size") or "small")
+WHISPER_LANG = str(_WH.get("language") or "")          # "" = let Whisper detect the language
+WHISPER_TIMEOUT = max(15, int(_WH.get("timeout_s", 180)))
+WHISPER_MAX_BYTES = max(65536, int(_WH.get("max_bytes", 3_000_000)))   # under CHAT_BODY_MAX
+
+
+def whisper_ready() -> bool:
+    """Voice input is usable when it is enabled and the venv python + script exist
+    (is_file: a misconfigured directory must not pass as "ready")."""
+    return (WHISPER_ON and bool(str(_WH.get("python_exe") or "").strip())
+            and WHISPER_PY.is_file() and WHISPER_SCRIPT.is_file())
 # history graphs: nvidia-smi + RAM sampled into a ring buffer (persisted in data/)
 HIST_CFG = CFG.get("history") or {}
 HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
@@ -2237,8 +2263,8 @@ CHAT_DEFAULT_PROMPT = (           # bundled standard: general and language-neutr
     "6. When you use web-search hits, cite them by their number in the text, like [1] or "
     "[2], so the reader can check the source in the list below your answer.")
 # prompt priority for admin chats: chat prompt > personal standard > bundled standard
-# document attachments (txt/md/docx): text goes into the context as a system block
-CHAT_DOC_EXTS = (".txt", ".md", ".docx")
+# document attachments (txt/md/docx/pdf): text goes into the context as a system block
+CHAT_DOC_EXTS = (".txt", ".md", ".docx", ".pdf")
 CHAT_DOC_MAX_BYTES = 2_500_000    # upload cap, same as images (base64 stays under CHAT_BODY_MAX)
 CHAT_DOC_MAX = 12000              # characters of extracted document text used as context
 # large documents (13.12., Topse's stress test): the head stays verbatim, the remainder is
@@ -3450,10 +3476,12 @@ def _chat_pick_prompt(chat: dict | None) -> str:
 
 
 def chat_doc_extract(name: str, data_b64: str, cap: int | None = None) -> tuple[str, str | None]:
-    """Text of an attached document (txt/md/docx) for the chat context. docx is unzipped and
-    its word/document.xml reduced to plain text (stdlib only). Returns (text, error); the
-    error is one of None, "bad_ext", "too_large", "unreadable". Text is capped at CHAT_DOC_MAX;
-    cap=_CHAT_DOC_FULL (-1) returns the whole text (the large-document caller budgets it)."""
+    """Text of an attached document (txt/md/docx/pdf) for the chat context. docx is unzipped
+    and its word/document.xml reduced to plain text, pdf is read with _pdf_text (both stdlib
+    only). Returns (text, error); the error is one of None, "bad_ext", "too_large",
+    "unreadable", "no_text" (a pdf without a text layer, e.g. a scan). Text is capped at
+    CHAT_DOC_MAX; cap=_CHAT_DOC_FULL (-1) returns the whole text (the large-document caller
+    budgets it)."""
     ext = os.path.splitext(str(name or ""))[1].lower()
     if ext not in CHAT_DOC_EXTS:
         return "", "bad_ext"
@@ -3472,6 +3500,11 @@ def chat_doc_extract(name: str, data_b64: str, cap: int | None = None) -> tuple[
         return "", "unreadable"
     if ext == ".docx":
         text = _docx_text(raw)
+    elif ext == ".pdf":
+        text = _pdf_text(raw)
+        if not text.strip():
+            # no text layer at all: a scan/photo pdf — the phone can attach a picture instead
+            return "", "no_text"
     else:
         try:
             text = raw.decode("utf-8")
@@ -3505,6 +3538,93 @@ def _docx_text(raw: bytes) -> str:
                 .replace("&quot;", '"').replace("&apos;", "'"))
     lines = [ln.strip() for ln in text.split("\n")]
     return "\n".join(ln for ln in lines if ln)
+
+
+def _pdf_text(raw: bytes) -> str:
+    """Plain text from a simple PDF, stdlib only (no PDF library): every stream object is
+    scanned, Flate streams are decompressed, and inside the BT...ET blocks the text-showing
+    operators (Tj, TJ, ') are read. Works for text PDFs (Word exports, downloads); a scanned
+    PDF has no text layer and yields '' (the caller turns that into a clear message)."""
+    pieces: list[str] = []
+    for m in re.finditer(rb"(?<!end)stream\r\n|(?<!end)stream\r|(?<!end)stream\n", raw):
+        start = m.end()
+        end = raw.find(b"endstream", start)
+        if end < 0:
+            continue
+        data = raw[start:end]
+        if data.endswith(b"\r\n"):
+            data = data[:-2]
+        elif data[-1:] in (b"\n", b"\r"):
+            data = data[:-1]
+        try:
+            data = zlib.decompress(data)
+        except Exception:
+            if b"BT" not in data:
+                continue            # neither compressed text nor a text block: skip (e.g. images)
+        for blk in re.findall(rb"BT(.*?)ET", data, re.S):
+            pieces.append("\n")            # every text block starts on a new line
+            pieces.extend(_pdf_block_text(blk))
+    text = "".join(pieces)
+    text = re.sub(r"[ \t\r\f\v]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{2,}", "\n", text)
+    return text.strip()
+
+
+def _pdf_block_text(blk: bytes) -> list[str]:
+    """One BT...ET block as text pieces: the strings of Tj/'/" and of TJ arrays in order;
+    a position change (Td/TD/T*) becomes a line break."""
+    out: list[str] = []
+    pat = re.compile(rb"\(((?:\\.|[^\\()])*)\)|\[((?:[^\]\\]|\\.)*)\]\s*TJ|\bT\*|\bTd\b|\bTD\b", re.S)
+    for m in pat.finditer(blk):
+        if m.group(1) is not None:
+            out.append(_pdf_str(m.group(1)))
+        elif m.group(2) is not None:
+            # TJ array: join its strings (the kerning numbers between them are ignored)
+            out.append("".join(_pdf_str(s) for s in re.findall(rb"\(((?:\\.|[^\\()])*)\)", m.group(2), re.S)))
+        else:
+            out.append("\n")
+    return out
+
+
+def _pdf_str(bs: bytes) -> str:
+    """Decode one PDF string: backslash escapes (\\(\\) \\ddd octal, line continuation),
+    then UTF-16 with BOM or cp1252 (latin-1 as fallback)."""
+    out = bytearray()
+    i, n = 0, len(bs)
+    while i < n:
+        c = bs[i]
+        if c == 0x5C and i + 1 < n:                     # backslash
+            d = bs[i + 1]
+            if d in b"nrtbf":
+                out.append({0x6E: 10, 0x72: 13, 0x74: 9, 0x62: 8, 0x66: 12}[d])
+                i += 2
+            elif d in b"()\\":
+                out.append(d)
+                i += 2
+            elif 0x30 <= d <= 0x37:                     # octal \ddd (up to three digits)
+                j = i + 1
+                while j < n and j < i + 4 and 0x30 <= bs[j] <= 0x37:
+                    j += 1
+                out.append(int(bs[i + 1:j], 8) & 0xFF)
+                i = j
+            elif d == 0x0A:                             # line continuation
+                i += 2
+            else:
+                out.append(d)
+                i += 2
+        else:
+            out.append(c)
+            i += 1
+    b = bytes(out)
+    if b[:2] == b"\xfe\xff":
+        return b[2:].decode("utf-16-be", "replace")
+    if b[:2] == b"\xff\xfe":
+        return b[2:].decode("utf-16-le", "replace")
+    try:
+        return b.decode("cp1252")
+    except UnicodeDecodeError:
+        return b.decode("latin-1")
 
 
 def _chat_doc_context(dname: str, data_b64, family: bool) -> tuple[str, str | None]:
@@ -3656,7 +3776,7 @@ def _chat_attach_next_no(d: Path) -> int:
 
 def chat_store_attachments(cid: str, doc, u0) -> list:
     """Keep this round's attachments in the chat folder so a later question in the same
-    chat finds them again (Idee "Verlauf-Ablage"). Documents (txt/md/docx) go in as the
+    chat finds them again (Idee "Verlauf-Ablage"). Documents (txt/md/docx/pdf) go in as the
     original file plus an extracted-text sidecar in attachments/text/ that the search on
     follow-up questions uses; images go in as the original file. Best effort: a storage
     problem never breaks the chat. Returns the list of stored file names."""
@@ -5133,12 +5253,19 @@ MSG_EN: list[tuple[str, str]] = [
      "Web search needs the json format enabled in SearXNG (activate it in the SearXNG config)."),
     (r"Websuche brachte keine Treffer\.", "Web search returned no results."),
     (r"Alle Suchtreffer waren ausgeschlossen\.", "All search hits were excluded."),
+    (r"Spracherkennung ist nicht eingerichtet\.", "Speech recognition is not set up."),
+    (r"Aufnahme zu gross\.", "Recording too large."),
+    (r"Kein Text verstanden\.", "No speech understood."),
+    (r"Umschreiben fehlgeschlagen\.", "Transcription failed."),
+    (r"Umschreiben hat zu gedauert\.", "Transcription took too long."),
     (r"Pruefe Frage", "Checking question"),
     (r"Suche im Web", "Searching the web"),
     (r"Artikel lesen", "Reading articles"),
     (r"Dokument wird zusammengefasst", "Summarizing the document"),
     (r"Antwort schreiben", "Writing the answer"),
-    (r"Dokument-Typ nicht unterstuetzt \(erlaubt: txt, md, docx\)\.", "Unsupported document type (allowed: txt, md, docx)."),
+    (r"Dokument-Typ nicht unterstuetzt \(erlaubt: txt, md, docx, pdf\)\.", "Unsupported document type (allowed: txt, md, docx, pdf)."),
+    (r"PDF enthaelt keinen Text \(vielleicht ein Scan\)\. Bitte als Foto anhaengen - das Modell kann Bilder lesen\.",
+     "The PDF contains no text (maybe a scan). Please attach it as a photo - the model can read images."),
     (r"Dokument zu gross \(max\. 2,5 MB\)\.", "Document too large (max. 2.5 MB)."),
     (r"Dokument konnte nicht gelesen werden\.", "The document could not be read."),
     (r"Nur der Admin kann die Chat-Einstellungen aendern\.", "Only the admin can change the chat settings."),
@@ -6240,6 +6367,8 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
             "ui_hide": list(UI_HIDE), "ocpc_projects": oc_pc_projects(), "ocpc_project": oc_pc_default(),
             # chat tab config (plan T5): only non-sensitive limits/prompts, no keys
             "chat": {"enabled": chat_on, "vision_models": CHAT_VISION,
+                     # voice input (16.12.): the mic button only shows for a ready local setup
+                     "whisper": whisper_ready() and role == "admin",
                      "family": {k: CHAT_FAMILY[k] for k in ("max_answer_tokens", "max_message_chars", "context_messages")},
                      # row visibility follows the source being enabled; the web-search hint
                      # uses the live /api/chat/searxng status (including script_missing)
@@ -6457,7 +6586,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json(400, {"ok": False, "code": "nothing_to_continue",
                                          "message": tr("Es gibt keine Antwort fortzusetzen.", lang)})
                     return
-        # document attachment (txt/md/docx): extracted text goes in as a system block right
+        # document attachment (txt/md/docx/pdf): extracted text goes in as a system block right
         # before the question. Not stored in the chat file - context for this one answer.
         # Family: the block is capped (CHAT_FAMILY doc_max_chars) so uploads cannot exceed
         # the family context limits (review 13.12.).
@@ -6465,9 +6594,11 @@ class Handler(BaseHTTPRequestHandler):
         doc_big = None    # admin: (dname, head, search_block, rest, want_summary)
         if isinstance(doc, dict):
             dname = str(doc.get("name") or "")[:120]
-            derr_msg = {"bad_ext": "Dokument-Typ nicht unterstuetzt (erlaubt: txt, md, docx).",
+            derr_msg = {"bad_ext": "Dokument-Typ nicht unterstuetzt (erlaubt: txt, md, docx, pdf).",
                         "too_large": "Dokument zu gross (max. 2,5 MB).",
-                        "unreadable": "Dokument konnte nicht gelesen werden."}
+                        "unreadable": "Dokument konnte nicht gelesen werden.",
+                        "no_text": "PDF enthaelt keinen Text (vielleicht ein Scan). "
+                                   "Bitte als Foto anhaengen - das Modell kann Bilder lesen."}
             if family:
                 dblock, derr = _chat_doc_context(dname, doc.get("data"), family)
                 if derr:
@@ -6952,6 +7083,84 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(200, {"ok": True, "results": hits})
 
+    def chat_transcribe_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/transcribe (admin only): local speech-to-text (16.12.). The Phone
+        records with MediaRecorder and sends the audio as base64; a subprocess runs the
+        configured faster-whisper venv (templates/whisper/transcribe.py). Local only: the
+        audio file is written to a temp file, transcribed, and deleted right after."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+            return
+        if not whisper_ready():
+            self.send_json(503, {"ok": False, "code": "whisper_missing",
+                                 "message": tr("Spracherkennung ist nicht eingerichtet.", lang)})
+            return
+        audio = str(body.get("audio") or "")
+        # encoded length first, so an oversized upload is rejected before any decode work
+        if len(audio) > 4 * ((WHISPER_MAX_BYTES + 2) // 3) + 8:
+            self.send_json(400, {"ok": False, "code": "too_large",
+                                 "message": tr("Aufnahme zu gross.", lang)})
+            return
+        try:
+            raw = base64.b64decode(audio, validate=True)
+        except Exception:
+            raw = b""
+        if not raw or len(raw) > WHISPER_MAX_BYTES:
+            self.send_json(400, {"ok": False, "code": "too_large",
+                                 "message": tr("Aufnahme zu gross.", lang)})
+            return
+        ext = re.sub(r"[^a-z0-9]", "", str(body.get("ext") or "").lower())[:5] or "webm"
+        tmp = None
+        try:
+            fd, tmp = tempfile.mkstemp(prefix="locaidash-voice-", suffix="." + ext)
+            with os.fdopen(fd, "wb") as f:
+                f.write(raw)
+            cmd = [str(WHISPER_PY), str(WHISPER_SCRIPT), "--audio", tmp, "--model", WHISPER_MODEL]
+            if _wh_models:
+                cmd += ["--model-dir", str(WHISPER_MODELS)]
+            if WHISPER_LANG:
+                cmd += ["--language", WHISPER_LANG]
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=WHISPER_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            log_action(f"chat_transcribe: Zeitueberschreitung nach {WHISPER_TIMEOUT}s")
+            self.send_json(504, {"ok": False, "code": "timeout",
+                                 "message": tr("Umschreiben hat zu gedauert.", lang)})
+            return
+        except OSError as e:
+            log_action(f"chat_transcribe: Whisper-Prozess nicht startbar: {e}")
+            self.send_json(500, {"ok": False, "code": "failed",
+                                 "message": tr("Umschreiben fehlgeschlagen.", lang)})
+            return
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
+        try:
+            res = json.loads((r.stdout or "").strip().splitlines()[-1])
+        except Exception:
+            res = {}
+        if res.get("ok"):
+            text = str(res.get("text") or "").strip()
+            log_action(f"chat_transcribe: ok ({len(text)} Zeichen)")
+            self.send_json(200, {"ok": True, "text": text})
+            return
+        code = str(res.get("error") or "failed")
+        if code not in ("no_speech", "failed"):
+            code = "failed"
+        # stderr of the subprocess (one line) — without this the failure stays blind
+        err_tail = " ".join(str(r.stderr or "").split())[-400:]
+        log_action(f"chat_transcribe: {code} (Exit {r.returncode}) {err_tail}".rstrip())
+        self.send_json(500, {"ok": False, "code": code,
+                             "message": tr({"no_speech": "Kein Text verstanden.",
+                                            "failed": "Umschreiben fehlgeschlagen."}[code], lang)})
+
     def chat_settings_ep(self, body: dict, ctx: dict, lang: str) -> None:
         """POST /api/chat/settings (admin only): the gear's chat settings (personal standard
         prompt + web-search source lists). Unknown keys are ignored; the fresh settings come
@@ -7418,6 +7627,15 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 body = {}
             self.chat_send(body, ctx, lang)
+            return
+        if path == "/api/chat/transcribe":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_transcribe_ep(body, ctx, lang)
             return
         if path == "/api/chat/summarize":
             try:
