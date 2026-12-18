@@ -65,6 +65,24 @@ versioning: [SemVer](https://semver.org/).
   (Android/Chrome, via `beforeinstallprompt`), an update hint with a reload
   button, manifest shortcuts (Chat, Engines, Protokoll — `/?tab=…` opens the
   matching tab directly) and iPhone status-bar/safe-area support.
+- **Chat: answers keep running in the background** (18.12., admin chats): an
+  answer is computed in a worker thread that is detached from the browser
+  connection. When the admin's client disappears (screen lock, app switch,
+  Wi-Fi hiccup) the run keeps going and the full answer is saved to the chat;
+  reopening the page reattaches via `/api/chat/bg` and shows the result. The
+  send button doubles as a clean stop: it posts `/api/chat/stop` before the
+  abort, so a stopped run is discarded. Family chats are not stored
+  server-side: their runs stop with the client.
+- **Chat: foldable history** (18.12.): once a conversation passes 12 messages
+  the older ones fold into a collapsed box; the last 6 messages stay open and
+  the fold always starts at a question, so no conversation is cut in half.
+- **Library: delete and rename documents (admin only)** (18.12.): every
+  document in the library panel gets ✎ and ✕ buttons next to its size. Delete
+  asks for confirmation first, then removes the database row (its chunks
+  cascade with it), deletes the file best-effort and tidies up empty
+  subfolders. Rename changes only the display name in the database — the file
+  on disk keeps its name. New endpoints `/api/rag/docs/delete` and
+  `/api/rag/docs/rename`.
 ### Changed
 - **Chat modes are now per device** (17.12.): one set of modes for the whole
   device (Recherche, Ausführlich, CJK-Filter, …) instead of per chat — the
@@ -87,6 +105,11 @@ versioning: [SemVer](https://semver.org/).
   redistributed — users install them themselves — and the project's own
   license (AGPL-3.0-only) is unaffected. Both READMEs point to the notices
   from the library section.
+- **Chat images are downscaled before upload** (18.12.): photos attached with
+  the „+" button are resized in the browser (JPEG, quality 0.85; the longest
+  side is stepped down from 1600 to 480 px until the image safely fits under
+  the 2.5 MB cap). Animated GIFs are left untouched. Large phone photos now
+  go through without hitting the size limit.
 
 ## [0.5.2] - 2026-12-16
 ### Added
