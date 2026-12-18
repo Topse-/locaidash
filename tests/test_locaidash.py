@@ -1827,11 +1827,15 @@ class OwuiTemplates(unittest.TestCase):
         for need in ("config.example.json", "make-cert.ps1", "/ca.crt", "firewall-locaidash.ps1", "install-autostart.ps1",
                      "templates/open-webui", "Familie", "port-forward", "never print", "Back up"):
             self.assertIn(need, a, need)
-        for readme, head in (("README.md", "Install with an AI assistant"), ("README.de.md", "Installation mit KI-Assistent")):
+        for readme in ("README.md", "README.de.md"):
             r = self.text(self.ROOT / readme)
-            self.assertIn(head, r)
             self.assertIn("AGENTS.md", r)
-            self.assertIn("templates/open-webui", r)
+            self.assertIn("setup.md", r)
+        for setup, head in (("docs/en/setup.md", "Install with an AI assistant"), ("docs/de/setup.md", "Installation mit KI-Assistent")):
+            s = self.text(self.ROOT / setup)
+            self.assertIn(head, s)
+            self.assertIn("AGENTS.md", s)
+            self.assertIn("templates/open-webui", s)
         self.assertIn("AGENTS.md", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
         for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md", *self.TPL.glob("*")):
             self.assertNotIn("Hand" + "y", self.text(p), p.name)
@@ -2327,10 +2331,10 @@ class WindowsCore(unittest.TestCase):
         a = self.text(self.ROOT / "AGENTS.md")
         for need in ("detect", "templates/opencode", "templates/searxng", "templates/strata", "wsl.enabled"):
             self.assertIn(need, a, need)
-        for readme in ("README.md", "README.de.md"):
-            r = self.text(self.ROOT / readme)
-            self.assertIn("wsl", r.lower())
-            self.assertIn("templates/opencode", r)
+        for setup in ("docs/en/setup.md", "docs/de/setup.md"):
+            s = self.text(self.ROOT / setup)
+            self.assertIn("wsl", s.lower())
+            self.assertIn("templates/opencode", s)
         self.assertIn("wsl.enabled", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
         for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md"):
             self.assertNotIn("Hand" + "y", self.text(p), p.name)

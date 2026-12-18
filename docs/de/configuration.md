@@ -1,0 +1,47 @@
+# Konfiguration
+
+Verwandte Seiten: [Einrichtung](setup.md) · [Dashboard](dashboard.md) ·
+[Engines und Dienste](services.md)
+
+Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
+
+| Schlüssel | Bedeutung |
+| --- | --- |
+| `port` | Port (Standard `8098`) |
+| `bind` | Bind-Adresse (Standard `0.0.0.0`, weiterhin gefiltert durch `allowed_networks`) |
+| `python_exe` | Pfad zu `pythonw.exe` |
+| `password_file` | Pfad zur Passwortdatei, **außerhalb** dieses Ordners |
+| `allowed_networks` | CIDR-Bereiche, die sich verbinden dürfen (Loopback + LAN oder VPN) |
+| `allowed_hosts` | Hostnamen und IPs, die im `Host`-Header und im Zertifikat erlaubt sind |
+| `paths` | Pfade zu Basalt, Strata, Open WebUI und zugehörigen Tools |
+| `tls.enabled` | Muss für HTTPS `true` bleiben |
+| `tls.cert` / `tls.key` | Serverzertifikat und Schlüssel (Standard unter `data/tls/`) |
+| `tls.ca` | Öffentliches CA-Zertifikat unter `/ca.crt` (Standard `data/tls/locaidash-ca.crt`) |
+| `tls.extra_san` | Zusätzliche DNS-Namen für das Zertifikat, zum Beispiel `my-pc` |
+| `pair_host` | Hostname im Kopplungs-QR-Code (Standard: erster nicht-lokaler Eintrag in `allowed_hosts`) |
+| `roles` | `family_can_start_models`, `family_can_speedtest` (beide standardmäßig `false`) |
+| `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken |
+| `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |
+| `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
+| `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional); `options` ordnet die Haken des Sicherungs-Dialogs den Schaltern deines Skripts zu (`basalt_all`, `qwen_skip`, `wsl`) |
+| `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt (siehe [Einrichtung](setup.md#testmodus-trockenlauf)) |
+| `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
+| `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `paths.opencode_desktop` | Pfad zur OpenCode-Desktop-App `OpenCode.exe` (Standard: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
+| `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
+| `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |
+| `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
+| `ui.hide` | Auszublendende Dashboard-Bereiche: `overview`, `engines`, `services`, `history`, `logs`; leer (Standard) = alles sichtbar. Normalerweise über die Seite *Quellen* (Karte *Bereiche*) durch einen Admin gesetzt; Hero und Meldungsleiste bleiben immer sichtbar |
+
+Hinweise:
+
+- Viele Schlüssel setzt man besser über die Seite *Quellen* statt von Hand
+  ([Quellen (Einstellungsseite)](dashboard.md#quellen-einstellungsseite)); dort
+  wird vor jedem Schreiben auf `config.json` eine Sicherung angelegt.
+- Funktionsspezifische Schlüssel stehen bei der Funktion: der Chat
+  (`chat.whisper`, `chat.family`, `chat.vision_models`) auf der Seite
+  [Chat](chat.md), die Bibliothek (`chat.rag`) auf der Seite
+  [Bibliothek](library.md) und die Engines-/Dienst-Schlüssel (`wsl`,
+  `opencode_pc`, `engine_exclusive`) auf der Seite
+  [Engines und Dienste](services.md).
+- Testmodus: `"dry_run": true` — siehe [Einrichtung](setup.md#testmodus-trockenlauf).

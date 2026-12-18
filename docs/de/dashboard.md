@@ -1,0 +1,130 @@
+# Dashboard — Live-Werte, Verlauf und Protokoll
+
+Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
+bleibt: die Leistungs-Ringe, GPU-Temperatur und Aufnahme, das große aktuelle
+Modell samt Engine, eine Leiste der laufenden Dienste und AI Full Stop. Sein
+⚙-Knopf öffnet *Darstellung und Konto* — Farbe (Ember/Neon) und Form
+(eckig/rund), pro Gerät gemerkt. Darunter organisieren **vier Tabs** den Rest
+— **Engines · Dienste · Chat · Verlauf + Protokoll**. Ein Bereich nach dem
+anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar; der zuletzt
+benutzte Tab bleibt gemerkt. Bereiche lassen sich einzeln per `config.json`
+ausblenden (Schlüssel `ui.hide`, verwaltet auf der Seite *Quellen* im ⚙-Konto-
+Menü, Karte *Bereiche*).
+
+Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
+[Bibliothek](library.md) · [Phone und Zugang](access.md) ·
+[Sicherheit](security.md) · [Konfiguration](configuration.md)
+
+## Live-Werte und Übersicht
+
+- **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM und GPU- +
+  CPU-Last, GPU-Temperatur und Aufnahme im Kopfbereich; die GPU-Last-Sparkline
+  und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
+- **Aktuelles Modell** groß im Kopfbereich (Name und Engine), dazu der
+  eingebaut **Speed-Test** (tok/s) gegen den OpenAI-kompatiblen `/v1`-Endpunkt
+  der aktiven Engine im Tab *Verlauf*. Die letzten 50 Ergebnisse werden lokal
+  in `data/speedtests.json` gespeichert und dort als Verlauf angezeigt. Ein
+  tok/s-Wert, den die Engine nicht exakt gemessen hat, bekommt den Zusatz
+  „· geschätzt".
+- **Dienstleiste** (Kopfbereich): kompakter Zustand von Basalt, Strata,
+  Open WebUI, SearXNG und OpenCode (Phone, Desktop, Terminal); der „+n"-Knopf
+  zeigt den Rest. Die WSL-Zeilen (WSL, Odysseus, WSL SearXNG, WSL Ollama)
+  erscheinen nur, wenn das optionale **WSL-Modul** aktiviert ist (neu in
+  0.4.0, standardmäßig aus); locAIdash startet WSL niemals selbst.
+- **Eigene Status-Kacheln (experimentell, neu in 0.3.0)**: zeigen den Zustand
+  eigener lokaler Dienste mit Ampel und Antwortzeit (nur Anzeige). Siehe
+  [Eigene Status-Kacheln](#eigene-status-kacheln-experimentell).
+
+## Eigene Status-Kacheln (experimentell)
+
+> [!WARNING]
+> **Experimentell, noch nicht ausreichend getestet.**
+
+Auf der Seite *Quellen* kannst du **direkt am PC (`127.0.0.1`)** Status-Kacheln aus
+vier festen Prüf-Typen anlegen. Sie erscheinen im Bereich *Status* mit Ampel und
+Antwortzeit. Kacheln sind **nur Anzeige**: Es gibt keine Neustart-Knöpfe und keine
+Befehlsfelder.
+
+| Typ | Ziel | Prüfung (nur lesend, mit Zeitlimit) |
+| --- | --- | --- |
+| HTTP | `http://127.0.0.1:<Port>/Pfad` oder `http://localhost:<Port>/Pfad`, optional erwarteter Statuscode | `GET`, keine Weiterleitungen, 3 s; grün = erwarteter Code (oder 2xx/3xx), gelb = andere Antwort |
+| TCP-Port | `127.0.0.1:<Port>`, `localhost:<Port>` oder nur der Port | TCP-Verbindung, 2 s |
+| Windows-Dienst | Dienstname (Buchstaben, Ziffern, `_ . -`) | `sc.exe query <Name>`, 5 s |
+| Programm | Programmname wie `ollama.exe` (Buchstaben, Ziffern, `_ . -`) | `tasklist.exe` mit Filter auf den Namen, 5 s |
+
+Bis zu 20 Kacheln. Jeder Wert wird streng geprüft, Befehle werden mit einer
+Argumentliste gestartet (keine Shell), und vor jedem Schreiben in `config.json`
+(Schlüssel `tiles`) wird eine Sicherung angelegt. Admins können Kacheln auf jedem
+Gerät (auch vom Phone) an- und ausschalten und sortieren; Familien-Geräte sehen die
+Kacheln wie den übrigen Status nur lesend.
+
+## Quellen (Einstellungsseite)
+
+> [!WARNING]
+> **Experimentell:** Das Hinzufügen weiterer Quellen, KI-Engines (Ollama,
+> llama.cpp / llama-swap, LM Studio, allgemeine OpenAI-kompatible Server) und
+> eigener Status-Kacheln auf der Seite *Quellen* ist **noch nicht ausreichend
+> getestet**. Bitte mit Vorsicht nutzen und das Ergebnis im Dashboard prüfen.
+
+Die Seite *Quellen* (`/settings`, nur Admins) erkennt, welche Quellen installiert
+sind — Basalt, Strata, Open WebUI, SearXNG und OpenCode — anhand ihrer bekannten
+Dateien und Ports (nur lesend).
+
+- **Von jedem Admin-Gerät (auch vom Phone):** Quellen an- und ausschalten und die
+  Reihenfolge ändern. Eine ausgeschaltete Quelle verschwindet aus dem Dashboard,
+  und der Server lehnt ihre Aktionen ab.
+- **Nur direkt am PC (`127.0.0.1`):** Pfade, Ports und den Basalt-Modellordner
+  ändern oder eine nicht erkannte Quelle eintragen. Der Server erzwingt das. Pfade
+  müssen existieren, Ports müssen Zahlen sein (1–65535). Ein Feld für Befehle gibt
+  es nicht: Start und Stopp nutzen immer die fest hinterlegten Vorlagen je
+  Engine-Typ, beliebige Befehle lassen sich also nicht ausführen.
+
+Änderungen landen in `config.json` (Schlüssel `sources`, `paths`, `ports`). Vor
+jedem Schreiben wird eine Sicherung `config.json.bak-JJJJMMTT-HHMMSS` angelegt.
+`config.json` bleibt lesbar und lässt sich weiter von Hand bearbeiten. Geänderte
+Pfade und Ports wirken nach einem Neustart von locAIdash; An/Aus und Reihenfolge
+sofort. Grenze: Jeden fest eingebauten Quellentyp (Basalt, Strata, Open WebUI,
+SearXNG, OpenCode) gibt es einmal. Hinzugefügte KI-Engines können mehrfach
+vorkommen (bis zu 10) — siehe
+[Hinzugefügte KI-Engines](services.md#hinzugefügte-ki-engines-experimentell); die
+eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden über die Karte
+*Bereiche* ausgeblendet (Schlüssel `ui.hide`, siehe
+[Konfiguration](configuration.md)).
+
+## Verlauf
+
+<p align="center">
+  <img src="../../docs/screenshots/history-de.png" alt="Tab Verlauf" width="640">
+</p>
+<p align="center">
+  <sub><b>Verlauf</b> — Diagramme zu Temperatur, Aufnahme, Last und RAM/VRAM, Speed-Tests</sub>
+</p>
+
+- **Verlaufsgrafiken**: GPU-Temperatur, Aufnahme, Last und RAM/VRAM der letzten
+  1, 3 oder 6 Stunden. Alle 30 s in einen kleinen Ringpuffer in `data/`
+  geschrieben; als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts
+  aus dem Internet).
+- **Speed-Test-Verlauf**: die letzten 50 Ergebnisse mit kleinem Diagramm.
+
+## Protokoll
+
+<p align="center">
+  <img src="../../docs/screenshots/logs.png" alt="Tab Protokoll" width="640">
+</p>
+<p align="center">
+  <sub><b>Protokoll</b> — was das Dashboard getan hat, und der Zertifikat-Download (hier auf Englisch)</sub>
+</p>
+
+- **Protokollansicht** (nur Admin): das Aktions-Protokoll und die
+  Dienst-Protokolle, Geheimnisse werden maskiert.
+- **Zertifikat herunterladen**: installiert das öffentliche CA-Zertifikat auf
+  dem Phone, damit die Browser-Warnung entfällt (siehe
+  [HTTPS](security.md#https)).
+
+## Ressourcenverbrauch
+
+Der Server ist ein einzelner Python-Prozess (gestartet mit `pythonw`, ohne
+Konsolenfenster). Er braucht typischerweise etwa **35 MB RAM**. Live-Werte
+werden nur abgefragt, solange eine Browserseite offen ist. Für die
+Verlaufsgrafiken läuft im Hintergrund alle 30 Sekunden eine `nvidia-smi`-Abfrage
+(`history.interval_s`).

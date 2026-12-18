@@ -1,0 +1,46 @@
+# Configuration
+
+Related pages: [Setup](setup.md) · [Dashboard](dashboard.md) ·
+[Engines and services](services.md)
+
+See `config.example.json` for a complete template. Important keys:
+
+| Key | Meaning |
+| --- | --- |
+| `port` | Listen port (default `8098`) |
+| `bind` | Bind address (default `0.0.0.0`, still filtered by `allowed_networks`) |
+| `python_exe` | Path to `pythonw.exe` |
+| `password_file` | Path to the password file, **outside** this folder |
+| `allowed_networks` | CIDR ranges that may connect (loopback + your LAN or VPN) |
+| `allowed_hosts` | Hostnames and IPs allowed in the `Host` header and on the certificate |
+| `paths` | Locations of Basalt, Strata, Open WebUI, and related tools |
+| `tls.enabled` | Must stay `true` for HTTPS |
+| `tls.cert` / `tls.key` | Server certificate and key (default under `data/tls/`) |
+| `tls.ca` | Public CA certificate offered at `/ca.crt` (default `data/tls/locaidash-ca.crt`) |
+| `tls.extra_san` | Extra DNS names for the certificate, for example `my-pc` |
+| `pair_host` | Host name used in the pairing QR code (default: first non-local `allowed_hosts` entry) |
+| `roles` | `family_can_start_models`, `family_can_speedtest` (both `false` by default) |
+| `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs |
+| `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |
+| `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
+| `backup` | `script`, `args` and `target_dir` of your own backup script (optional); `options` maps the backup dialog's checkboxes onto your script's switches (`basalt_all`, `qwen_skip`, `wsl`) |
+| `dry_run` | `true` = test mode, nothing is started or stopped (see [Setup](setup.md#test-mode-dry-run)) |
+| `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
+| `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
+| `paths.opencode_desktop` | Path to the OpenCode desktop app `OpenCode.exe` (default: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
+| `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
+| `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |
+| `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |
+| `ui.hide` | Dashboard areas to hide: any of `overview`, `engines`, `services`, `history`, `logs`; empty (default) = all visible. Normally managed by an admin on the *Sources* page (card *Areas*); the hero and message banners always stay visible |
+
+Notes:
+
+- Many keys are normally set on the *Sources* page instead of by hand
+  ([Sources (settings page)](dashboard.md#sources-settings-page)); every write
+  to `config.json` from there makes a timestamped backup first.
+- Feature-specific keys are documented with the feature: the chat
+  (`chat.whisper`, `chat.family`, `chat.vision_models`) on the [Chat](chat.md)
+  page, the library (`chat.rag`) on the [Library](library.md) page, and the
+  engines/services keys (`wsl`, `opencode_pc`, `engine_exclusive`) on the
+  [Engines and services](services.md) page.
+- Test mode: `"dry_run": true` — see [Setup](setup.md#test-mode-dry-run).

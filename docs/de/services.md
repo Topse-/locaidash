@@ -1,0 +1,161 @@
+# Engines und Dienste
+
+Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
+[Einrichtung](setup.md) · [Konfiguration](configuration.md)
+
+## Engines
+
+<p align="center">
+  <img src="../../docs/screenshots/engines-de.png" alt="Tab Engines" width="640">
+</p>
+<p align="center">
+  <sub><b>Engines</b> — Modellauswahl, Basalt, hinzugefügte Engines und Strata</sub>
+</p>
+
+- **Modellauswahl**: listet die Modelle in `C:\basalt\models`, zeigt den
+  geschätzten VRAM-Bedarf neben dem freien VRAM und startet das gewählte Modell
+  mit einem Tippen. Geladene Modelle rücken nach oben und werden vorausgewählt
+  (neu in 0.4.0). Hält Strata gerade ein Modell, fragt locAIdash nach und stoppt
+  Strata, bevor Basalt startet — beide Engines halten nie gleichzeitig ein Modell.
+- **Basalt**: Start / Modell wechseln / Stopp. Unterstützt Basalt 0.7 (neu in
+  0.4.0): Modelle mit eigenen Flaggen liegen in separaten
+  `basalt_config.<name>.json`-Dateien, und die Basalt-Ampel unterscheidet die
+  Zustände — „Aktiv“ (Modell geladen), „lädt …“ und „Server läuft, kein Modell
+  geladen“.
+- **Strata**: zeigt das Modell, das Strata gerade bereitstellt (nur lesend), und
+  startet die Strata-App. Das Modell wählst du in der Strata-App selbst: Die
+  offene Schnittstelle von Strata bedient nur das aktuelle Modell, und
+  locAIdash nutzt bewusst weder die Strata-Kommandozeile noch eine inoffizielle
+  Schnittstelle, damit deine Einstellungen in der App nie umgangen werden.
+- **Harte Sperre**: nur eine Engine darf ein Modell im VRAM halten. Für Rechner
+  mit genug VRAM lässt sich die Sperre abschalten (Kästchen im Tab *Engines*
+  oder auf der Seite *Quellen*, Schlüssel `engine_exclusive`).
+- **Hinzugefügte KI-Engines (experimentell, neu in 0.3.0)**: Ollama (auch WSL
+  Ollama), llama.cpp-Server, llama-swap, LM Studio oder einen beliebigen
+  OpenAI-kompatiblen Server auf der Seite *Quellen* hinzufügen. Die harte
+  Sperre gilt für alle Engines. Siehe
+  [Hinzugefügte KI-Engines](#hinzugefügte-ki-engines-experimentell).
+
+## Dienste
+
+<p align="center">
+  <img src="../../docs/screenshots/services-de.png" alt="Tab Dienste" width="640">
+</p>
+<p align="center">
+  <sub><b>Dienste</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (Desktop & Terminal), Energie und Sicherung</sub>
+</p>
+
+- **Dienste mit Ampel**: Open WebUI, SearXNG und OpenCode-Server — grün (Port
+  offen und HTTP antwortet), gelb (Port offen, keine richtige Antwort), grau
+  (aus) — jeweils mit Start / Neustart / Stopp über die konfigurierten Skripte.
+  SearXNG hat zusätzlich einen eigenen Start-Knopf (neu in 0.4.0): kein
+  Neustart nötig, wenn es einfach aus ist.
+- **Fail-fast-Knöpfe (neu in 0.4.0)**: ein fehlendes Skript wird sofort mit
+  einem Hinweis auf `templates/` gemeldet; ein Skript, das früh endet, zeigt
+  seinen Exit-Code und die letzten Log-Zeilen, statt drei Minuten zu warten.
+- **OpenCode PC · Terminal** (nur Admin): startet dein interaktives OpenCode
+  auf dem PC selbst in einem eigenen Fenster. Kein Engine-Dropdown mehr: die
+  Zeile übernimmt automatisch Engine und Modell des laufenden Modells
+  (Basalt zuerst, dann Strata – gleiche Reihenfolge wie die Status-Karte) und
+  gibt sie per `-Engine`/`-Modell` an dein Skript weiter. Läuft kein Modell,
+  startet sie nicht („Kein Modell laeuft - bitte zuerst ein Modell starten.").
+  Nutzt dein eigenes `Basalt-opencode.ps1` aus `paths.tools_dir`; dafür gibt es
+  keine Vorlagen. Stoppen schließt nur das Terminal-Fenster, das das Dashboard
+  selbst gestartet hat – nie Fenster, die du per Hand geöffnet hast.
+  Optionales Projekt-Pulldown: setze `opencode_pc.projects_root` auf einen
+  Ordner mit je einem Unterordner pro Projekt (plus
+  `opencode_pc.default_project` für die Vorauswahl); der Start gibt dann
+  `-Projekt <Ordner>` an dein Skript weiter, das direkt im gewählten Projekt
+  startet (kein Ordner-Dialog am PC). Die letzte Auswahl wird gemerkt – gleiche
+  Vorauswahl am Phone und am PC.
+- **OpenCode PC · Desktop** (nur Admin): startet und stoppt die
+  OpenCode-Desktop-App – wie ein Doppelklick, die App behält ihre eigene
+  Konfiguration (Engine und Modell stellt sie selbst ein). Der Pfad kommt aus
+  `paths.opencode_desktop` (Default: der übliche Installationsort unter
+  `%LOCALAPPDATA%`). Das Projekt-Pulldown (gleiche Liste wie die
+  Terminal-Zeile) gibt den Ordner als Start-Argument mit – die App kann es
+  ignorieren, besonders wenn sie schon läuft. Stoppen fragt erst nach:
+  laufende Sessions – auch Assistenten-Sessions – enden mit der App.
+- **OpenCode Phone: Anmelde-Knopf (nur Admin)**: „Am Phone anmelden" erzeugt
+  einen Anmeldelink für den laufenden Phone-Server: einen OpenCode-Kopplungscode
+  plus Direkt-Link in einem Dialog (5 Minuten gültig, einmal nutzbar).
+  Am Phone „Hier öffnen“ tippen – danach behält das Phone seine eigene
+  langfristige Anmeldung und
+  braucht das Server-Passwort nicht mehr. Das Passwort kommt aus der
+  Passwort-Datei des Phone-Servers (`password_file` in
+  `opencode.config.json`, gleiche Suche wie das Startskript) und wird nie
+  angezeigt.
+- **Sicherungs-Knopf** (nur Admin, optional): Ist nichts konfiguriert, bleibt
+  der ganze Sicherungs-Block versteckt — sichere dann, wie es dir passt. Mit
+  einem `backup`-Eintrag in `config.json` fragt der Knopf, was gesichert werden
+  soll (Auswahl-Dialog, wenn `backup.options` dessen Schalter zuordnet), und
+  zeigt den letzten Lauf mit Ergebnis. *Experimentell*: Dialog und
+  Ergebnisanzeige hängen von den Schaltern und der Ausgabe deines eigenen
+  Skripts ab — bei jedem Skript ist es nicht garantiert gleich.
+- **AI Full Stop** (Hero): öffnet einen Dialog mit Ankreuz-Liste — Engines,
+  Web (Open WebUI + SearXNG) und OpenCode Phone sind voreingestellt angehakt;
+  die Desktop-App ist es nicht, ihr Eintrag warnt, dass laufende Sessions
+  (auch Assistenten-Sessions) mit der App enden. WSL (falls aktiviert) stoppt
+  immer mit und ist nicht im Dialog. Danach warnt das Dashboard, wenn noch
+  VRAM belegt ist.
+- **Energie**: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
+  abbrechbar), jeweils mit Bestätigung.
+- Hinweis zu Wake-on-LAN: locAIdash läuft auf dem PC, den es steuert, und kann ihn
+  daher nicht aufwecken; das Dashboard zeigt einen Hinweis, die
+  Wake-on-LAN-Funktion deines Routers zu nutzen.
+
+## Hinzugefügte KI-Engines (experimentell)
+
+> [!WARNING]
+> **Experimentell, noch nicht ausreichend getestet.** Die Engine-Typen unten
+> wurden streng nach der öffentlichen Dokumentation des jeweiligen Projekts
+> gebaut und gegen lokale Test-Server (Mocks) geprüft. Gegen echte
+> Installationen sind sie noch nicht ausreichend getestet. Bitte Probleme melden.
+
+Auf der Seite *Quellen* kannst du **direkt am PC (`127.0.0.1`)** KI-Engines aus
+einer festen Liste von Typen hinzufügen. Jede Engine braucht einen Namen und eine
+Adresse der Form `http://127.0.0.1:<Port>` oder `http://localhost:<Port>` — andere
+Hosts, HTTPS, Pfade und Befehlsfelder werden nicht angenommen. Eine optionale
+API-Key-Datei (absoluter Pfad) wird als Bearer-Token gesendet und nie angezeigt.
+Bis zu 10 Engines, mehrere vom selben Typ sind möglich. locAIdash schlägt Ollama
+(Port 11434) und LM Studio (Port 1234) vor, wenn sie auf ihrem Standard-Port eine
+reine Leseanfrage beantworten. Jede Änderung wird mit einer Sicherung in
+`config.json` (Schlüssel `engines`) geschrieben und wirkt sofort. Admins können
+Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
+
+| Typ | Status und Modellliste | Laden / Entladen aus locAIdash | Genutzte dokumentierte API |
+| --- | --- | --- | --- |
+| Ollama | ja | ja | `GET /api/ps`, `GET /api/tags`; Laden `POST /api/generate` mit leerem Prompt und `keep_alive: -1`; Entladen `keep_alive: 0` |
+| llama-swap | ja | ja | `GET /running`, `GET /v1/models`; Laden über eine Chat-Anfrage mit 1 Token, die das Modell nennt (Laden bei Bedarf); Entladen `POST /api/models/unload` |
+| LM Studio (0.4.0+) | ja | ja | `GET /api/v1/models`; `POST /api/v1/models/load`, `POST /api/v1/models/unload` |
+| llama.cpp-Server | ja | nein | `GET /v1/models` (das bereitgestellte Modell) |
+| OpenAI-kompatibel | ja | nein | `GET /v1/models` (das bereitgestellte Modell) |
+
+- **Nur eine Engine hält ein Modell.** Bevor irgendwo ein Modell geladen wird,
+  prüft locAIdash alle anderen Engines — Basalt, Strata und alle hinzugefügten.
+  Hält eine davon ein Modell, fragt locAIdash zuerst nach und entlädt oder stoppt
+  sie dann über ihren offiziellen Weg (Basalt und Strata über die bestehenden
+  Skripte). Ein llama.cpp-Server oder OpenAI-kompatibler Server, der ein Modell
+  bereitstellt, lässt sich von hier nicht entladen und sperrt daher das Laden
+  woanders, bis du ihn selbst beendest. Übersteigt die VRAM-Schätzung eines
+  Modells den gesamten GPU-Speicher, gibt es eine Warnung (keine Sperre), weil
+  Engines wie Basalt Teile eines Modells im Arbeitsspeicher laufen lassen können.
+- **Die Sperre „nur eine Engine“ lässt sich ausschalten**, für Rechner mit genug
+  VRAM: Haken unter der Sperre auf dem Hauptbildschirm, oder Seite *Quellen* →
+  *Nur eine Engine hält ein Modell*, mit Sicherung von `config.json` (Schlüssel
+  `engine_exclusive`, Standard `true`). Admins können das von jedem Gerät aus
+  umschalten, auch am Phone (mit derselben Rückfrage); für die Familie ist der
+  Haken nur sichtbar, nicht schaltbar. Ist die Sperre aus, stoppt oder entlädt
+  locAIdash vor dem Laden keine andere Engine, und Basalt und Strata dürfen
+  gleichzeitig laufen. Die VRAM-Prüfung läuft weiter: Übersteigen belegter VRAM
+  plus Schätzung des neuen Modells den GPU-Speicher, gibt es eine Warnung (keine
+  Sperre).
+- **Speed-Test** funktioniert mit jeder Engine, die den OpenAI-kompatiblen
+  Endpunkt `/v1/chat/completions` bereitstellt, wenn kein Basalt- oder
+  Strata-Modell geladen ist.
+- **Strata bleibt unverändert**: aktuelles Modell, Start-Knopf, Stopp über das
+  bestehende Skript, keine Modellauswahl.
+- Rollen gelten wie gewohnt: Laden braucht Admin oder Familie mit
+  `roles.family_can_start_models`; Entladen braucht Admin.
+- Im Testmodus (`dry_run`) zeigen Laden und Entladen nur die genauen Anfragen, die
+  gesendet würden.

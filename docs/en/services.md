@@ -1,0 +1,154 @@
+# Engines and services
+
+Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
+[Setup](setup.md) · [Configuration](configuration.md)
+
+## Engines
+
+<p align="center">
+  <img src="../../docs/screenshots/engines.png" alt="Engines tab" width="640">
+</p>
+<p align="center">
+  <sub><b>Engines</b> — model picker, Basalt, added engines and Strata</sub>
+</p>
+
+- **Model picker**: lists the models in `C:\basalt\models`, shows an estimated
+  VRAM need next to the free VRAM, and starts the chosen model with one tap.
+  Loaded models sort to the top and are preselected (new in 0.4.0). If Strata
+  holds a model, locAIdash asks first and then stops Strata before Basalt
+  starts — both engines never hold a model at the same time.
+- **Basalt**: start / switch model / stop. Supports Basalt 0.7 (new in 0.4.0):
+  models that need their own flags live in separate `basalt_config.<name>.json`
+  files, and the Basalt light tells the states apart — “Active” (model loaded),
+  “loading …” and “Server running, no model loaded”.
+- **Strata**: shows the model Strata is currently serving (read-only) and
+  starts the Strata app. The model is chosen in the Strata app itself: Strata's
+  open API only serves its current model, and locAIdash deliberately does not
+  use the Strata CLI or any unofficial API, so your app settings are never
+  bypassed.
+- **Hard lock**: only one engine may hold a model in VRAM. It can be switched
+  off for machines with enough VRAM (checkbox in the *Engines* tab or on the
+  *Sources* page, key `engine_exclusive`).
+- **Added AI engines (experimental, new in 0.3.0)**: add Ollama (also WSL
+  Ollama), llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible
+  server on the *Sources* page. The hard lock covers all engines. See
+  [Added AI engines](#added-ai-engines-experimental).
+
+## Services
+
+<p align="center">
+  <img src="../../docs/screenshots/services.png" alt="Services tab" width="640">
+</p>
+<p align="center">
+  <sub><b>Services</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (desktop & terminal), power and backup</sub>
+</p>
+
+- **Services with traffic lights**: Open WebUI, SearXNG and OpenCode server —
+  green (port open and HTTP answers), amber (port open, no proper answer),
+  grey (off) — each with start / restart / stop through the configured
+  scripts. SearXNG also has its own start button (new in 0.4.0): no restart
+  needed when it is simply off.
+- **Fail-fast buttons (new in 0.4.0)**: a missing script is reported at once
+  with a pointer to `templates/`; a script that exits early shows its exit
+  code and the last log lines instead of waiting three minutes.
+- **OpenCode PC · Terminal (admin only)**: starts your interactive OpenCode
+  on the PC itself in a visible window. The engine pulldown is gone: the row
+  takes engine and model of the running model automatically (Basalt first,
+  then Strata — same order as the status card) and passes them to your script
+  via `-Engine`/`-Modell`. With no model running it starts nothing ("No model
+  is running - please start a model first."). Uses your own
+  `Basalt-opencode.ps1` from `paths.tools_dir`; no templates ship for it.
+  Stoppen closes only the terminal window this dashboard started itself —
+  never one you opened by hand.
+  Optional project pulldown: set `opencode_pc.projects_root` to a folder with
+  one subfolder per project (plus `opencode_pc.default_project` for the
+  preselection); start then passes `-Projekt <folder>` to your script, so it
+  opens directly in the chosen project (no folder dialog on the PC) and the
+  last choice is remembered for phone and PC.
+- **OpenCode PC · Desktop (admin only)**: starts and stops the OpenCode
+  desktop app — like a double click, the app keeps its own configuration
+  (engine and model are set by the app itself). Path from
+  `paths.opencode_desktop` (default: the usual install location under
+  `%LOCALAPPDATA%`). The project pulldown (same list as the terminal row)
+  passes the folder as a start argument — the app may ignore it, especially
+  when it already runs. Stoppen asks first: running sessions — assistant
+  sessions included — end with the app.
+- **OpenCode Phone: sign-in button (admin only)**: "Sign in on phone"
+  ("Am Phone anmelden" in German) creates a sign-in link for the running
+  phone server: an OpenCode pairing code plus the direct link in a dialog
+  (valid 5 minutes, single use). On the phone tap "Open here" — the phone
+  then keeps its own long-lived sign-in and no longer needs the server
+  password. The
+  password is read from the phone server's password file (`password_file`
+  in `opencode.config.json`, same lookup as the start script) and never
+  shown.
+- **Backup button (admin only, optional)**: if nothing is configured, the
+  whole backup block stays hidden — back up however you like. With a `backup`
+  entry in `config.json` the button asks what should be backed up (a selection
+  dialog, if `backup.options` maps its switches) and shows the last run and
+  its result. *Experimental*: the dialog and the result display depend on your
+  own script's switches and its output; it is not guaranteed to work the same
+  way with every script.
+- **AI Full Stop** (hero): opens a checkbox dialog — engines, web (Open WebUI
+  + SearXNG) and OpenCode Phone are checked by default; the desktop app is
+  not, and its entry warns that running sessions (assistant sessions
+  included) end with it. WSL (when enabled) always stops along and is not
+  part of the dialog. Afterwards the dashboard warns if VRAM is still in use.
+- **Power**: sleep, restart and shutdown (30 second delay, cancellable), each
+  with confirmation.
+- **Wake-on-LAN hint**: locAIdash runs on the PC it controls, so it cannot
+  wake that PC; the dashboard shows a hint to use your router's Wake-on-LAN
+  function.
+
+## Added AI engines (experimental)
+
+> [!WARNING]
+> **Experimental, not yet sufficiently tested.** The engine types below were
+> built strictly from each project's public documentation and tested against
+> local mock servers. They have not yet been tested enough against real
+> installations. Please report problems.
+
+On the *Sources* page, **directly on the PC (`127.0.0.1`)**, you can add AI
+engines from a fixed list of types. Each engine needs a name and an address of the
+form `http://127.0.0.1:<port>` or `http://localhost:<port>` — other hosts,
+HTTPS, paths and command fields are not accepted. An optional API key file
+(absolute path) is sent as a Bearer token and never shown. Up to 10 engines,
+several of the same type are fine. locAIdash suggests Ollama (port 11434) and
+LM Studio (port 1234) when they answer a read-only request on their default port.
+Each change is written to `config.json` (key `engines`) with a timestamped backup
+and applies right away. Admins on any device can turn engines on or off and
+reorder them like other sources.
+
+| Type | Status and model list | Load / unload from locAIdash | Documented API used |
+| --- | --- | --- | --- |
+| Ollama | yes | yes | `GET /api/ps`, `GET /api/tags`; load `POST /api/generate` with an empty prompt and `keep_alive: -1`; unload `keep_alive: 0` |
+| llama-swap | yes | yes | `GET /running`, `GET /v1/models`; load by a 1-token chat request naming the model (on-demand loading); unload `POST /api/models/unload` |
+| LM Studio (0.4.0+) | yes | yes | `GET /api/v1/models`; `POST /api/v1/models/load`, `POST /api/v1/models/unload` |
+| llama.cpp server | yes | no | `GET /v1/models` (the served model) |
+| OpenAI-compatible | yes | no | `GET /v1/models` (the served model) |
+
+- **Only one engine holds a model.** Before a model is loaded anywhere,
+  locAIdash checks every other engine — Basalt, Strata and all added engines. If
+  one holds a model, it asks first and then unloads or stops it through its
+  official mechanism (Basalt and Strata through their existing scripts). A
+  llama.cpp server or OpenAI-compatible server that serves a model cannot be
+  unloaded from here, so it blocks loading elsewhere until you stop it yourself.
+  If a model's VRAM estimate exceeds the whole GPU memory, you get a warning (no
+  block), because engines such as Basalt can run parts of a model in system RAM.
+- **The one-engine lock can be switched off** for machines with enough VRAM:
+  checkbox under the lock line on the home screen, or *Sources* page → *Only one
+  engine holds a model*, with a `config.json` backup (key `engine_exclusive`,
+  default `true`). Admins can change it from any device, including a phone
+  (with the same confirmation); family sees the checkbox read-only. When it is
+  off, locAIdash does not stop or unload any other engine before a load, and
+  Basalt and Strata may run at the same time. The VRAM check still runs: if the
+  VRAM in use plus the new model's estimate exceeds the GPU memory, you get a
+  warning (no block).
+- **Speed test** works with every engine that serves the OpenAI-compatible
+  `/v1/chat/completions` endpoint, when no Basalt or Strata model is loaded.
+- **Strata is unchanged**: current model shown, start button, stop through the
+  existing script, no model selection.
+- Roles apply as usual: loading needs admin, or family with
+  `roles.family_can_start_models`; unloading needs admin.
+- In test mode (`dry_run`), load and unload only show the exact requests that
+  would be sent.

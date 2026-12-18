@@ -4,7 +4,8 @@ This file is written for **AI coding agents** (OpenCode, Claude Code, Codex and 
 **non-technical user** install locAIdash on **Windows**. Work through the steps in order, one at a time.
 Talk to the user in their own language, in short plain sentences, and tell them what you are about to do
 before you do it. Humans: you can also just read this as a checklist; the full documentation is in
-[README.md](README.md) (English) and [README.de.md](README.de.md) (Deutsch).
+[README.md](README.md) (English) and [README.de.md](README.de.md) (Deutsch), with detailed topic pages in
+`docs/en/` and `docs/de/` (setup, configuration, dashboard, services, chat, library, access, security).
 
 locAIdash is a small dashboard (Python standard library only, one file `locaidash.py`) that shows and
 controls a local AI stack (Basalt, Strata, Open WebUI, SearXNG, OpenCode) from a phone, inside the home
@@ -86,7 +87,8 @@ Before you ask the user for any path, detect the common ones and show the result
 a Basalt folder that contains `bin\basalt.exe`, an Open WebUI folder with its venv, `opencode.exe` (PATH or the usual install
 folders), Python, Git/openssl, and the tools folder for the templates. Ask only for what is not found or ambiguous. Show the
 found paths to the user and get a confirmation **before** you write `config.json`. The manual route (editing `config.json`
-by hand) stays documented in the README.
+by hand) stays documented in the configuration pages (`docs/en/configuration.md`,
+`docs/de/configuration.md`).
 
 ## 3b. Core scope, templates and the WSL module
 
@@ -155,7 +157,8 @@ to the user. The private keys stay in `data\tls\` (rule 2).
 
 Phones install the **public** CA through the dashboard itself: after the first start (step 8) open
 `https://<pc-address>:<port>/` on the phone, accept the warning once and tap *Download certificate* (it
-serves only the public CA at `/ca.crt`). The README section "Install the certificate on your phone" has the
+serves only the public CA at `/ca.crt`). The section "Install the certificate on your phone" in
+`docs/en/security.md` (German: `docs/de/security.md`) has the
 Android and iPhone steps. Without the certificate everything still works, the browser just warns.
 
 ## 7. Open WebUI templates (only if the user has Open WebUI)

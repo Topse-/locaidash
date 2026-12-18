@@ -1,0 +1,66 @@
+# Bibliothek (lokales RAG)
+
+Die Bibliothek ist ein **nur für Admins** optionaler Dokumentenspeicher mit
+lokaler Suche (RAG). Sie ergänzt die Anhänge des Chats (Limit 2,5 MB): Alles
+Größere — und ganze Ordner — liegen hier, und Fragen im Chat durchsuchen sie
+automatisch. Die Chat-Seite ist unter [Chat](chat.md).
+
+Verwandte Seiten: [Chat](chat.md) · [Einrichtung](setup.md) ·
+[Konfiguration](configuration.md)
+
+## Große Dokumente: Upload und PC-Pfad
+
+Dokumente über dem Anhang-Limit von 2,5 MB (`.txt`, `.md`, `.docx`, `.pdf`,
+`.htm`, `.html`) werden nicht mehr abgelehnt, wenn die Bibliothek aktiv ist —
+sie landen stattdessen dort, mit Fortschritt und Status-Chip (wartet → wird
+indexiert → bereit; Standard-Limit 100 MB pro Dokument). Ein Knopf „Vom
+PC-Pfad" (nur Admin) importiert einen ganzen Ordner statt hochzuladen: Pfad
+eintippen, der Server durchläuft ihn und kopiert die erlaubten Dokumente
+selbst — Unterordner bleiben erhalten, symlinks und versteckte Dateien werden
+ignoriert, höchstens 200 Dateien pro Import. In der Bibliothek lassen sich
+Dokumente umbenennen und löschen; Umbenennen ändert nur den Anzeige-Namen in
+der Datenbank — die Datei auf der Platte behält ihren Namen.
+
+## Link laden (nur Admin) — eine Seite aus dem Internet
+
+Ein Feld „Link laden" im Bibliotheks-Panel lädt **eine Web-Seite aus dem
+öffentlichen Internet** in die Bibliothek und indexiert sie wie einen Upload.
+Das ist die zweite von genau zwei Funktionen, die Inhalte aus dem Internet
+laden (die erste ist der Volltext der Websuche im [Chat](chat.md)). Nur
+öffentliche http/https-Adressen: Der Host muss sich auflösen, und jedes Ziel
+einer Weiterleitung wird neu geprüft (`rag_url_check` lehnt private,
+Loopback- und Link-Local-Adressen ab — ein SSRF-Schutz); der Download selbst
+läuft über `rag_url_fetch` mit Größen-Limit. Neuer Endpunkt `POST
+/api/rag/link`.
+
+## Suche: Vektorsuche plus Stichwort-Netz
+
+Indexiert wird alles lokal — eigene venv, Einbettungs-Modell auf der CPU (die
+GPU bleibt frei), abgelegt in `data/rag.sqlite3` — und Fragen im Chat
+durchsuchen die Bibliothek automatisch; jeder Treffer zieht eine ehrliche
+Quellen-Zeile (Sammlung oder Chat-Ordner, Dokument, Seite) in den Kontext mit.
+Eine Frage trifft jetzt auch die Textbausteine **wortgleich** (18.12.): ein
+Sicherheitsnetz für Fachbegriffe und Fehler-Codes, die das Einbettungs-Modell
+schlecht einordnet („Antastzyklus"). Deutsche und englische Füllwörter zählen
+nie; seltene Wörter bestimmen das Ranking. Stichwort-Treffer, die die
+Vektorsuche verpasst hat, werden danachgehängt (höchstens vier), jeder mit
+derselben ehrlichen Quellen-Zeile. Keine neue Abhängigkeit: Sie läuft über die
+Textbaustein-Zeilen, die die Vektorsuche schon geladen hat. Die Chat-Modi
+„Nur aus der Bibliothek antworten" und „Antworten mit Quellenangabe" (siehe
+[Chat](chat.md)) steuern, wie streng jede Frage aus der Bibliothek beantwortet
+wird.
+
+## Familien-Geräte
+
+Familien-Geräte sehen nur Dokumente, die ausdrücklich für alle freigegeben
+sind (der Freischalt-Schalter pro Dokument im Eintrag „Bibliothek" im
+Zahnrad-Menü).
+
+## Einrichtung (einmalig)
+
+`templates/rag/README.md` (eigene venv + einmaliger Modell-Download ~1,1 GB —
+die einzige Internetnutzung beim Einrichten; danach bleibt die Bibliothek
+lokal), dann `chat.rag` in `config.json`; standardmäßig aus. Alle Bausteine
+werden getrennt vom Nutzer installiert und stehen unter laxen Lizenzen
+(MIT / Apache / BSD); nichts wird mitgeliefert — siehe
+[THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

@@ -143,6 +143,19 @@ versioning: [SemVer](https://semver.org/).
   side is stepped down from 1600 to 480 px until the image safely fits under
   the 2.5 MB cap). Animated GIFs are left untouched. Large phone photos now
   go through without hitting the size limit.
+- **READMEs split into topic pages** (18.12.): the root READMEs (EN/DE) are now
+  the entry point — overview, privacy, screenshots, a feature list with links,
+  quick start and license. The detailed documentation moved to topic pages
+  under `docs/en/` and `docs/de/` (setup, configuration, dashboard, services,
+  chat, library, access, security). `AGENTS.md` references the topic pages too.
+- **Privacy wording corrected** (18.12.): the READMEs no longer claim that all
+  outgoing HTTP requests go to `127.0.0.1`. There are two exceptions, and both
+  are triggered by the user and marked where they live: the chat's web search
+  may download the full text of its hits, and the library's *Fetch link* button
+  loads one page whose address the user types. The network section of
+  `THIRD_PARTY_NOTICES.md` was rewritten accordingly.
+- **Docs tests follow the split**: the section checks now read the topic pages
+  (`docs/*/setup.md`) instead of the root READMEs.
 
 ## [0.5.2] - 2026-12-16
 ### Added
