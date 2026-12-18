@@ -16,6 +16,7 @@ This program is free software under the GNU Affero General Public License v3 (se
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="locAIdash">
 <style>
 :root{--bg:#090b0d;--card:#12161a;--card2:#1a2026;--line:rgba(154,164,173,.14);--line2:rgba(255,255,255,.07);--text:#e6eaee;--muted:#9aa4ad;
@@ -35,7 +36,10 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 [hidden]{display:none!important}
 /* Breite (Topse, 17.12.): bis 1099px fluide (die alte 440px-Kappe ließ links
    und rechts Platz frei); ab 1100px deckelt die Media-Query auf 1080px. */
-.app{width:100%;max-width:none;margin:0 auto;padding:8px 14px 16px}
+.app{width:100%;max-width:none;margin:0 auto;padding:8px 14px 16px;
+ /* iPhone-Statusleiste (18.12.): black-translucent + Safe-Area, damit Inhalt und
+    Knöpfe nicht unter Uhr/Akkuleiste oder Home-Indikator rutschen */
+ padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
 /* Kopf (16.12.): Brand + kompakte Dials + Modell-Held + Dienste-Leiste + Full Stop + ⚙ */
 header.top{margin-bottom:8px}
 .top-in{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -467,6 +471,15 @@ a.menu-item{text-decoration:none}
     <div class="banner b-red" id="powerBanner" hidden>
       <div class="txt"><strong id="powerTxt"></strong></div>
       <button class="btn btn-cyan sm" type="button" data-act="power_cancel" data-i18n="cancel">Abbrechen</button>
+    </div>
+    <div class="banner b-info" id="installBanner" hidden>
+      <div class="txt" data-i18n="install_hint"></div>
+      <button class="btn btn-cyan sm" id="installBtn" type="button" data-i18n="install_app"></button>
+      <button class="btn sm" id="installX" type="button" aria-label="Schließen">×</button>
+    </div>
+    <div class="banner b-info" id="swUpdate" hidden>
+      <div class="txt" data-i18n="sw_update"></div>
+      <button class="btn btn-cyan sm" id="swUpdateBtn" type="button" data-i18n="reload"></button>
     </div>
   </div>
 
@@ -1049,7 +1062,7 @@ const I18N = {
    chat_rag_batch_done_err:"Bibliothek: {ready} bereit, {err} mit Fehler.",
    chat_rag_scope_lab:"Dieser Chat durchsucht:",chat_rag_scope_all:"Nichts markiert = alle Sammlungen. Dokumente dieses Chats zählen immer.",
    chat_rag_col_saved:"Sammlung gespeichert.",chat_rag_col_del:"Sammlung gelöscht.",chat_rag_need_name:"Bitte einen Namen eingeben.",
-   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",svc_more_title:"Weitere aktive Dienste einblenden",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link"},
+   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",svc_more_title:"Weitere aktive Dienste einblenden",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -1168,7 +1181,7 @@ const I18N = {
    chat_rag_batch_done_err:"Library: {ready} ready, {err} failed.",
    chat_rag_scope_lab:"This chat searches:",chat_rag_scope_all:"Nothing marked = all collections. This chat's own documents always count.",
    chat_rag_col_saved:"Collection saved.",chat_rag_col_del:"Collection deleted.",chat_rag_need_name:"Please enter a name.",
-   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Account",svc_more_title:"Show more active services",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link"}
+   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Account",svc_more_title:"Show more active services",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
  };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -3805,9 +3818,41 @@ $("svcMore").addEventListener("click", () => { svcMoreOpen = !svcMoreOpen; if (l
 applyTheme();
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
 let t0 = "engines"; try { t0 = localStorage.getItem("aib_tab") || "engines"; } catch(e) {}
+// Manifest-Verknüpfungen (18.12.): /?tab=chat usw. öffnet direkt den passenden Reiter
+try { const qtab = new URLSearchParams(location.search).get("tab"); if (qtab && TABS.indexOf(qtab) >= 0) t0 = qtab; } catch(e) {}
 showTab(t0); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/"}).catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/", updateViaCache: "none"}).then(reg => {
+  // Update-Hinweis (18.12.): läuft schon ein alter Worker? Dann nur melden, nie allein neu laden.
+  const show = () => { const b = $("swUpdate"); if (b) b.hidden = false; };
+  if (reg.waiting && navigator.serviceWorker.controller) show();
+  reg.addEventListener("updatefound", () => {
+    const nw = reg.installing; if (!nw) return;
+    nw.addEventListener("statechange", () => { if (nw.state === "installed" && navigator.serviceWorker.controller) show(); });
+  });
+}).catch(() => {});
+$("swUpdateBtn").addEventListener("click", () => location.reload());
+// Installations-Hinweis (18.12.): Chrome/Edge melden eine installierbare App per
+// beforeinstallprompt. iPhone macht das nicht (dort: Teilen → „Zum Home-Bildschirm").
+// Nach dem Ausblenden (×) bleibt der Hinweis weg; im Standalone-Modus kommt er nie.
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredInstall = e;
+  try { if (localStorage.getItem("aib_install_dismiss")) return; } catch(err) {}
+  if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) return;
+  $("installBanner").hidden = false;
+});
+$("installBtn").addEventListener("click", async () => {
+  if (!deferredInstall) return;
+  try { deferredInstall.prompt(); await deferredInstall.userChoice; } catch(err) {}
+  deferredInstall = null;
+  $("installBanner").hidden = true;
+});
+$("installX").addEventListener("click", () => {
+  $("installBanner").hidden = true;
+  try { localStorage.setItem("aib_install_dismiss", "1"); } catch(err) {}
+});
 })();
 </script>
 </body>

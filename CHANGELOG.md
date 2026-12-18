@@ -56,6 +56,15 @@ versioning: [SemVer](https://semver.org/).
   (`.txt`, `.md`, `.docx`, `.pdf`, `.htm`, `.html`) into the library itself.
   Subfolders are kept as folders; symlinks and hidden files are ignored; at
   most 200 files, depth 8, per-file limit as for uploads.
+- **Status-change log + PWA polish** (18.12.): the action log now records the
+  PC's status changes — „PC geht in Standby" when sleep is initiated (written
+  before the PC sleeps, when the process can still write), and „PC hochgefahren"
+  with wake time and standby duration when the history loop notices a long gap
+  after waking up. No banner, no push: the *Verlauf + Protokoll* tab (and
+  `logs/locaidash-actions.log`) is the record. The PWA gains an install hint
+  (Android/Chrome, via `beforeinstallprompt`), an update hint with a reload
+  button, manifest shortcuts (Chat, Engines, Protokoll — `/?tab=…` opens the
+  matching tab directly) and iPhone status-bar/safe-area support.
 ### Changed
 - **Chat modes are now per device** (17.12.): one set of modes for the whole
   device (Recherche, Ausführlich, CJK-Filter, …) instead of per chat — the

@@ -4985,6 +4985,67 @@ class Standby(unittest.TestCase):
         finally:
             L.DRY_RUN = True
 
+    def test_standby_status_is_logged(self):
+        # Statuswechsel (Topse, 18.12.): "PC geht in Standby" wird geloggt,
+        # bevor der Schlaf aufgerufen wird - danach laeuft der Prozess nicht mehr.
+        lines = []
+        self.addCleanup(setattr, L, "log_action", L.log_action)
+        L.log_action = lines.append
+        L.STANDBY_DELAY = 0
+        calls, ev = self._fake_subprocess()
+        r = L.act_power("standby")
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(ev.wait(5), "Der Standby-Thread hat nie gefeuert")
+        L._standby_timer.join(timeout=5)
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(any("PC geht in Standby" in x for x in lines), lines)
+
+    def test_wake_gap_is_logged(self):
+        # Lange Luecke zwischen zwei hist_loop-Laeufen = PC war im Standby.
+        # Protokolliert wird nur die Statusaenderung: Aufwachzeit + Dauer.
+        lines = []
+        self.addCleanup(setattr, L, "log_action", L.log_action)
+        self.addCleanup(setattr, L, "HIST_INTERVAL", L.HIST_INTERVAL)
+        L.log_action = lines.append
+        L.HIST_INTERVAL = 30
+        t = time.time()
+        self.assertFalse(L._wake_gap_log(t, t + 60))          # unter der Schwelle: kein Log
+        self.assertEqual(lines, [])
+        self.assertTrue(L._wake_gap_log(t, t + 600))         # 10-Minuten-Luecke
+        self.assertEqual(len(lines), 1)
+        self.assertIn("PC hochgefahren", lines[0])
+        self.assertIn("aufgewacht um", lines[0])
+        self.assertIn("10 Min.", lines[0])
+
+
+class Pwa(unittest.TestCase):
+    """PWA-Verbesserungen (Topse, 18.12.): Manifest-Verknuepfungen, Installations-
+    und Update-Hinweis, Tab-Sprung ueber /?tab=..., iPhone-Statusleiste. Reine
+    Datei-Pruefungen, kein Server."""
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def test_manifest_shortcuts(self):
+        man = json.loads((self.ROOT / "ui" / "manifest.webmanifest").read_text(encoding="utf-8"))
+        urls = {s.get("url") for s in man.get("shortcuts", [])}
+        self.assertIn("/?tab=chat", urls)
+        self.assertIn("/?tab=engines", urls)
+        self.assertIn("/?tab=history", urls)
+
+    def test_ui_hooks(self):
+        ui = (self.ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+        for frag in ('id="installBanner"', 'id="installBtn"', 'id="installX"',
+                     'id="swUpdate"', 'id="swUpdateBtn"', "beforeinstallprompt",
+                     "URLSearchParams(location.search)", "updateViaCache",
+                     "apple-mobile-web-app-status-bar-style", "safe-area-inset-top"):
+            self.assertIn(frag, ui)
+
+    def test_server_status_log_and_pwa_head(self):
+        src = (self.ROOT / "locaidash.py").read_text(encoding="utf-8")
+        self.assertIn("PC geht in Standby", src)
+        self.assertIn("def _wake_gap_log(", src)
+        self.assertIn("apple-mobile-web-app-status-bar-style", src)
+
 
 class ChatAutoSummary(unittest.TestCase):
     """Auto-Zusammenfassung (Plan T3, bis 17.12. ungetestet): Kontextfenster,

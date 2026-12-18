@@ -1997,16 +1997,36 @@ def hist_sample(m: dict | None = None) -> list | None:
     return row
 
 
+def _wake_gap_log(last: float, now: float) -> bool:
+    """Statuswechsel ins Protokoll (Topse, 18.12.): eine lange Luecke zwischen zwei
+    hist_loop-Laeufen heisst, der PC war im Standby (oder angehalten). Protokolliert
+    wird nur die Statusaenderung - Aufwachzeit und Dauer im Standby. Kein Banner,
+    kein Push: der PC kann im Standby nichts senden, das Phone liest die Logs nach."""
+    gap = now - last
+    if gap <= HIST_INTERVAL * 3:
+        return False
+    mins = int(gap // 60)
+    upto = datetime.now().strftime("%H:%M:%S")
+    if mins >= 1:
+        log_action(f"PC hochgefahren: aufgewacht um {upto} ({mins} Min. im Standby).")
+    else:
+        log_action(f"PC hochgefahren: aufgewacht um {upto}.")
+    return True
+
+
 def hist_loop() -> None:
     n = 0
+    last = time.time()
     while True:
         try:
+            _wake_gap_log(last, time.time())
             hist_sample()
             n += 1
             if n % 10 == 0:
                 hist_save()
         except Exception:
             pass
+        last = time.time()
         time.sleep(HIST_INTERVAL)
 
 
@@ -5963,12 +5983,14 @@ def _standby_run(gen: int) -> None:
         if gen != _standby_gen or _standby_cancel.is_set():
             return                      # eine neuere Power-Aktion hat uebernommen
     # S3-Standby (Ruhezustand ist auf diesem PC deaktiviert)
+    # Statuswechsel ins Protokoll (Topse, 18.12.) - VOR dem Schlafen schreiben,
+    # danach laeuft der Prozess nicht mehr. Das Phone findet den Eintrag in den Logs.
+    log_action(f"PC geht in Standby (nach {STANDBY_DELAY} s Vorlauf).")
     try:
         subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], creationflags=NO_WINDOW)
     except Exception as e:
         log_action(f"Standby fehlgeschlagen: {e}")
         return
-    log_action(f"Standby ausgefuehrt (nach {STANDBY_DELAY} s Vorlauf).")
 
 
 def act_power(kind: str) -> dict:
@@ -7530,7 +7552,8 @@ STATIC_FILES = {
 }
 PWA_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#07090d">'
             '<link rel="icon" href="/icons/icon-192.png"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">'
-            '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">')
+            '<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">'
+            '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">')
 
 
 def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin", chat_on: bool = True) -> str:
