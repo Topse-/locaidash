@@ -4440,6 +4440,371 @@ class Rag(unittest.TestCase):
         self.assertFalse(L.chat_delete("gibts_nicht_2026-12-16_20-00"))
 
 
+class ManageHttp(unittest.TestCase):
+    """Verwaltung + Hintergrund (18.12., Punkte 1 und 4): Bibliotheks-Dokumente löschen/
+    umbenennen (Admin; Familie 403), /api/chat/bg und /api/chat/stop, und der
+    Hintergrund-Lauf gegen einen echten (lokalen) Fake-Engine: ein verschwundener
+    Admin-Client rechnet weiter und speichert, ein Familien-Lauf bricht ab, ein
+    Stopp verwirft. Offline, Temp-DB + Temp-CHAT_DIR."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(__import__("ipaddress").ip_network("192.168.0.0/16"))
+        cls._own = L.own_ips
+        L.own_ips = lambda: {"192.168.1.10"}
+
+        class H(L.Handler):
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        cls.th = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.th.start()
+        cls.host = f"127.0.0.1:{cls.port}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        L.ALLOWED_NETS[:] = cls._nets
+        L.own_ips = cls._own
+
+    def setUp(self):
+        L.SESSIONS.clear()
+        L.devices_save({"devices": []})
+        self._tmp = tempfile.mkdtemp(prefix="locaidash-mgmt-", dir=str(TMP))
+        self._saved = (L.RAG_DB, L.RAG_DIR, L.CHAT_DIR, L.CHAT_BG_JOB,
+                       L.CHAT_STOP_EVT.is_set(), L.chat_engine_pick, L.chat_title_suggest)
+        L.RAG_DB = Path(self._tmp) / "rag.sqlite3"
+        L.RAG_DIR = Path(self._tmp) / "rag"
+        L.CHAT_DIR = Path(self._tmp) / "chats"
+        L.CHAT_DIR.mkdir(parents=True, exist_ok=True)
+        L.rag_db_init()
+        L.CHAT_BG_JOB = None
+        L.CHAT_STOP_EVT.clear()
+        self._saved_enq = L.rag_index_enqueue
+        L.rag_index_enqueue = lambda doc_id: None
+
+    def tearDown(self):
+        L.rag_index_enqueue = self._saved_enq
+        (L.RAG_DB, L.RAG_DIR, L.CHAT_DIR) = self._saved[:3]
+        L.CHAT_BG_JOB = self._saved[3]
+        if self._saved[4]:
+            L.CHAT_STOP_EVT.set()
+        else:
+            L.CHAT_STOP_EVT.clear()
+        L.chat_engine_pick, L.chat_title_suggest = self._saved[5], self._saved[6]
+        shutil.rmtree(self._tmp, ignore_errors=True)
+
+    def _dev(self, role, label, ip="192.168.1.20", chat=False):
+        tok = secrets.token_urlsafe(32)
+        dev_id = secrets.token_hex(6)
+        store = L.devices_load()
+        store["devices"].append(
+            {"id": dev_id, "label": label, "hash": L._sha(tok),
+             "created": "x", "created_ip": ip, "last_seen": "", "last_seen_ts": 0,
+             "last_ip": ip, "role": role, "chat": chat})
+        L.devices_save(store)
+        sess, s = L.session_new(False, dev_id)
+        return tok, sess, s
+
+    def _req(self, method, path, body=None, headers=None, ip="192.168.1.20"):
+        h = {"Host": self.host, "X-Test-Client-IP": ip}
+        h.update(headers or {})
+        c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        return r.status, data
+
+    def _hdr(self, sess, s, tok=None):
+        h = {"Content-Type": "application/octet-stream", "X-CSRF-Token": s["csrf"],
+             "Origin": f"http://{self.host}"}
+        h["Cookie"] = (f"aib_device={tok}; " if tok else "") + f"aib_session={sess}"
+        return h
+
+    def _post_json(self, path, obj, sess, s, tok=None, ip="192.168.1.20"):
+        h = self._hdr(sess, s, tok)
+        h["Content-Type"] = "application/json"
+        return self._req("POST", path, json.dumps(obj), h, ip=ip)
+
+    # ---- Punkt 4: Bibliotheks-Verwaltung ----
+
+    def _doc(self, name, folder_name="", content=b"x"):
+        """One file under RAG_DIR (optionally in a subfolder) + its DB row."""
+        folder = L.RAG_DIR / folder_name if folder_name else L.RAG_DIR
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_bytes(content)
+        conn = L.rag_db_conn()
+        try:
+            cur = conn.execute("INSERT INTO documents (name, path, kind)"
+                               " VALUES (?, ?, 'collection')", (name, str(folder / name)))
+            conn.commit()
+            return cur.lastrowid
+        finally:
+            conn.close()
+
+    def test_rag_doc_delete_admin_ok_family_403(self):
+        did = self._doc("Handbuch.pdf", "ordner")
+        conn = L.rag_db_conn()
+        try:
+            conn.execute("INSERT INTO chunks (doc_id, page, ordinal, text, vec)"
+                         " VALUES (?, 1, 0, 'x', x'00000000')", (did,))
+            conn.commit()
+        finally:
+            conn.close()
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        tok_f, sess_f, s_f = self._dev("family", "Phone")
+        # family: 403, nothing changes
+        st, data = self._post_json("/api/rag/docs/delete", {"doc": did}, sess_f, s_f, tok_f)
+        self.assertEqual(st, 403, data)
+        # admin: row + chunks (cascade) + file gone, the empty folder goes too
+        st, data = self._post_json("/api/rag/docs/delete", {"doc": did}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(json.loads(data)["ok"])
+        conn = L.rag_db_conn()
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 0)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0], 0)
+        finally:
+            conn.close()
+        self.assertFalse((L.RAG_DIR / "ordner" / "Handbuch.pdf").exists())
+        self.assertFalse((L.RAG_DIR / "ordner").exists())
+        # unknown id and missing doc field both map to not_found (404), wie bei den Sammlungen
+        st, data = self._post_json("/api/rag/docs/delete", {"doc": 999}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 404, data)
+        st, data = self._post_json("/api/rag/docs/delete", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 404, data)
+        self.assertEqual(json.loads(data)["code"], "not_found")
+
+    def test_rag_doc_rename_admin_ok_family_403(self):
+        did = self._doc("Alt.pdf")
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        tok_f, sess_f, s_f = self._dev("family", "Phone")
+        st, data = self._post_json("/api/rag/docs/rename", {"doc": did, "name": ""},
+                                   sess_a, s_a, tok_a)
+        self.assertEqual(st, 400, data)
+        self.assertEqual(json.loads(data)["code"], "empty_name")
+        st, data = self._post_json("/api/rag/docs/rename", {"doc": did, "name": "Neu.pdf"},
+                                   sess_f, s_f, tok_f)
+        self.assertEqual(st, 403, data)
+        st, data = self._post_json("/api/rag/docs/rename", {"doc": did, "name": "Neu.pdf"},
+                                   sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        j = json.loads(data)
+        self.assertTrue(j["ok"])
+        self.assertEqual(j["name"], "Neu.pdf")
+        conn = L.rag_db_conn()
+        try:
+            row = conn.execute("SELECT name FROM documents WHERE id=?", (did,)).fetchone()
+            self.assertEqual(row["name"], "Neu.pdf")
+        finally:
+            conn.close()
+        # the file on disk keeps its old name (only the display name changes)
+        self.assertTrue((L.RAG_DIR / "Alt.pdf").is_file())
+        st, data = self._post_json("/api/rag/docs/rename", {"doc": 999, "name": "X"},
+                                   sess_a, s_a, tok_a)
+        self.assertEqual(st, 404, data)
+
+    # ---- Punkt 1: Hintergrund-Antworten ----
+
+    def _fake_engine(self, chunks, pause=0.05, gate_after=99):
+        """OpenAI-kompatibler SSE-Server. Ab Chunk index `gate_after` wartet er auf
+        das Gate (der Test kann so den Client verschwunden lassen, bevor der Lauf
+        weitergeht). `disconnects` zählt Write-Fehler; `closed_by_server` wird nach
+        [DONE] gesetzt, wenn die Verbindung vom Gegenüber (locAIdash-Worker) schon
+        beendet/abgebrochen ist - ein letztes Send kann auf Windows noch "ok"
+        wirken, der geschlossene Socket zeigt sich aber beim empfangen."""
+        eng = {"gate": threading.Event(), "disconnects": 0, "requests": 0,
+               "closed_by_server": False}
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                eng["requests"] += 1
+                n = int(self.headers.get("Content-Length") or 0)
+                if n:
+                    self.rfile.read(n)     # Request-Body verwerfen, sonst steht er im recv weg
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                try:
+                    for i, ch in enumerate(chunks):
+                        if i == gate_after:
+                            eng["gate"].wait(10)
+                        self.wfile.write(b"data: " + json.dumps(
+                            {"choices": [{"delta": {"content": ch}}]}).encode("utf-8") + b"\n\n")
+                        self.wfile.flush()
+                        time.sleep(pause)
+                    self.wfile.write(b"data: [DONE]\n\n")
+                    self.wfile.flush()
+                except Exception:
+                    eng["disconnects"] += 1
+                    return
+                try:
+                    self.connection.settimeout(3)
+                    data = self.connection.recv(1)
+                    eng["closed_by_server"] = data == b""     # FIN: der Worker hat geschlossen
+                except TimeoutError:
+                    pass                                      # Verbindung noch offen
+                except OSError:
+                    eng["closed_by_server"] = True            # RST: Gegenüber ist weg
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        srv.daemon_threads = True
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def _stop():
+            srv.shutdown()        # erst serve_forever beenden, dann den Socket schliessen
+            srv.server_close()
+        self.addCleanup(_stop)
+        return eng, f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def _engine_mock(self, base):
+        self.addCleanup(setattr, L, "chat_engine_pick", L.chat_engine_pick)
+        L.chat_engine_pick = lambda: ("Strata", base, "m1", {})
+        self.addCleanup(setattr, L, "chat_title_suggest", L.chat_title_suggest)
+        L.chat_title_suggest = lambda *a, **k: "Testthema"
+
+    def _send_sse(self, body, tok, sess, s):
+        """POST /api/chat/send; liest Frames bis das erste Token kommt (oder Ende)."""
+        c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+        h = self._hdr(sess, s, tok)
+        h["Content-Type"] = "application/json"
+        h["X-Test-Client-IP"] = "192.168.1.20"   # Geraete-Sessions sind non-local
+        c.request("POST", "/api/chat/send", json.dumps(body), h)
+        r = c.getresponse()
+        buf = b""
+        while b'"type": "token"' not in buf:
+            part = r.read1(300)
+            if not part:
+                break
+            buf += part
+        return c, buf
+
+    def _job(self):
+        with L.CHAT_BG_LOCK:
+            return dict(L.CHAT_BG_JOB) if L.CHAT_BG_JOB else None
+
+    def _job_settled(self, timeout=10.0):
+        end = time.time() + timeout
+        while time.time() < end:
+            j = self._job()
+            if j and j["status"] != "running":
+                return j
+            time.sleep(0.1)
+        return self._job()
+
+    def test_chat_bg_admin_only(self):
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        tok_f, sess_f, s_f = self._dev("family", "Phone")
+        st, data = self._req("GET", "/api/chat/bg", headers=self._hdr(sess_a, s_a, tok_a))
+        self.assertEqual(st, 200, data)
+        self.assertIsNone(json.loads(data)["job"])
+        L.CHAT_BG_JOB = {"chat_id": "c1", "question": "frage", "status": "running",
+                         "started": 1.0, "finished": None, "tokens": None,
+                         "finish": None, "error": None}
+        st, data = self._req("GET", "/api/chat/bg", headers=self._hdr(sess_a, s_a, tok_a))
+        self.assertEqual(st, 200, data)
+        j = json.loads(data)["job"]
+        self.assertEqual(j["chat_id"], "c1")
+        self.assertEqual(j["status"], "running")
+        st, data = self._req("GET", "/api/chat/bg", headers=self._hdr(sess_f, s_f, tok_f))
+        self.assertEqual(st, 403, data)
+
+    def test_chat_stop_sets_event(self):
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        tok_f, sess_f, s_f = self._dev("family", "Phone")            # ohne Chat-Freigabe
+        tok_c, sess_c, s_c = self._dev("family", "Tablet", chat=True)   # mit Chat-Freigabe
+        self.assertFalse(L.CHAT_STOP_EVT.is_set())
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(json.loads(data)["ok"])
+        self.assertTrue(L.CHAT_STOP_EVT.is_set())
+        L.CHAT_STOP_EVT.clear()
+        st, data = self._post_json("/api/chat/stop", {}, sess_f, s_f, tok_f)
+        self.assertEqual(st, 403, data)
+        self.assertEqual(json.loads(data)["code"], "chat_disabled")
+        self.assertFalse(L.CHAT_STOP_EVT.is_set())
+        st, data = self._post_json("/api/chat/stop", {}, sess_c, s_c, tok_c)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(L.CHAT_STOP_EVT.is_set())
+
+    def test_admin_run_survives_vanished_client(self):
+        # Kern von Punkt 1: der Admin-Client verschwindet mitten im Lauf - der Worker
+        # rechnet zu Ende und speichert, der Job ist ueber /api/chat/bg findbar.
+        eng, base = self._fake_engine(["Alpha ", "Beta ", "Gamma"], pause=0.05, gate_after=1)
+        self._engine_mock(base)
+        chat = L.chat_new("BG Test", "frage")
+        chat["title"] = ""        # ohne Titel: der Lauf soll den Modell-Vorschlag setzen
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        c, buf = self._send_sse({"chat_id": chat["id"], "message": "Hi"}, tok_a, sess_a, s_a)
+        self.assertIn(b'"type": "token"', buf)          # die Antwort hatte schon gestartet
+        c.close()                                        # der Client verschwindet
+        eng["gate"].set()                                # der Engine geht es weiter
+        job = self._job_settled()
+        self.assertIsNotNone(job)
+        self.assertEqual(job["status"], "done", job)    # Admin: der Lauf ueberlebt
+        self.assertEqual(job["tokens"], 3)
+        stored = L.chat_load(chat["id"])                 # ... und speichert die Antwort
+        self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
+        self.assertEqual(stored["messages"][1]["content"], "Alpha Beta Gamma")
+        self.assertEqual(stored["title"], "Testthema")
+
+    def test_family_run_aborts_with_client(self):
+        # Familie speichert nichts serverseitig: verschwundener Client => Abbruch.
+        # Der Worker muss die Upstream-Verbindung selbst beenden - das zeigt die
+        # Engine daran, dass sie nach [DONE] eine geschlossene Verbindung sieht.
+        eng, base = self._fake_engine(["Aa ", "Bb ", "Cc ", "Dd "], pause=0.15)
+        self._engine_mock(base)
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+        c, buf = self._send_sse({"messages": [], "message": "Hi"}, tok_f, sess_f, s_f)
+        self.assertIn(b'"type": "token"', buf)
+        c.close()
+        end = time.time() + 8
+        while time.time() < end and not eng["closed_by_server"]:
+            time.sleep(0.1)
+        self.assertTrue(eng["closed_by_server"],
+                        "Familie-Lauf: der Worker muss die Upstream-Verbindung beenden")
+        self.assertIsNone(self._job())                   # Familie: kein Hintergrund-Job
+
+    def test_stop_discards_the_run(self):
+        # Echter Stopp (/api/chat/stop): der Lauf verwirft die Antwort, es wird
+        # nichts gespeichert - wie vor Punkt 1, nur dass der Stopp jetzt serverseitig
+        # markiert wird statt nur ueber den Abbruch des Clients zu laufen.
+        eng, base = self._fake_engine(["Aa ", "Bb ", "Cc ", "Dd ", "Ee "], pause=0.3)
+        self._engine_mock(base)
+        chat = L.chat_new("Stop Test", "frage")
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        def run():
+            c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+            h = self._hdr(sess_a, s_a, tok_a)
+            h["Content-Type"] = "application/json"
+            h["X-Test-Client-IP"] = "192.168.1.20"   # Geraete-Sessions sind non-local
+            c.request("POST", "/api/chat/send",
+                      json.dumps({"chat_id": chat["id"], "message": "Hi"}), h)
+            c.getresponse().read()          # liest den Stream bis zum Ende
+            c.close()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        time.sleep(0.4)                     # der Lauf hat gestartet (Stop leer geloescht)
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        t.join(10)
+        stored = L.chat_load(chat["id"])    # ein gestoppter Lauf speichert nichts
+        self.assertEqual(stored["messages"], [])
+
+
 class RagHttp(unittest.TestCase):
     """RAG endpoints over in-process HTTP (plan slice T3, 16.12.): admin upload /
     collections / share, family gets 403, the size limit answers 413 BEFORE the body

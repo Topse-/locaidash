@@ -789,6 +789,56 @@ def rag_doc_set_shared(doc_id: int, shared: bool) -> dict:
         conn.close()
 
 
+def rag_doc_delete(doc_id: int) -> dict:
+    """Delete ONE document (18.12., Punkt 4 "Aufräumen"): the row (its chunks cascade via
+    foreign keys) and the file on disk. A parent folder under data/rag that became empty is
+    removed too. Best effort on the file: a leftover file must never block the row delete."""
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        r = conn.execute("SELECT path FROM documents WHERE id=?", (int(doc_id),)).fetchone()
+        if not r:
+            return {"ok": False, "code": "not_found", "message": "Dokument nicht gefunden."}
+        conn.execute("DELETE FROM documents WHERE id=?", (int(doc_id),))
+        conn.commit()
+    finally:
+        conn.close()
+    p = str(r["path"] or "")
+    if p:
+        try:
+            f = Path(p)
+            if f.is_file():
+                f.unlink()
+                base = RAG_DIR.resolve()
+                d = f.parent.resolve()
+                while d != base and d.is_dir() and not any(d.iterdir()):
+                    d.rmdir()
+                    d = d.parent
+        except Exception:
+            pass
+    return {"ok": True}
+
+
+def rag_doc_rename(doc_id: int, name) -> dict:
+    """Rename a document's display name (18.12., Punkt 4). Only the DB name changes - the
+    file on disk keeps its name - so chat citations show the new name. Same name rules as
+    the upload (filesystem-safe basename, max 120 chars); no extension check, because the
+    display name does not have to carry one."""
+    name = rag_doc_safe_name(name)
+    if not name:
+        return {"ok": False, "code": "empty_name", "message": "Leerer Dokument-Name."}
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        if not conn.execute("SELECT id FROM documents WHERE id=?", (int(doc_id),)).fetchone():
+            return {"ok": False, "code": "not_found", "message": "Dokument nicht gefunden."}
+        conn.execute("UPDATE documents SET name=? WHERE id=?", (name, int(doc_id)))
+        conn.commit()
+        return {"ok": True, "name": name}
+    finally:
+        conn.close()
+
+
 def rag_index_enqueue(doc_id: int) -> None:
     """Queue a document for indexing. Starts the daemon worker on first use (plan T4):
     one job = one document; the worker calls rag_index_run, which owns all error
@@ -3116,6 +3166,15 @@ def engines_status() -> list[dict]:
 # leaves the PC). Family chats are never stored here - the family device keeps them in its own
 # localStorage. Only one chat stream runs at a time (CHAT_LOCK, no queue -> "busy" hint).
 CHAT_LOCK = threading.Lock()
+# Background answers (18.12., Chat-Punkt 1): the model run lives in a worker thread, detached
+# from the HTTP connection. A client that vanishes mid-run (phone locked, Wi-Fi dropped) no
+# longer kills an admin answer - the worker computes to the end and saves it to the chat file.
+# CHAT_BG_JOB mirrors the latest run (status/question/tokens) so the UI can reattach via
+# /api/chat/bg; CHAT_STOP_EVT marks an intentional stop (the Stopp button posts /api/chat/stop
+# before aborting, so "user stopped" stays distinguishable from "client vanished").
+CHAT_BG_LOCK = threading.Lock()
+CHAT_BG_JOB: dict | None = None
+CHAT_STOP_EVT = threading.Event()
 CHAT_DIR = DATA_DIR / "chats"
 CHAT_MAX_MESSAGES = 40            # admin window: last N messages sent to the model
 CHAT_MAX_CHARS = 48000            # admin window: character budget for the same history
@@ -7700,8 +7759,11 @@ class Handler(BaseHTTPRequestHandler):
         Admin: history comes from data/chats/<id>/chat.json and the answer is appended
         there after a clean run. Family: the client sends its own context (localStorage),
         the fixed system prompt and the hard limits apply, nothing is stored server-side.
-        Stop = the client aborts -> this loop breaks -> the upstream connection closes
-        -> the engine aborts."""
+        The run lives in a worker thread (18.12., Chat-Punkt 1): a client that vanishes
+        mid-stream no longer aborts an admin answer - it computes to the end, is saved and
+        the UI reattaches via /api/chat/bg. Stop = /api/chat/stop (or the abort) -> the
+        upstream connection closes -> the engine aborts and nothing is saved."""
+        global CHAT_BG_JOB
         if not chat_allowed(ctx):
             self.send_json(403, {"ok": False, "code": "chat_disabled",
                                  "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
@@ -7875,12 +7937,40 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(409, {"ok": False, "code": "busy",
                                  "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
             return
-        try:
-            engine, base, model, headers = chat_engine_pick()
-            if not base or not model:
-                self.send_json(503, {"ok": False, "code": "no_model",
-                                     "message": tr("Kein Modell geladen.", lang)})
+        engine, base, model, headers = chat_engine_pick()
+        if not base or not model:
+            CHAT_LOCK.release()
+            self.send_json(503, {"ok": False, "code": "no_model",
+                                 "message": tr("Kein Modell geladen.", lang)})
+            return
+        # Background machinery (18.12., Chat-Punkt 1): the run below lives in `_run` and the
+        # worker thread; its events flow through a queue to this handler, which forwards them
+        # to the SSE connection. A client that vanishes mid-run sets `detach`: an admin run
+        # then keeps computing and saves the full answer (the UI reattaches via /api/chat/bg),
+        # a family run aborts - nothing is stored server-side there anyway. CHAT_STOP_EVT
+        # marks an intentional stop: the Stopp button posts /api/chat/stop BEFORE aborting, so
+        # "user stopped" (discard) stays distinguishable from "client vanished" (admin: go on).
+        CHAT_STOP_EVT.clear()
+        q: "queue.Queue" = queue.Queue()
+        detach = threading.Event()
+        job = None
+        if not family and chat is not None:
+            job = {"chat_id": cid, "question": (_chat_msg_text(u0) if u0 is not None else "")[:200],
+                   "status": "running", "started": time.time(), "finished": None,
+                   "tokens": None, "finish": None, "error": None}
+            with CHAT_BG_LOCK:
+                CHAT_BG_JOB = job
+
+        def bg_set(**kw):
+            if job is None:
                 return
+            with CHAT_BG_LOCK:
+                job.update(kw)
+
+        def emit(obj: dict) -> None:
+            q.put(obj)
+
+        def _run():
             # identity + question go in only after the engine is known (the identity
             # line names the active model); the web-search block below inserts its
             # hits right before the question again.
@@ -7910,11 +8000,6 @@ class Handler(BaseHTTPRequestHandler):
                 msgs.append({"role": "system", "content": CHAT_CONTINUE_PROMPT})
             else:
                 msgs.append(u0)
-            # SSE starts here (13.12.): from now on frames and heartbeats flow while the
-            # judge, the search and the article reads still work - the phone stays
-            # connected (Idee 2) and the user sees what happens (Idee 3).
-            self.send_sse_start()
-            self._sse_beats_start()
             t_start = time.time()
             first = last = None
             first_any = None   # first chunk of any kind (thinking counts, 17.12.)
@@ -7922,13 +8007,7 @@ class Handler(BaseHTTPRequestHandler):
             chunks = 0
             answer: list[str] = []
 
-            def emit(obj: dict) -> None:
-                try:
-                    self.sse(obj)
-                except Exception:
-                    pass
-
-            self.sse({"type": "meta", "engine": engine, "model": model, "t_start": int(t_start * 1000)})
+            emit({"type": "meta", "engine": engine, "model": model, "t_start": int(t_start * 1000)})
             # large admin document (13.12.): head verbatim + search hits from the remainder
             # + chunk summary of the remainder when the question asks for the gist or the
             # search found nothing. An honest marker tells the model exactly what is visible
@@ -7979,9 +8058,9 @@ class Handler(BaseHTTPRequestHandler):
                         if hits:
                             msgs.insert(-1, {"role": "system",
                                              "content": _rag_context_block(q_rag, hits)})
-                        self.sse({"type": "rag", "hits": len(hits)})
+                        emit({"type": "rag", "hits": len(hits)})
                 except RagHelperError as e:
-                    self.sse({"type": "rag", "hits": 0, "message": _rag_error_text(e)})
+                    emit({"type": "rag", "hits": 0, "message": _rag_error_text(e)})
                 except Exception:
                     pass
             # web search (plan T4): the model first judges whether the question needs
@@ -8009,20 +8088,20 @@ class Handler(BaseHTTPRequestHandler):
                                 msgs.insert(-1, {"role": "system",
                                                  "content": "Volltexte der Suchtreffer:\n" + articles})
                         if hits:
-                            self.sse({"type": "websearch", "hits": len(hits),
+                            emit({"type": "websearch", "hits": len(hits),
                                       "sources": _chat_clean_sources(hits)})
                         elif werr == "unavailable":
-                            self.sse({"type": "websearch", "hits": 0,
+                            emit({"type": "websearch", "hits": 0,
                                       "message": tr("Websuche nicht verfuegbar: SearXNG antwortet nicht.", lang)})
                         elif werr == "json_disabled":
-                            self.sse({"type": "websearch", "hits": 0,
+                            emit({"type": "websearch", "hits": 0,
                                       "message": tr("Websuche braucht das json-Format in SearXNG "
                                                     "(in der SearXNG-Config aktivieren).", lang)})
                         elif werr == "all_excluded":
-                            self.sse({"type": "websearch", "hits": 0,
+                            emit({"type": "websearch", "hits": 0,
                                       "message": tr("Alle Suchtreffer waren ausgeschlossen.", lang)})
                         else:
-                            self.sse({"type": "websearch", "hits": 0,
+                            emit({"type": "websearch", "hits": 0,
                                       "message": tr("Websuche brachte keine Treffer.", lang)})
             payload = {"model": model, "stream": True, "stream_options": {"include_usage": True},
                        "messages": msgs}
@@ -8045,10 +8124,18 @@ class Handler(BaseHTTPRequestHandler):
             emit({"type": "progress", "text": tr("Antwort schreiben", lang)})
             t_model = time.time()   # ttft stays a pure model stat: judge + search time out
             stopped = False
+            err_msg = None          # error text for the background job (18.12., Punkt 1)
             finish = None           # "length" when the answer hit max_tokens -> "Weiter" offers
             try:
                 with urllib.request.urlopen(req, timeout=300) as r:
                     for raw in r:
+                        # 18.12., Chat-Punkt 1: ein echter Stopp (Stopp-Knopf ->
+                        # /api/chat/stop) verwirft den Lauf; ein verschwundener Client
+                        # (detach) bricht nur Familien-Laeufe ab - Admin-Laeufe rechnen
+                        # weiter und speichern im Hintergrund.
+                        if CHAT_STOP_EVT.is_set() or (detach.is_set() and family):
+                            stopped = True
+                            break
                         line = raw.decode("utf-8", "replace").strip()
                         if not line.startswith("data:"):
                             continue
@@ -8070,7 +8157,7 @@ class Handler(BaseHTTPRequestHandler):
                                 chunks += 1                     # thinking is tokens too (17.12.)
                                 if first_any is None:
                                     first_any = time.time()
-                                self.sse({"type": "reasoning", "text": rt})
+                                emit({"type": "reasoning", "text": rt})
                             if d.get("content"):
                                 chunks += 1
                                 last = time.time()
@@ -8079,29 +8166,27 @@ class Handler(BaseHTTPRequestHandler):
                                 if first_any is None:
                                     first_any = last
                                 answer.append(d["content"])
-                                self.sse({"type": "token", "text": d["content"]})
+                                emit({"type": "token", "text": d["content"]})
             except Exception as e:
-                # a client abort shows up as a write error here; the upstream connection
-                # closes with this loop, so the engine aborts too
+                # the upstream connection failed (engine down, HTTP error, ...): the run is
+                # stopped and nothing is saved. A vanished CLIENT no longer lands here -
+                # the worker never writes to the socket (18.12., Chat-Punkt 1).
                 stopped = True
-                emsg = type(e).__name__
+                err_msg = type(e).__name__
                 if isinstance(e, urllib.error.HTTPError):
-                    emsg += f" (HTTP {e.code})"
-                try:
-                    self.sse({"type": "error", "message": emsg})
-                except Exception:
-                    pass
-            finally:
-                self._sse_beat_stop.set()   # no heartbeats during done/save/title (Idee 2)
+                    err_msg += f" (HTTP {e.code})"
+                emit({"type": "error", "message": err_msg})
             text = "".join(answer)
             tokens = usage_tokens if usage_tokens is not None else (chunks or None)
+            if not stopped and CHAT_STOP_EVT.is_set():
+                stopped = True   # Stopp kam mit dem letzten Chunk: verwerfen, nicht speichern
             if not stopped:
                 # 17.12.: the speed covers the whole completion - thinking chunks are
                 # counted in the tokens AND in the window (first generated chunk ..
                 # last answer chunk), so numerator and denominator match
                 gen_start = first_any if first_any is not None else first
                 tok_s = _chat_speed(tokens, gen_start, last)
-                self.sse({"type": "done", "tokens": tokens, "tok_s": tok_s,
+                emit({"type": "done", "tokens": tokens, "tok_s": tok_s,
                           "approx": usage_tokens is None, "engine": engine, "model": model,
                           "finish": finish,
                           "ttft_ms": int((first - t_model) * 1000) if first is not None else None})
@@ -8135,10 +8220,7 @@ class Handler(BaseHTTPRequestHandler):
                             summary = chat_summarize(chat["messages"])
                             if summary and chat_apply_summary(chat, summary):
                                 saved = True
-                                try:
-                                    self.sse({"type": "marker", "summary": summary[:4000]})
-                                except Exception:
-                                    pass
+                                emit({"type": "marker", "summary": summary[:4000]})
                         except Exception:
                             pass
                     if not saved:
@@ -8155,8 +8237,56 @@ class Handler(BaseHTTPRequestHandler):
                             chat_store_attachments(cid, doc, u0)
                         except Exception:
                             pass
-        finally:
+            return {"stopped": stopped, "err": err_msg, "tokens": tokens, "finish": finish}
+
+        def worker():
+            res = None
+            try:
+                res = _run()
+            except Exception as e:
+                # a crash inside the run must never leave the job "running" nor leak the lock
+                res = {"stopped": True, "err": type(e).__name__, "tokens": None, "finish": None}
+            stopped = bool((res or {}).get("stopped"))
+            bg_set(status=("done" if not stopped else
+                           ("stopped" if CHAT_STOP_EVT.is_set() else "error")),
+                   finished=time.time(),
+                   tokens=(res or {}).get("tokens"),
+                   finish=(res or {}).get("finish"),
+                   error=(res or {}).get("err"))
             CHAT_LOCK.release()
+            q.put({"__end__": True})
+
+        try:
+            threading.Thread(target=worker, daemon=True, name="chat-run").start()
+        except Exception:
+            CHAT_LOCK.release()
+            bg_set(status="error", error="thread_start", finished=time.time())
+            self.send_json(500, {"ok": False,
+                                 "message": tr("Der Chat-Lauf konnte nicht starten.", lang)})
+            return
+        # SSE starts here (13.12.): frames and heartbeats flow while the judge, the search
+        # and the article reads still work - the phone stays connected (Idee 2) and the
+        # user sees what happens (Idee 3). 18.12., Chat-Punkt 1: the frames come from the
+        # worker's queue, so a vanished client no longer kills the run.
+        self.send_sse_start()
+        self._sse_beats_start()
+        detached = False
+        while True:
+            obj = q.get()
+            if obj.get("__end__"):
+                break
+            if detached:
+                continue      # client gone: drain the queue while the worker runs on
+            try:
+                self.sse(obj)
+            except Exception:
+                # 18.12., Chat-Punkt 1: the client vanished mid-stream (phone locked,
+                # Wi-Fi dropped). Admin: the worker keeps computing and saves; family:
+                # `detach` aborts the upstream run (nothing is stored server-side).
+                detached = True
+                detach.set()
+                self._sse_beat_stop.set()
+        self._sse_beat_stop.set()   # no heartbeats during done/save/title (Idee 2)
 
     def chat_summarize_ep(self, body: dict, ctx: dict, lang: str) -> None:
         """POST /api/chat/summarize (plan T3): the manual "summarize" button. Admin: the
@@ -9024,6 +9154,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(403, {"ok": False, "message": "admin_only"})
                 return
             self.send_json(200, {"ok": True, "settings": chat_settings_get()})
+        elif path == "/api/chat/bg":
+            # background run status (18.12., Chat-Punkt 1; admin only): the UI reattaches to
+            # a run whose SSE connection died (phone locked, Wi-Fi dropped) and reloads the
+            # chat once the job settles
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": "admin_only"})
+                return
+            with CHAT_BG_LOCK:
+                job = dict(CHAT_BG_JOB) if CHAT_BG_JOB else None
+            self.send_json(200, {"ok": True, "job": job})
         elif path == "/api/chat/searxng":
             # live SearXNG status for the chat tab's web-search hint (read-only, any role)
             self.chat_searxng_ep({}, ctx, lang)
@@ -9242,6 +9382,17 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             self.chat_send(body, ctx, lang)
             return
+        if path == "/api/chat/stop":
+            # 18.12., Chat-Punkt 1: the Stopp button marks the run BEFORE it aborts the SSE
+            # connection, so the worker can tell "user stopped" (discard, no save) from
+            # "client vanished" (admin: keep computing and save in the background)
+            if not chat_allowed(ctx):
+                self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                     "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+                return
+            CHAT_STOP_EVT.set()
+            self.send_json(200, {"ok": True})
+            return
         if path == "/api/chat/transcribe":
             try:
                 body = json.loads(body_raw or b"{}")
@@ -9459,7 +9610,8 @@ class Handler(BaseHTTPRequestHandler):
             self.rag_import_ep(ctx, lang, body)
             return
         if path in ("/api/rag/collections", "/api/rag/collections/rename",
-                    "/api/rag/collections/delete", "/api/rag/share"):
+                    "/api/rag/collections/delete", "/api/rag/share",
+                    "/api/rag/docs/delete", "/api/rag/docs/rename"):
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
@@ -9481,6 +9633,17 @@ class Handler(BaseHTTPRequestHandler):
                     res = rag_collection_delete(int(body.get("id")))
                 except (TypeError, ValueError):
                     res = {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
+            elif path == "/api/rag/docs/delete":
+                # 18.12., Punkt 4: ein einzelnes Dokument löschen (Zeile + Datei + Index-Chunks)
+                try:
+                    res = rag_doc_delete(int(body.get("doc")))
+                except (TypeError, ValueError):
+                    res = {"ok": False, "code": "not_found", "message": "Dokument nicht gefunden."}
+            elif path == "/api/rag/docs/rename":
+                try:
+                    res = rag_doc_rename(int(body.get("doc")), body.get("name"))
+                except (TypeError, ValueError):
+                    res = {"ok": False, "code": "not_found", "message": "Dokument nicht gefunden."}
             else:   # /api/rag/share: release toggle (plan option B)
                 try:
                     res = rag_doc_set_shared(int(body.get("doc")), bool(body.get("shared")))

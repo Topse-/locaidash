@@ -240,6 +240,11 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 .ws-sources[open] summary{margin-bottom:2px}
 .ws-sources a{display:block;color:var(--cyan)}
 .ws-sources span{display:block}
+/* Verlauf falten (18.12., Punkt 3): einklappbarer Block für die alten Nachrichten. Drinnen
+   steht wieder eine Flex-Spalte mit demselben Abstand, sich die Blasen wie im Log halten. */
+.chat-fold{display:flex;flex-direction:column;gap:8px;align-self:stretch;margin:0}
+.chat-fold summary{cursor:pointer;list-style:none;align-self:center;font-size:12px;color:var(--muted);border:1px dashed var(--line2);border-radius:99px;padding:4px 12px;text-align:center}
+.chat-fold summary::-webkit-details-marker{display:none}
 .chat-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .chat-tools .chk,.chat-actions-row .chk{margin:0}
 .chat-acts{display:flex;gap:8px}
@@ -317,7 +322,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 #ragBatchTxt{margin-top:5px;font-size:12px;color:var(--muted)}
 /* "Bibliothek" panel (plan T7): section labels, collection + document rows */
 .rag-sec{font-size:12px;color:var(--muted);margin:12px 0 4px}
-.rag-row{display:flex;align-items:center;gap:8px;padding:4px 2px;font-size:13px}
+.rag-row{display:flex;align-items:center;gap:8px;padding:4px 2px;font-size:13px;flex-wrap:wrap}
 .rag-row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rag-row .ragst{color:var(--muted);font-size:12px;white-space:nowrap}
 .rag-row .btn{flex:none}
@@ -1007,8 +1012,10 @@ const I18N = {
   chat_disabled:"Chat ist auf diesem Gerät nicht freigegeben. Ein Admin kann es am PC unter „Geräte“ erlauben.",
   chat_busy:"Belegt: Es läuft schon eine Antwort. Warte kurz oder stoppe sie.",
   chat_think:"Denken",chat_mem:"Memory",chat_sum:"Zusammenfassen",chat_continue:"Weiter",chat_regen:"Neu generieren",chat_sum_note:"Zusammenfassung",chat_stopped:"(gestoppt)",
+    chat_bg_run:"Verbindung unterbrochen — die Antwort läuft im Hintergrund weiter …",
+    chat_bg_done:"Antwort im Hintergrund fertig.",chat_bg_err:"Die Hintergrund-Antwort endete mit einem Fehler.",
   chat_mem_title:"Memory",chat_mem_hint:"Prüfen, anpassen, speichern – ein bis zwei Sätze.",chat_sum_hint:"Tippen für die ganze Zusammenfassung",
-  chat_img_big:"Bild zu groß (max. 2,5 MB).",chat_share_copy:"Als Text kopiert.",chat_gear:"Menü",chat_gear_modes:"Modi",chat_gear_basis:"Basis",chat_gear_manage:"Verwalten",chat_gear_status_prompt:"Prompt gesetzt",chat_suggest_lab:"Meintest du:",chat_folge:"Folgefragen",chat_folge_lab:"Folgefragen:",
+  chat_img_big:"Bild zu groß (max. 2,5 MB).",chat_img_small:"Bild verkleinert für den Upload.",chat_img_work:"Bild verkleinern …",chat_share_copy:"Als Text kopiert.",chat_gear:"Menü",chat_gear_modes:"Modi",chat_gear_basis:"Basis",chat_gear_manage:"Verwalten",chat_gear_status_prompt:"Prompt gesetzt",chat_suggest_lab:"Meintest du:",chat_folge:"Folgefragen",chat_folge_lab:"Folgefragen:",
   chat_mem_ph:"Kein Vorschlag – hier selbst 1–2 Sätze schreiben.",chat_mem_save:"Speichern",
   chat_mem_saved:"Im Memory gespeichert.",chat_mem_empty:"Bitte ein bis zwei Sätze schreiben.",
   chat_share_fail:"Teilen nicht möglich – kopiert oder heruntergeladen.",chat_print_empty:"Kein Chat zum Drucken.",
@@ -1027,6 +1034,7 @@ const I18N = {
    chat_web_down:"SearXNG läuft nicht – die Websuche ist gerade nicht verfügbar.",
    chat_doc_big:"Dokument zu groß (max. 2,5 MB).",
    chat_doc_removed:"Dokument entfernt.",
+    chat_fold_open:"Ältere Nachrichten anzeigen ({n})",chat_fold_close:"Verlauf einklappen",
    chat_mic:"Sprache aufnehmen (lokal)",chat_mic_stop:"Aufnahme stoppen",chat_mic_on:"Aufnehmen … (lokal)",
    chat_mic_work:"Umschreiben … (lokal)",chat_mic_done:"Text ins Eingabefeld übernommen.",
    chat_mic_fail:"Umschreiben fehlgeschlagen.",chat_mic_big:"Aufnahme zu groß (max. 3 MB).",
@@ -1062,6 +1070,10 @@ const I18N = {
    chat_rag_batch_done_err:"Bibliothek: {ready} bereit, {err} mit Fehler.",
    chat_rag_scope_lab:"Dieser Chat durchsucht:",chat_rag_scope_all:"Nichts markiert = alle Sammlungen. Dokumente dieses Chats zählen immer.",
    chat_rag_col_saved:"Sammlung gespeichert.",chat_rag_col_del:"Sammlung gelöscht.",chat_rag_need_name:"Bitte einen Namen eingeben.",
+    chat_rag_doc_renamed:"Dokument umbenannt.",chat_rag_doc_del:"Dokument gelöscht.",
+    chat_rag_doc_del_q:"Dokument „{name}“ löschen? Datei und Index-Einträge werden entfernt.",
+    chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
+    chat_rag_sum:"Bibliothek: {n} Dokumente · {mb} MB",
    chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",svc_more_title:"Weitere aktive Dienste einblenden",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
@@ -1126,8 +1138,10 @@ const I18N = {
   chat_disabled:"Chat is not enabled on this device. An admin can enable it on the PC under “Devices”.",
   chat_busy:"Busy: an answer is already running. Wait a moment or stop it.",
   chat_think:"Thinking",chat_mem:"Memory",chat_sum:"Summarize",chat_continue:"Continue",chat_regen:"Regenerate",chat_sum_note:"Summary",chat_stopped:"(stopped)",
+    chat_bg_run:"Connection lost — the answer continues in the background …",
+    chat_bg_done:"Background answer finished.",chat_bg_err:"The background answer ended with an error.",
   chat_mem_title:"Memory",chat_mem_hint:"Check, adjust, save – one or two sentences.",chat_sum_hint:"Tap for the full summary",
-  chat_img_big:"Image too large (max. 2.5 MB).",chat_share_copy:"Copied as text.",chat_gear:"Menu",chat_gear_modes:"Modes",chat_gear_basis:"Basics",chat_gear_manage:"Manage",chat_gear_status_prompt:"Prompt set",chat_suggest_lab:"Did you mean:",chat_folge:"Follow-ups",chat_folge_lab:"Follow-ups:",
+  chat_img_big:"Image too large (max. 2.5 MB).",chat_img_small:"Image resized for upload.",chat_img_work:"Resizing image …",chat_share_copy:"Copied as text.",chat_gear:"Menu",chat_gear_modes:"Modes",chat_gear_basis:"Basics",chat_gear_manage:"Manage",chat_gear_status_prompt:"Prompt set",chat_suggest_lab:"Did you mean:",chat_folge:"Follow-ups",chat_folge_lab:"Follow-ups:",
   chat_mem_ph:"No suggestion – write one or two sentences here.",chat_mem_save:"Save",
   chat_mem_saved:"Saved to memory.",chat_mem_empty:"Please write one or two sentences.",
   chat_share_fail:"Sharing not possible – copied or downloaded instead.",chat_print_empty:"No chat to print.",
@@ -1146,6 +1160,7 @@ const I18N = {
    chat_web_down:"SearXNG is not running - web search is currently unavailable.",
    chat_doc_big:"Document too large (max. 2.5 MB).",
    chat_doc_removed:"Document removed.",
+    chat_fold_open:"Show older messages ({n})",chat_fold_close:"Collapse history",
    chat_mic:"Record speech (local)",chat_mic_stop:"Stop recording",chat_mic_on:"Recording … (local)",
    chat_mic_work:"Transcribing … (local)",chat_mic_done:"Text added to the input field.",
    chat_mic_fail:"Transcription failed.",chat_mic_big:"Recording too large (max. 3 MB).",
@@ -1181,6 +1196,10 @@ const I18N = {
    chat_rag_batch_done_err:"Library: {ready} ready, {err} failed.",
    chat_rag_scope_lab:"This chat searches:",chat_rag_scope_all:"Nothing marked = all collections. This chat's own documents always count.",
    chat_rag_col_saved:"Collection saved.",chat_rag_col_del:"Collection deleted.",chat_rag_need_name:"Please enter a name.",
+    chat_rag_doc_renamed:"Document renamed.",chat_rag_doc_del:"Document deleted.",
+    chat_rag_doc_del_q:"Delete document “{name}”? The file and its index entries will be removed.",
+    chat_rag_doc_rename_ph:"New name for this document:",
+    chat_rag_sum:"Library: {n} documents · {mb} MB",
    chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Account",svc_more_title:"Show more active services",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
  };
 let lang = "de";
@@ -1598,7 +1617,7 @@ async function pollS(force){
   if ((document.hidden && !force) || sBusy) return; sBusy = true;
   try { renderS(await api("/api/status" + (force ? "?fresh=1" : ""))); } catch(e) {} finally { sBusy = false; }
 }
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollM(); pollS(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollM(); pollS(); chatBgWake(); } });
 setInterval(pollM, 2500); setInterval(pollS, 10000);
 
 async function actRun(act, body, btn){
@@ -2027,6 +2046,7 @@ async function chatOpen(id){
   renderChatTabs();   // keep the active tab and the delete-button state in sync after switching
   chatPickLoad();     // the file picker lists this chat's stored documents (13.12.)
   chatRagChipsClear(); // upload status chips belong to the chat we leave (plan T7)
+  chatBgCheck();      // 18.12., Chat-Punkt 1: laeuft fuer diesen Chat noch ein Lauf im Hintergrund?
 }
 // Zeitstempel (17.12.): jede Nachricht traegt ihre Uhrzeit als "TT.MM.JJJJ HH:MM:SS"
 // (gleich wie der Server). Angezeigt wird kurz: "HH:MM" heute, sonst "TT.MM. HH:MM";
@@ -2127,10 +2147,30 @@ function chatSourcesBlock(sources){
   });
   return d;
 }
+// Verlauf falten (18.12., Punkt 3): bei langen Gesprächen wandern die alten Nachrichten
+// in ein zugeklapptes <details>. Die offenen bleiben bei den letzten CHAT_FOLD_KEEP und
+// starten bei einer Frage, damit kein Gespräch halbiert wird.
+const CHAT_FOLD_AT = 12;
+const CHAT_FOLD_KEEP = 6;
 function chatRenderLog(){
   const log = $("chatLog"); while (log.firstChild) log.removeChild(log.firstChild);
   const msgs = (chatCur && chatCur.messages) || [];
+  let foldAt = -1, foldBox = null;
+  if (msgs.length > CHAT_FOLD_AT) {
+    let at = msgs.length - CHAT_FOLD_KEEP;
+    while (at > 0 && msgs[at] && msgs[at].role !== "user") at--;
+    if (at > 0) {
+      foldAt = at;
+      foldBox = document.createElement("details"); foldBox.className = "chat-fold";
+      const sm = document.createElement("summary");
+      const upd = () => { sm.textContent = foldBox.open ? t("chat_fold_close") : t("chat_fold_open", {n: foldAt}); };
+      foldBox.addEventListener("toggle", upd); upd();
+      foldBox.appendChild(sm);
+      log.appendChild(foldBox);
+    }
+  }
   msgs.forEach((m, i) => {
+    const into = (foldAt >= 0 && i < foldAt) ? foldBox : log;
     if (m.marker) {
       const d = document.createElement("div"); d.className = "marker-line";
       const full = chatMsgText(m);
@@ -2141,7 +2181,7 @@ function chatRenderLog(){
         let open = false;
         d.addEventListener("click", () => { open = !open; d.textContent = "… " + (open ? full : short); });
       }
-      log.appendChild(d); return;
+      into.appendChild(d); return;
     }
     const d = chatNewBubble(m.role === "user" ? "user" : "assistant", m.role === "user" ? t("chat_you") : t("chat_ai"), m.time);
     if (m.role === "user") chatAppendUserBubble(d, m);
@@ -2171,8 +2211,8 @@ function chatRenderLog(){
       }
       d.appendChild(acts);
     }
-    log.appendChild(d);
-    if (m.role === "assistant" && m.sources && m.sources.length) log.appendChild(chatSourcesBlock(m.sources));
+    into.appendChild(d);
+    if (m.role === "assistant" && m.sources && m.sources.length) into.appendChild(chatSourcesBlock(m.sources));
   });
   chatScroll(true);
   chatCtxUpd();
@@ -2334,7 +2374,7 @@ async function chatSend(userMsg, doc, cont, regen){
   const ctrl = new AbortController(); chatCtrl = ctrl;
   const st = {raw: "", thinkRaw: "", body: body, tb: tb, think: think, ad: ad, ud: ud, prog: prog,
               sentMsg: (cont || regen) ? null : userMsg, cont: !!cont, regen: !!regen,
-              done: null, marker: false, sources: []};
+              done: null, marker: false, sources: [], cid: (chatCur && chatCur.id) || ""};
   const req = {};
   if (chatFam) {
     const lim = (CHAT.family && CHAT.family.context_messages) || 20;
@@ -2388,8 +2428,16 @@ async function chatSend(userMsg, doc, cont, regen){
         }
       }
     }
+    // 18.12., Chat-Punkt 1: der Stream endete ohne "done" und ohne Fehlerframe - die
+    // Leitung riss (der Server hat den Lauf losgelassen). Das cut-Flag loest in
+    // chatFinish denselben Weg aus wie st.bg unten.
+    if (!st.done && !st.err && !chatFam) st.cut = true;
   } catch(e) {
-    if (!ctrl.signal.aborted) msg(t("err_conn"), false);
+    // 18.12., Chat-Punkt 1: bricht der Admin-Stream ohne Stopp, Fehler oder "done" ab,
+    // rechnet der Server die Antwort im Hintergrund zu und speichert sie - Hinweis
+    // zeigen und /api/chat/bg abfragen statt nur einen Fehler zu melden
+    if (!ctrl.signal.aborted && !chatFam && !st.done && !st.err && st.cid) st.bg = true;
+    else if (!ctrl.signal.aborted) msg(t("err_conn"), false);
   } finally {
     chatCtrl = null;
     sendBtn.textContent = t("chat_send"); sendBtn.classList.remove("btn-red"); sendBtn.classList.add("btn-cyan");
@@ -2467,6 +2515,19 @@ async function chatFinish(st, stopped){
     chatScroll(true);
     return;
   }
+  if (st.bg || st.cut) {
+    // 18.12., Chat-Punkt 1: die Leitung riss mitten in der Antwort (st.bg: Exception beim
+    // Lesen, st.cut: der Stream endete ruhig ohne "done"). Der Server rechnet weiter und
+    // speichert - was angekommen ist zeigen, dazu den Hinweis, und den Poll starten, der
+    // den Chat einmal neu laedt, sobald der Lauf settled.
+    mdRender(st.body, st.raw);
+    const s = document.createElement("span");
+    s.textContent = " " + t("chat_bg_run"); s.style.color = "var(--muted)";
+    st.body.appendChild(s);
+    chatScroll(true);
+    chatBgPoll(st, 0);
+    return;
+  }
   mdRender(st.body, st.raw);       // final Markdown render
   if (stopped) {
     if (st.regen) chatRegenUndo(st);   // stopped mid-regeneration: the old answer comes back
@@ -2530,6 +2591,69 @@ async function chatFinish(st, stopped){
   chatRegenBack = null; chatRegenFam = null;   // Runde durchlaufen: keine Backups mehr noetig
   chatCtxUpd();
   chatScroll(true);
+}
+// Hintergrund-Antwort (18.12., Chat-Punkt 1): reissst die Leitung eines Admin-Antwort-
+// Streams, rechnet der Server den Lauf weiter und speichert ihn. Der Poll fragt
+// /api/chat/bg alle 2 s, bis der Lauf settled, und laedt dann den Chat neu - die
+// gespeicherte Antwort ersetzt die halbe Blase. 10 Minuten sind die harte Grenze.
+let chatBgTimer = 0, chatBgSt = null;
+function chatBgPoll(st, tries){
+  clearTimeout(chatBgTimer);
+  chatBgSt = st;
+  if (!st.bgDeadline) st.bgDeadline = Date.now() + 600000;
+  if (Date.now() > st.bgDeadline) { chatBgSt = null; return; }
+  api("/api/chat/bg").then(r => {
+    if (st !== chatBgSt) return;                 // ein neuerer Lauf hat die Uebernahme
+    const job = (r && r.ok && r.job) || null;
+    if (job && st.cid && job.chat_id && job.chat_id !== st.cid) { chatBgSt = null; return; }
+    if (job && job.status === "running") {
+      chatBgTimer = setTimeout(() => chatBgPoll(st, (tries || 0) + 1), 2000);
+      return;
+    }
+    chatBgSt = null;
+    const note = $("chatBgNote");
+    if (note) note.remove();
+    if (job && job.status === "error") msg(t("chat_bg_err"), false);
+    else if (job) msg(t("chat_bg_done"), true);
+    chatBgReload(st.cid);
+  }).catch(() => {
+    if (st !== chatBgSt) return;                 // Server gerade kurz weg: laenger warten
+    chatBgTimer = setTimeout(() => chatBgPoll(st, (tries || 0) + 1), 4000);
+  });
+}
+async function chatBgReload(cid){
+  if (chatFam || !cid || (chatCur && chatCur.id !== cid)) return;   // Nutzer ist weitergezogen
+  try {
+    const r = await api("/api/chats/" + encodeURIComponent(cid));
+    if (r.chat) {
+      chatCur = r.chat;
+      chatRenderLog();
+      await chatLoadList();
+      chatRegenSync();
+      chatFolgeMaybe();
+      chatCtxUpd();
+      chatScroll(true);
+    }
+  } catch(e) {}
+}
+// Seite/Fenster wieder sichtbar: sofort abfragen statt auf den Timer zu warten
+function chatBgWake(){
+  if (chatBgSt) { const st = chatBgSt; clearTimeout(chatBgTimer); chatBgTimer = 0; chatBgPoll(st, 0); }
+}
+// Chat oeffnen (Admin): ein Lauf darf noch im Hintergrund rechnen (Phone war gesperrt,
+// Seite neu geladen) - dann den Hinweis zeigen und auf das Ergebnis warten
+async function chatBgCheck(){
+  if (chatFam || !chatCur || chatCtrl) return;
+  const cid = chatCur.id;
+  let job = null;
+  try { const r = await api("/api/chat/bg"); job = (r && r.ok && r.job) || null; } catch(e) {}
+  if (!job || job.status !== "running" || !chatCur || chatCur.id !== cid) return;
+  const log = $("chatLog");
+  if (!log || $("chatBgNote")) return;
+  const d = document.createElement("div"); d.className = "ws-note"; d.id = "chatBgNote";
+  d.textContent = t("chat_bg_run");
+  log.appendChild(d); chatScroll(false);
+  chatBgPoll({cid: cid}, 0);
 }
 // Folgefragen (18.12.): unter der fertigen Antwort schlaegt das Modell 2-3 kurze
 // Folgefragen als Chips vor (Zahnrad-Schalter "Folgefragen", default an). Ein
@@ -2989,7 +3113,18 @@ async function chatInit(){
   chatSysDefLoad();   // personal standard prompt (admin; family has no settings box)
   chatWebStatus();    // web-search hint + one SearXNG auto-start per session (admin)
 }
-$("chatSend").addEventListener("click", () => { if (chatCtrl) chatCtrl.abort(); else chatSendFromInput(); });
+// 18.12., Chat-Punkt 1: dem Server "Nutzer hat gestoppt" sagen, BEVOR der Stream
+// abgebrochen wird - so unterscheidet der Worker Stopp (verwerfen) von verschwundenem
+// Client (Admin: im Hintergrund weiterrechnen und speichern)
+function chatStopRun(){
+  try {
+    fetch("/api/chat/stop", {method: "POST", cache: "no-store", keepalive: true,
+      headers: {"Content-Type": "application/json", "X-CSRF-Token": BOOT.csrf},
+      body: "{}"}).catch(() => {});
+  } catch(e) {}
+  if (chatCtrl) chatCtrl.abort();
+}
+$("chatSend").addEventListener("click", () => { if (chatCtrl) chatStopRun(); else chatSendFromInput(); });
 // refresh button in the input row, next to the web-search check (Topse 13.12.: was a
 // right-aligned row floating above the send/stop button): pull the current chat + list
 // fresh (chats written from another device only show up here after a reload)
@@ -3251,6 +3386,43 @@ $("chatMic").addEventListener("click", async () => {
 $("chatDocX").addEventListener("click", () => { chatPendingDoc = null; chatDocChipUpd(); msg(t("chat_doc_removed"), true); });
 $("chatPick").addEventListener("change", () => { chatPickFile = $("chatPick").value || null; });
 // Ein Anhang-Weg für alle Quellen (15.12.): "+"-Knopf, Strg+V aus der Zwischenablage, Drag & Drop.
+// Bild verkleinern (18.12., Punkt 2): Phone-Fotos sprengen oft das 2,5-MB-Limit. Vor dem
+// Upload auf max. 1600 px Kante skalieren und als JPEG neu kodieren; bleibt die Data-URL
+// noch zu groß, geht der nächste Schritt runter. GIFs bleiben unangetastet (keine
+// Animation-Opfer); schlug das Verkleinern fehl, gilt die alte Ablehnung wieder.
+const CHAT_IMG_SIDES = [1600, 1200, 900, 640, 480];
+const CHAT_IMG_URL_MAX = 3200000;   // Data-URL-Cap (~2,4 MB raw, sicher unter dem 2,5-MB-Limit)
+function chatImgCanShrink(f){
+  return /^image\/(jpeg|png|webp)$/i.test(String(f.type || ""))
+      || /\.(jpe?g|png|webp)$/i.test(f.name || "");
+}
+function chatImgShrink(f){
+  msg(t("chat_img_work"), true);
+  const url = URL.createObjectURL(f);
+  const im = new Image();
+  im.onload = () => {
+    URL.revokeObjectURL(url);
+    const long = Math.max(im.naturalWidth || 0, im.naturalHeight || 0);
+    if (!long) { msg(t("chat_img_big"), false); return; }
+    let i = 0, out = "";
+    for (; i < CHAT_IMG_SIDES.length; i++) {
+      const scale = Math.min(1, CHAT_IMG_SIDES[i] / long);
+      const w = Math.max(1, Math.round((im.naturalWidth || long) * scale));
+      const h = Math.max(1, Math.round((im.naturalHeight || long) * scale));
+      const cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const cx = cv.getContext("2d");
+      cx.fillStyle = "#ffffff"; cx.fillRect(0, 0, w, h);   // JPEG kennt keine Transparenz
+      cx.drawImage(im, 0, 0, w, h);
+      out = cv.toDataURL("image/jpeg", 0.85);
+      if (out.length <= CHAT_IMG_URL_MAX) break;
+    }
+    if (out.length > CHAT_IMG_URL_MAX) { msg(t("chat_img_big"), false); return; }
+    chatPendingImg = out; $("chatImg").textContent = "+ · 1";
+    msg(t("chat_img_small"), true);
+  };
+  im.onerror = () => { URL.revokeObjectURL(url); msg(t("chat_img_big"), false); };
+  im.src = url;
+}
 function chatAttachFile(f){
   if (!f) return;
   // same cap as the server (CHAT_DOC_MAX_BYTES = 2 500 000 bytes raw); base64 stays under the 4 MB body limit
@@ -3259,6 +3431,8 @@ function chatAttachFile(f){
     // large document (plan T7): the library takes over - upload + index + search in the
     // chat. Images stay rejected; family keeps the old rejection (CHAT.rag is admin-only).
     if (isDoc && CHAT.rag && !chatFam) { chatRagBig(f); return; }
+    // 18.12., Punkt 2: große Fotos verkleinern statt ablehnen (Family darf mit)
+    if (!isDoc && chatImgCanShrink(f)) { chatImgShrink(f); return; }
     msg(isDoc ? t("chat_doc_big") : t("chat_img_big"), false);
     return;
   }
@@ -3318,7 +3492,7 @@ $("chatPrint").addEventListener("click", () => {
   pt.textContent = (chatCur.title || t("tab_chat"));
   pt.hidden = false;
   // source lists are collapsed by default: open them for the print, restore after
-  const ds = [...document.querySelectorAll("#chatLog details.ws-sources")];
+  const ds = [...document.querySelectorAll("#chatLog details.ws-sources, #chatLog details.chat-fold")];
   const was = ds.map(x => x.open);
   ds.forEach(x => { x.open = true; });
   document.body.classList.add("printing-chat");
@@ -3344,6 +3518,13 @@ function chatRagStKey(status){
   return {queued: "chat_rag_st_queued", indexing: "chat_rag_st_indexing",
           ready: "chat_rag_st_ready", error: "chat_rag_st_error"}[status] || "chat_rag_st_queued";
 }
+// Größe als lesbarer Text (18.12., Punkt 4): "1,2 MB", "800 KB", "512 B"
+function chatRagSizeTxt(bytes){
+  const b = Number(bytes) || 0;
+  if (b >= 1048576) return nf(b / 1048576, 1) + " MB";
+  if (b >= 1024) return nf(Math.round(b / 1024)) + " KB";
+  return nf(b) + " B";
+}
 async function chatRagLoad(){
   try {
     const rc = await api("/api/rag/collections");
@@ -3353,10 +3534,12 @@ async function chatRagLoad(){
   } catch(e) { /* keep the last state; the panel stays usable */ }
 }
 function chatRagDocRow(d, sub){
-  // name + index status + "release for everyone" switch (option B, Topse 16.12.)
+  // name + index status + size + "release for everyone" switch (option B, Topse 16.12.)
+  // + rename/delete (18.12., Punkt 4: Übersicht, Umbenennen, Aufräumen)
   const row = document.createElement("div"); row.className = "rag-row" + (sub ? " sub" : "");
   const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = d.name;
   const st = document.createElement("span"); st.className = "ragst"; st.textContent = t(chatRagStKey(d.status));
+  const sz = document.createElement("span"); sz.className = "ragst"; sz.textContent = chatRagSizeTxt(d.size);
   const lb = document.createElement("label");
   const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!d.shared;
   cb.addEventListener("change", async () => {
@@ -3365,7 +3548,25 @@ function chatRagDocRow(d, sub){
     else cb.checked = !cb.checked;   // keep the switch in sync with the server
   });
   lb.appendChild(cb); lb.appendChild(document.createTextNode(" " + t("chat_rag_share")));
-  row.appendChild(nm); row.appendChild(st); row.appendChild(lb);
+  const ren = document.createElement("button"); ren.type = "button"; ren.className = "btn sm";
+  ren.textContent = "✎"; ren.title = t("chat_rename"); ren.setAttribute("aria-label", t("chat_rename"));
+  ren.addEventListener("click", async () => {
+    const name = (prompt(t("chat_rag_doc_rename_ph"), d.name) || "").trim().slice(0, 120);
+    if (!name || name === d.name) return;
+    const r = await api("/api/rag/docs/rename", {doc: d.id, name: name});
+    if (r.ok) msg(t("chat_rag_doc_renamed"), true); else msg(r.message || "", false);
+    await chatRagLoad(); chatRagRender();
+  });
+  const del = document.createElement("button"); del.type = "button"; del.className = "btn sm";
+  del.textContent = "✕"; del.title = t("chat_del"); del.setAttribute("aria-label", t("chat_del"));
+  del.addEventListener("click", async () => {
+    if (!confirm(t("chat_rag_doc_del_q", {name: d.name}))) return;
+    const r = await api("/api/rag/docs/delete", {doc: d.id});
+    if (r.ok) msg(t("chat_rag_doc_del"), true); else msg(r.message || "", false);
+    await chatRagLoad(); chatRagRender();
+  });
+  row.appendChild(nm); row.appendChild(st); row.appendChild(sz); row.appendChild(lb);
+  row.appendChild(ren); row.appendChild(del);
   return row;
 }
 function chatRagColRow(c){
@@ -3404,6 +3605,11 @@ function chatRagRender(){
   while (body.firstChild) body.removeChild(body.firstChild);
   const sec = label => { const s = document.createElement("div"); s.className = "rag-sec"; s.textContent = label; body.appendChild(s); };
   const note = text => { const d = document.createElement("div"); d.className = "rag-row"; d.style.color = "var(--muted)"; d.textContent = text; body.appendChild(d); };
+  // bessere Übersicht (18.12., Punkt 4): Gesamtzahl + Gesamtgröße auf einen Blick
+  if (chatRagDocs.length) {
+    const bytes = chatRagDocs.reduce((s, d) => s + (Number(d.size) || 0), 0);
+    note(t("chat_rag_sum", {n: nf(chatRagDocs.length), mb: nf(bytes / 1048576, 1)}));
+  }
   // Dokumente nach Unterordner gruppieren (Idee 23): erst die flachen Eintraege, dann eine
   // Gruppe pro Ordner (sortiert) - Ueberschrift mit Pfad, Zeilen eingerueckt wie sonst.
   const docRows = (docs, subBase) => {
