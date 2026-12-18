@@ -116,6 +116,25 @@ versioning: [SemVer](https://semver.org/).
   hits the cosine search missed are appended after the vector hits (at most
   four), each with the same honest source line. No new dependency: it runs
   over the chunk rows the vector search already loaded.
+- **OCR: photos and scans become searchable** (18.12., Stufe 1, admin only, off
+  by default): an optional local text-recognition helper reads images and
+  scanned PDFs on the **CPU** (RapidOCR + PP-OCRv5 models, own venv —
+  `templates/ocr/ocr.py`; the dashboard stays standard-library only, nothing
+  stays resident, the GPU stays free, no image ever leaves the PC). The
+  library now also accepts photos (`.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`,
+  `.gif`) and indexes them via OCR; scanned PDFs (empty text layer) fall back
+  to OCR in the library and in the chat — without OCR the chat keeps its
+  familiar clear message. New config block `chat.ocr` (`enabled`,
+  `python_exe`, `model_dir`, `lang`, `max_bytes`, `timeout_s`); setup:
+  `templates/ocr/README.md`.
+- **Vision description as a last resort for photos** (18.12., Stufe 2): when
+  OCR finds no text in a library photo (or OCR is not set up) and a
+  vision-capable model is loaded on the PC (Basalt reports `images` in
+  `/health`), that model writes a short, factual description — so photos
+  without text stay searchable too. The description is indexed like ordinary
+  text (the usual approach in other RAG systems). Strictly gated: without a
+  loaded vision model the clear message stays; nothing new to configure, no
+  image leaves the PC, no new dependency.
 ### Changed
 - **Chat modes are now per device** (17.12.): one set of modes for the whole
   device (Recherche, Ausführlich, CJK-Filter, …) instead of per chat — the

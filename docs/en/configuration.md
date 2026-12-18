@@ -40,7 +40,7 @@ Notes:
   to `config.json` from there makes a timestamped backup first.
 - Feature-specific keys are documented with the feature: the chat
   (`chat.whisper`, `chat.family`, `chat.vision_models`) on the [Chat](chat.md)
-  page, the library (`chat.rag`) on the [Library](library.md) page, and the
-  engines/services keys (`wsl`, `opencode_pc`, `engine_exclusive`) on the
-  [Engines and services](services.md) page.
+  page, the library (`chat.rag`, `chat.ocr`) on the [Library](library.md)
+  page, and the engines/services keys (`wsl`, `opencode_pc`, `engine_exclusive`)
+  on the [Engines and services](services.md) page.
 - Test mode: `"dry_run": true` — see [Setup](setup.md#test-mode-dry-run).

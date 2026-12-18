@@ -846,14 +846,14 @@ a.menu-item{text-decoration:none}
     <h3 id="chatRagT" data-i18n="chat_rag">Bibliothek</h3>
     <details class="help-fold">
       <summary data-i18n="fold_rag">Kurz zu den Dokumenten</summary>
-      <p class="dlg-note" data-i18n="chat_rag_hint">Große Dokumente (PDF, TXT, MD, DOCX, HTM, HTML) werden lokal indexiert; Fragen im Chat nutzen sie automatisch.</p>
+      <p class="dlg-note" data-i18n="chat_rag_hint">Große Dokumente (PDF, TXT, MD, DOCX, HTM, HTML) und Bilder werden lokal indexiert; Bilder liest eine Texterkennung (OCR). Fragen im Chat nutzen sie automatisch.</p>
     </details>
     <div id="ragBatchProg" hidden>
       <div class="rag-prog"><div id="ragBatchBar"></div></div>
       <div id="ragBatchTxt"></div>
     </div>
     <div id="chatRagBody"></div>
-    <input type="file" id="chatRagFile" accept=".pdf,.txt,.md,.docx,.htm,.html" multiple hidden>
+    <input type="file" id="chatRagFile" accept=".pdf,.txt,.md,.docx,.htm,.html,.jpg,.jpeg,.png,.webp,.bmp,.gif" multiple hidden>
     <input type="file" id="chatRagDir" webkitdirectory directory multiple hidden>
     <div class="dlg-btns">
       <button class="btn" type="button" id="chatRagX" data-i18n="chat_more_close">Schließen</button>
@@ -1071,7 +1071,7 @@ const I18N = {
    chat_mic_fail:"Umschreiben fehlgeschlagen.",chat_mic_big:"Aufnahme zu groß (max. 3 MB).",
    chat_mic_denied:"Mikrofon nicht freigegeben.",chat_mic_missing:"Spracherkennung ist nicht eingerichtet.",
    chat_rag:"Bibliothek",
-   chat_rag_hint:"Große Dokumente (PDF, TXT, MD, DOCX, HTM, HTML) werden lokal indexiert; Fragen im Chat nutzen sie automatisch.",
+   chat_rag_hint:"Große Dokumente (PDF, TXT, MD, DOCX, HTM, HTML) und Bilder werden lokal indexiert; Bilder liest eine Texterkennung (OCR). Fragen im Chat nutzen sie automatisch.",
    chat_rag_chat:"Dieser Chat",chat_rag_cols:"Sammlungen",chat_rag_orphans:"Ohne Sammlung",
    chat_rag_new_ph:"Neue Sammlung …",chat_rag_new:"Anlegen",chat_rag_upload:"Hochladen",
    chat_rag_dir:"Ordner laden",
@@ -1091,8 +1091,8 @@ const I18N = {
    chat_rag_st_queued:"wartet",chat_rag_st_indexing:"wird indexiert …",chat_rag_st_ready:"bereit",chat_rag_st_error:"Fehler",
    chat_rag_prog:"lädt hoch … {p} %",chat_rag_done:"Dokument bereit.",chat_rag_fail:"Indexierung fehlgeschlagen.",
    chat_rag_up_fail:"Upload fehlgeschlagen.",
-   chat_rag_batch_ext:"Keine gültigen Dateien — erlaubt sind pdf, txt, md, docx, htm, html.",
-   chat_rag_batch_skip:"{n} Datei(en) übersprungen — erlaubt sind pdf, txt, md, docx, htm, html.",
+   chat_rag_batch_ext:"Keine gültigen Dateien — erlaubt sind pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif.",
+   chat_rag_batch_skip:"{n} Datei(en) übersprungen — erlaubt sind pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif.",
    chat_rag_batch_prog:"Bibliothek: {done}/{total} hochgeladen …",
    chat_rag_batch_noup:"Bibliothek: kein Dokument angenommen ({fail} Fehler).",
    chat_rag_batch_q:"Bibliothek: {total} Dokumente in der Queue.",
@@ -1200,7 +1200,7 @@ const I18N = {
    chat_mic_fail:"Transcription failed.",chat_mic_big:"Recording too large (max. 3 MB).",
    chat_mic_denied:"Microphone not allowed.",chat_mic_missing:"Speech recognition is not set up.",
    chat_rag:"Library",
-   chat_rag_hint:"Large documents (PDF, TXT, MD, DOCX, HTM, HTML) are indexed locally; questions in the chat use them automatically.",
+   chat_rag_hint:"Large documents (PDF, TXT, MD, DOCX, HTM, HTML) and images are indexed locally; images are read with OCR. Questions in the chat use them automatically.",
    chat_rag_chat:"This chat",chat_rag_cols:"Collections",chat_rag_orphans:"Without collection",
    chat_rag_new_ph:"New collection …",chat_rag_new:"Create",chat_rag_upload:"Upload",
    chat_rag_dir:"Fetch folder",
@@ -1220,8 +1220,8 @@ const I18N = {
    chat_rag_st_queued:"queued",chat_rag_st_indexing:"indexing …",chat_rag_st_ready:"ready",chat_rag_st_error:"error",
    chat_rag_prog:"uploading … {p} %",chat_rag_done:"Document ready.",chat_rag_fail:"Indexing failed.",
    chat_rag_up_fail:"Upload failed.",
-   chat_rag_batch_ext:"No valid files — allowed: pdf, txt, md, docx, htm, html.",
-   chat_rag_batch_skip:"{n} file(s) skipped — only pdf, txt, md, docx, htm, html allowed.",
+   chat_rag_batch_ext:"No valid files — allowed: pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif.",
+   chat_rag_batch_skip:"{n} file(s) skipped — only pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif allowed.",
    chat_rag_batch_prog:"Library: uploading {done}/{total} …",
    chat_rag_batch_noup:"Library: no document accepted ({fail} failed).",
    chat_rag_batch_q:"Library: {total} documents queued.",
@@ -4199,7 +4199,7 @@ function chatRagDirFolder(f){
 // Kommt aus einer Ordnerauswahl (Idee 23), bleibt die Unterordner-Struktur erhalten.
 async function chatRagUploadBatch(files, toCollection){
   const ok = []; let skip = 0;
-  files.forEach(f => { if (/\.(txt|md|docx|pdf|html|htm)$/i.test(f.name || "")) ok.push(f); else skip++; });
+  files.forEach(f => { if (/\.(txt|md|docx|pdf|html|htm|jpe?g|png|webp|bmp|gif)$/i.test(f.name || "")) ok.push(f); else skip++; });
   if (!ok.length) { msg(t("chat_rag_batch_ext"), false); return; }
   if (skip) msg(t("chat_rag_batch_skip", {n: skip}), false);
   const colId = toCollection && toCollection.collection;

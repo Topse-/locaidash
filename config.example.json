@@ -59,6 +59,14 @@
       "model_size": "small",
       "language": ""
     },
+    "ocr": {
+      "enabled": false,
+      "python_exe": "C:\\ocr\\.venv\\Scripts\\python.exe",
+      "model_dir": "C:\\ocr\\models",
+      "lang": "latin",
+      "max_bytes": 100000000,
+      "timeout_s": 300
+    },
     "rag": {
       "enabled": false,
       "python_exe": "C:\\rag\\.venv\\Scripts\\python.exe",

@@ -40,7 +40,7 @@ Hinweise:
   wird vor jedem Schreiben auf `config.json` eine Sicherung angelegt.
 - Funktionsspezifische Schlüssel stehen bei der Funktion: der Chat
   (`chat.whisper`, `chat.family`, `chat.vision_models`) auf der Seite
-  [Chat](chat.md), die Bibliothek (`chat.rag`) auf der Seite
+  [Chat](chat.md), die Bibliothek (`chat.rag`, `chat.ocr`) auf der Seite
   [Bibliothek](library.md) und die Engines-/Dienst-Schlüssel (`wsl`,
   `opencode_pc`, `engine_exclusive`) auf der Seite
   [Engines und Dienste](services.md).

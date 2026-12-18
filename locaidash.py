@@ -215,6 +215,129 @@ def whisper_ready() -> bool:
             and WHISPER_PY.is_file() and WHISPER_SCRIPT.is_file())
 
 
+# OCR (18.12., Stufe 1): gescannte PDFs und Fotos werden durchsuchbarer Text — ueber einen
+# kurzen CPU-Subprozess (RapidOCR in eigener venv, templates/ocr/ocr.py). Nichts bleibt
+# dauerhaft im Speicher, die GPU bleibt frei. Aus bis konfiguriert. Gleiche Pfad-Regel wie
+# bei Whisper: _x("") nur, wenn der Wert nicht leer ist (Regression 16.12.).
+_OCR = CHAT_CFG.get("ocr") or {}
+OCR_ON = bool(_OCR.get("enabled", False))
+_ocr_py = str(_OCR.get("python_exe") or "").strip()
+OCR_PY = _x(_ocr_py) if _ocr_py else Path("")
+_ocr_models = str(_OCR.get("model_dir") or "").strip()
+OCR_MODELS = _x(_ocr_models) if _ocr_models else Path("")
+OCR_SCRIPT = APP_DIR / "templates" / "ocr" / "ocr.py"
+OCR_LANG = str(_OCR.get("lang") or "latin")     # "latin" = PP-OCRv5 latin (DE + EN + ...)
+try:
+    OCR_TIMEOUT = max(30, int(_OCR.get("timeout_s", 300)))
+except (TypeError, ValueError):
+    OCR_TIMEOUT = 300
+try:
+    OCR_MAX_BYTES = max(262144, int(_OCR.get("max_bytes", 100_000_000)))
+except (TypeError, ValueError):
+    OCR_MAX_BYTES = 100_000_000
+# Bild-Endungen, die die Bibliothek zusaetzlich zu den Dokumenten annimmt (18.12., Topse):
+# OCR ist gebaut, damit genau diese Fotos durchsuchbar werden.
+OCR_IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif")
+
+
+def ocr_ready() -> bool:
+    """OCR is usable when it is enabled and the venv python + helper script exist
+    (is_file: a misconfigured directory must not pass as "ready")."""
+    return (OCR_ON and bool(str(_OCR.get("python_exe") or "").strip())
+            and OCR_PY.is_file() and OCR_SCRIPT.is_file())
+
+
+class OcrHelperError(RuntimeError):
+    """The OCR helper failed or is not ready. .code is one of: missing | timeout |
+    bad_ext | too_large | unreadable | no_text | failed | bad_output."""
+
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail
+
+
+_OCR_ERROR_TEXTS = {
+    "missing": "OCR ist nicht bereit. Bitte templates/ocr/README.md folgen "
+               "(Python-venv einrichten und den Pfad in config.json pruefen).",
+    "no_text": "Im Bild wurde kein Text erkannt.",
+    "unreadable": "Die Datei konnte nicht gelesen werden.",
+    "too_large": "Die Datei ist groesser als das OCR-Limit.",
+    "bad_ext": "Der Datei-Typ wird fuer die Texterkennung nicht unterstuetzt.",
+    "failed": "Texterkennung fehlgeschlagen.",
+    "bad_output": "Unerwartete Antwort vom OCR-Hilfescript.",
+}
+
+
+def _ocr_error_text(e: OcrHelperError) -> str:
+    if e.code == "timeout":
+        return (f"Die Texterkennung hat laenger als {OCR_TIMEOUT} Sekunden gedauert "
+                f"und wurde abgebrochen.")
+    base = _OCR_ERROR_TEXTS.get(e.code, "Texterkennung fehlgeschlagen.")
+    detail = (e.detail or "").strip()
+    if detail and e.code in ("unreadable", "failed", "bad_output"):
+        return f"{base} ({detail[:200]})"
+    return base
+
+
+def ocr_helper_run(args: list) -> dict:
+    """Run the OCR helper (templates/ocr/ocr.py) with the configured venv python — a short
+    CPU subprocess (NO_WINDOW like everywhere else) — and return its single JSON line from
+    stdout. The seam tests monkeypatch this."""
+    if not OCR_SCRIPT.is_file():
+        raise OcrHelperError("missing", f"Hilfescript fehlt: {OCR_SCRIPT}")
+    if not str(OCR_PY) or not OCR_PY.is_file():
+        raise OcrHelperError("missing", f"venv-python fehlt: {OCR_PY}")
+    cmd = [str(OCR_PY), str(OCR_SCRIPT)] + [str(a) for a in args]
+    try:
+        p = subprocess.run(cmd, capture_output=True, timeout=OCR_TIMEOUT,
+                           creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise OcrHelperError("timeout", f"OCR lief laenger als {OCR_TIMEOUT}s")
+    except OSError as e:
+        raise OcrHelperError("failed", f"OCR-Prozess nicht startbar: {e}")
+    line = ""
+    for ln in reversed((p.stdout or b"").decode("utf-8", "replace").splitlines()):
+        if ln.strip().startswith("{"):
+            line = ln
+            break
+    if not line:
+        raise OcrHelperError("bad_output", f"Keine JSON-Antwort (Exit {p.returncode})")
+    try:
+        res = json.loads(line)
+    except ValueError:
+        raise OcrHelperError("bad_output", "Antwort war kein JSON")
+    if not isinstance(res, dict):
+        raise OcrHelperError("bad_output", "Antwort war kein Objekt")
+    return res
+
+
+def ocr_pages_of(src: Path) -> list:
+    """Run the OCR helper on one file (image or PDF) and return its page texts as
+    [{"page": N|null, "text": "..."}] — the same shape rag.py produces, so rag_chunk can
+    consume it directly. Raises OcrHelperError; the temp output is always removed."""
+    tmpdir = DATA_DIR / "tmp"
+    tmpdir.mkdir(parents=True, exist_ok=True)
+    fd, out = tempfile.mkstemp(prefix="locaidash-ocr-", suffix=".json", dir=str(tmpdir))
+    os.close(fd)
+    args = ["ocr", "--in", str(src), "--out", out, "--max-bytes", OCR_MAX_BYTES]
+    if str(OCR_MODELS):
+        args += ["--model-dir", str(OCR_MODELS)]
+    if OCR_LANG:
+        args += ["--lang", OCR_LANG]
+    try:
+        res = ocr_helper_run(args)
+        if not res.get("ok"):
+            raise OcrHelperError(str(res.get("error") or "failed"),
+                                 str(res.get("detail") or ""))
+        return json.loads(Path(out).read_text(encoding="utf-8")).get("pages") or []
+    finally:
+        try:
+            os.unlink(out)
+        except OSError:
+            pass
+
+
 # RAG / "Bibliothek" (16.12.): large documents (> the small-attachment limit) are indexed
 # completely locally: text -> chunks -> embeddings (multilingual-e5-base on the CPU, in its
 # own venv via templates/rag/rag.py) -> one shared sqlite file. Nothing leaves the PC and the
@@ -322,7 +445,8 @@ def rag_db_init() -> None:
 
 
 # --- RAG endpoints (plan slice T3, 16.12.): upload targets, collections, docs, sharing --------
-RAG_DOC_EXTS = (".pdf", ".txt", ".md", ".docx", ".htm", ".html")    # htm/html: sichtbarer Text wie txt (Idee 24, 17.12.)
+RAG_DOC_EXTS = (".pdf", ".txt", ".md", ".docx", ".htm", ".html") + OCR_IMG_EXTS
+# htm/html: sichtbarer Text wie txt (Idee 24, 17.12.); Bilder: OCR macht sie durchsuchbar (18.12.)
 
 
 def rag_doc_safe_name(name: str) -> str:
@@ -1002,6 +1126,105 @@ def _rag_set_status(doc_id: int, status: str, error: str = "") -> None:
         conn.close()
 
 
+# --- Stufe 2 (18.12.): Vision-Ersatz fuer Bilder ohne Text ------------------------------------
+# OCR (Stufe 1) liest den "Text" eines Bildes. Manche Fotos/Abbildungen haben keinen
+# Text (oder OCR ist nicht eingerichtet). Dann schreibt - als letzte Zuflucht - das
+# gerade geladene Vision-Modell eine kurze Beschreibung, damit das Bild durchsuchbar
+# bleibt. Streng gated: nur Basalt meldet Vision im /health ("images": true); andere
+# Engines bleiben sauber "aus". Nie Cloud, nie dauerhaft im Speicher, wirft nie.
+
+_VISION_DESC_SYSTEM = (
+    "Du schreibst kurze, sachliche Bildbeschreibungen fuer einen lokalen Suchindex. "
+    "Beschreibe in ein bis zwei Saetzen, was zu sehen ist: Hauptmotiv, Umgebung, "
+    "Gegenstaende und eventuell lesbaren Text. Sei konkret und neutral, ohne "
+    "Kommentar und ohne Einleitung. Antworte nur auf Deutsch.")
+_VISION_DESC_MAX_TOKENS = 500
+_VISION_DESC_TIMEOUT = 60
+_VISION_DESC_MAX_BYTES = 10_000_000     # base64-Sicherheitsgrenze pro Vision-Aufruf
+_VISION_MIME_BY_EXT = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
+                       ".gif": "image/gif", ".webp": "image/webp", ".bmp": "image/bmp"}
+
+
+def _rag_vision_pick() -> tuple | None:
+    """(base, model, headers) nur wenn das gerade geladene Basalt-Modell Bilder lesen
+    kann, sonst None. Basalt ist die einzige Engine, die Vision im /health meldet;
+    ohne Signal bleibt Stufe 2 aus (conservative, kein ueberraschender Aufruf)."""
+    try:
+        code, body = http_get(f"http://127.0.0.1:{PORTS['basalt']}/health", timeout=3)
+        b = json.loads(body) if code == 200 else {}
+    except Exception:
+        return None
+    if not (b.get("loaded") and b.get("model") and b.get("images")):
+        return None
+    headers = {}
+    if BASALT_KEY.exists():
+        headers["Authorization"] = "Bearer " + BASALT_KEY.read_text(encoding="utf-8-sig").strip()
+    return f"http://127.0.0.1:{PORTS['basalt']}", str(b["model"]), headers
+
+
+def _rag_vision_describe(src: Path) -> str:
+    """Letzte Zuflucht fuer ein Bild, das OCR nicht lesen konnte (Stufe 2): das
+    geladene Vision-Modell fragt eine kurze, sachliche Beschreibung ab, damit auch
+    ein Bild ohne Text durchsuchbar bleibt. '' wenn kein Vision-Modell geladen ist,
+    die Datei unlesbar/zu gross ist oder der Aufruf fehlschlaegt - der Aufrufer
+    behaelt dann die bekannte no_text-Meldung. Seam-Tests monkeypatchen das hier."""
+    pick = _rag_vision_pick()
+    if not pick:
+        return ""
+    base, model, headers = pick
+    mime = _VISION_MIME_BY_EXT.get(src.suffix.lower())
+    if not mime:
+        return ""
+    try:
+        raw = src.read_bytes()
+    except OSError:
+        return ""
+    if not raw or len(raw) > _VISION_DESC_MAX_BYTES:
+        return ""
+    url = "data:%s;base64,%s" % (mime, base64.b64encode(raw).decode("ascii"))
+    messages = [
+        {"role": "system", "content": _VISION_DESC_SYSTEM},
+        {"role": "user", "content": [
+            {"type": "text", "text": "Beschreibe dieses Bild fuer die Suche."},
+            {"type": "image_url", "image_url": {"url": url}},
+        ]},
+    ]
+    try:
+        out = _chat_model_call(base, model, headers, messages,
+                               max_tokens=_VISION_DESC_MAX_TOKENS,
+                               timeout=_VISION_DESC_TIMEOUT)
+    except Exception:
+        return ""
+    return (out or "").strip()
+
+
+def _rag_image_pages(src: Path) -> list:
+    """Durchsuchbarer Seiten-Text fuer EIN Foto (Stufe 1 + Stufe 2). OCR zuerst
+    (guenstig, schnell, wörtlich). Erst wenn OCR nicht bereit ist oder keinen Text
+    findet, schreibt das geladene Vision-Modell als letzte Zuflucht eine
+    Beschreibung - so bleibt auch ein Bild ohne Text durchsuchbar. Wirft
+    OcrHelperError, wenn beides keinen Text liefert ('missing' wenn OCR nicht
+    eingerichtet ist, sonst 'no_text')."""
+    ocr_ok = ocr_ready()
+    pages: list = []
+    if ocr_ok:
+        try:
+            pages = ocr_pages_of(src)
+        except OcrHelperError as e:
+            if e.code != "no_text":
+                raise                      # harter Fehler (unreadable/failed/...): nicht verdecken
+            pages = []                     # kein Text -> Vision koennte helfen
+    if rag_chunk(pages):
+        return pages
+    desc = _rag_vision_describe(src)       # letzte Zuflucht, nur wenn noetig
+    if desc:
+        log_action(f"rag_index: {src.name} ohne Text - Vision-Beschreibung genutzt")
+        return [{"page": None, "text": desc}]
+    if not ocr_ok:
+        raise OcrHelperError("missing")
+    raise OcrHelperError("no_text")
+
+
 def rag_index_run(doc_id: int) -> dict:
     """Index ONE document: extract -> chunk -> embed -> store (plan T4). Runs in the
     daemon worker, but is a plain function so tests can call it synchronously with a
@@ -1021,15 +1244,28 @@ def rag_index_run(doc_id: int) -> dict:
     try:
         if not src.is_file():
             raise RagHelperError("unreadable", "Die Datei fehlt im RAG-Ordner.")
-        # 1) extract (helper script; RAG_TIMEOUT applies per call)
-        res = rag_helper_run(["extract", "--in", str(src), "--out", str(pages_json),
-                              "--max-bytes", RAG_MAX_UPLOAD_MB * 1024 * 1024])
-        if not res.get("ok"):
-            raise RagHelperError(str(res.get("error") or "failed"), str(res.get("detail") or ""))
-        pages = json.loads(pages_json.read_text(encoding="utf-8")).get("pages") or []
+        # 1) extract (helper script; RAG_TIMEOUT applies per call). Photos (jpg/png/...) have
+        # no text layer at all - there the OCR helper is the extractor (18.12.). Scanned
+        # PDFs (empty text layer) fall back to OCR as well, when it is configured.
+        src_ext = src.suffix.lower()
+        if src_ext in OCR_IMG_EXTS:
+            pages = _rag_image_pages(src)     # OCR zuerst, Vision als letzte Zuflucht (Stufe 2)
+        else:
+            res = rag_helper_run(["extract", "--in", str(src), "--out", str(pages_json),
+                                  "--max-bytes", RAG_MAX_UPLOAD_MB * 1024 * 1024])
+            if not res.get("ok"):
+                code = str(res.get("error") or "failed")
+                if code == "no_text" and ocr_ready():
+                    pages = ocr_pages_of(src)     # Scan: OCR rendert und liest die Seiten
+                else:
+                    raise RagHelperError(code, str(res.get("detail") or ""))
+            else:
+                pages = json.loads(pages_json.read_text(encoding="utf-8")).get("pages") or []
         # 2) chunk (pure function)
         chunks = rag_chunk(pages)
         if not chunks:
+            if src_ext in OCR_IMG_EXTS:
+                raise OcrHelperError("no_text")
             raise RagHelperError("no_text", "Im Dokument war nach dem Chunken kein Text mehr.")
         # 3) embed (helper script; model dir optional -> helper uses its default cache)
         chunks_json.write_text(json.dumps({"chunks": [{"text": c["text"]} for c in chunks]},
@@ -1058,6 +1294,11 @@ def rag_index_run(doc_id: int) -> dict:
             conn.close()
         log_action(f"rag_index: {doc['name']} bereit ({len(chunks)} Chunks, {dim} Dim)")
         return {"ok": True, "chunks": len(chunks), "dim": dim}
+    except OcrHelperError as e:
+        msg = _ocr_error_text(e)
+        _rag_set_status(doc_id, "error", msg)
+        log_action(f"rag_index: {doc['name']} OCR-Fehler ({e.code})")
+        return {"ok": False, "code": e.code, "message": msg}
     except RagHelperError as e:
         msg = _rag_error_text(e)
         _rag_set_status(doc_id, "error", msg)
@@ -4859,6 +5100,34 @@ def _chat_pick_prompt(chat: dict | None) -> str:
     return sp
 
 
+def _chat_scan_ocr(raw: bytes) -> str:
+    """OCR fallback for a scanned PDF in the chat (18.12., Stufe 1): write the PDF to a
+    temp file, run the OCR helper (templates/ocr/), join the page texts. '' when OCR is
+    off, fails or finds nothing — the caller then keeps the plain 'no_text' error. The
+    seam tests monkeypatch this."""
+    if not ocr_ready():
+        return ""
+    tmp = None
+    try:
+        fd, tmp = tempfile.mkstemp(prefix="locaidash-scan-", suffix=".pdf")
+        with os.fdopen(fd, "wb") as f:
+            f.write(raw)
+        pages = ocr_pages_of(Path(tmp))
+        text = "\n".join(str(p.get("text") or "") for p in pages).strip()
+        if text:
+            log_action(f"chat_ocr: Scan gelesen ({len(text)} Zeichen)")
+        return text
+    except Exception as e:
+        log_action(f"chat_ocr: fehlgeschlagen ({e})")
+        return ""
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
 def chat_doc_extract(name: str, data_b64: str, cap: int | None = None) -> tuple[str, str | None]:
     """Text of an attached document (txt/md/docx/pdf) for the chat context. docx is unzipped
     and its word/document.xml reduced to plain text, pdf is read with _pdf_text (both stdlib
@@ -4887,8 +5156,12 @@ def chat_doc_extract(name: str, data_b64: str, cap: int | None = None) -> tuple[
     elif ext == ".pdf":
         text = _pdf_text(raw)
         if not text.strip():
-            # no text layer at all: a scan/photo pdf — the phone can attach a picture instead
-            return "", "no_text"
+            # no text layer at all: a scan/photo pdf. With OCR configured the helper
+            # renders and reads it (18.12., Stufe 1); otherwise the phone can attach a
+            # picture instead — the model reads images.
+            text = _chat_scan_ocr(raw)
+            if not text.strip():
+                return "", "no_text"
     else:
         try:
             text = raw.decode("utf-8")
@@ -6748,7 +7021,7 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Datei liess sich nicht speichern\.", "The file could not be saved."),
     # zweite Variante der Typ-Meldung: die Upload-Endpunkte listen die Endungen in
     # RAG_DOC_EXTS-Reihenfolge (pdf zuerst), der kleine Anhang txt zuerst
-    (r"Dokument-Typ nicht unterstuetzt \(erlaubt: pdf, txt, md, docx, htm, html\)\.", "Unsupported document type (allowed: pdf, txt, md, docx, htm, html)."),
+    (r"Dokument-Typ nicht unterstuetzt \(erlaubt: pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif\)\.", "Unsupported document type (allowed: pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif)."),
     # Link-Abruf fuer die Bibliothek (Idee 24c, 17.12.)
     (r"Bitte einen Link eingeben\.", "Please enter a link."),
     (r"Nur http- oder https-Links sind erlaubt\.", "Only http or https links are allowed."),
@@ -8806,7 +9079,7 @@ class Handler(BaseHTTPRequestHandler):
         name = rag_doc_safe_name((q.get("name") or [""])[0])
         if not name or not rag_doc_ext_ok(name):
             self.send_json(400, {"ok": False, "code": "bad_ext",
-                                 "message": tr("Dokument-Typ nicht unterstuetzt (erlaubt: pdf, txt, md, docx, htm, html).", lang)})
+                                 "message": tr("Dokument-Typ nicht unterstuetzt (erlaubt: pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif).", lang)})
             return
         # whole-folder import (Idee 23, 17.12.): optional relative subfolder, sanitized -
         # a junk path becomes '' (flat) instead of an error

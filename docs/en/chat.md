@@ -136,8 +136,10 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   localStorage).
 - **Documents**: the 📎 button also accepts `.txt`, `.md`, `.docx` and `.pdf`
   files (max 2.5 MB). PDF text is extracted with standard-library code; a
-  scanned PDF has no text layer and gets a clear message — attach the scan as
-  a photo instead, the vision model can read images. Big documents (more than
+  scanned PDF (no text layer) is read by an optional OCR helper (set up once:
+  `templates/ocr/README.md`, then `chat.ocr` in `config.json`). Without OCR a
+  scan gets a clear message — attach it as a photo instead, the vision model
+  can read images. Big documents (more than
   ~12,000 characters of extracted text)
   are used in three parts: the beginning goes in verbatim, a keyword search
   digs through the rest (hits keep their original line numbers), and overview

@@ -21,6 +21,26 @@ ignoriert, höchstens 200 Dateien pro Import. In der Bibliothek lassen sich
 Dokumente umbenennen und löschen; Umbenennen ändert nur den Anzeige-Namen in
 der Datenbank — die Datei auf der Platte behält ihren Namen.
 
+## Fotos und Scans: Texterkennung (OCR)
+
+Die Bibliothek nimmt auch Fotos an — `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`
+und `.gif` — und macht sie durchsuchbar: eine optionale Texterkennung (OCR)
+liest sie auf der **CPU** ein (RapidOCR + PP-OCRv5-Modelle, eigene venv;
+einmalig einrichten: `templates/ocr/README.md`, dann `chat.ocr` in
+`config.json`). Dasselbe gilt für gescannte PDFs: Hat ein PDF keine Textebene,
+fällt die Indexierung auf OCR zurück. Ohne OCR bleibt der Eintrag mit einer
+klaren Meldung („OCR ist nicht bereit") stehen — die Datei ist dann nicht
+durchsuchbar. Nie Cloud: die Bilder verlassen den PC nicht, die GPU bleibt
+frei.
+
+Findet die OCR in einem Bild keinen Text (oder ist OCR nicht eingerichtet) und
+ist auf dem PC ein **bildfähiges Modell** geladen (Basalt meldet `images` in
+`/health`), schreibt dieses Modell als letzte Zuflucht eine kurze, sachliche
+Bildbeschreibung — so bleibt auch ein Bild ohne Text durchsuchbar. Die
+Beschreibung wird wie normaler Text indexiert (so handhaben es auch andere RAG-
+Systeme). Ohne bildfähiges Modell bleibt es bei der klaren Meldung. Nie Cloud:
+das Bild verlässt den PC nicht.
+
 ## Link laden (nur Admin) — eine Seite aus dem Internet
 
 Ein Feld „Link laden" im Bibliotheks-Panel lädt **eine Web-Seite aus dem
@@ -60,7 +80,9 @@ Zahnrad-Menü).
 
 `templates/rag/README.md` (eigene venv + einmaliger Modell-Download ~1,1 GB —
 die einzige Internetnutzung beim Einrichten; danach bleibt die Bibliothek
-lokal), dann `chat.rag` in `config.json`; standardmäßig aus. Alle Bausteine
-werden getrennt vom Nutzer installiert und stehen unter laxen Lizenzen
-(MIT / Apache / BSD); nichts wird mitgeliefert — siehe
+lokal), dann `chat.rag` in `config.json`; standardmäßig aus. Wer Fotos und
+Scans durchsuchbar will, richtet zusätzlich `templates/ocr/README.md` ein
+(eigene venv + ~20 MB Modelle) und setzt `chat.ocr` — auch das standardmäßig
+aus. Alle Bausteine werden getrennt vom Nutzer installiert und stehen unter
+laxen Lizenzen (MIT / Apache / BSD); nichts wird mitgeliefert — siehe
 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

@@ -142,8 +142,10 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   Familien-Geräte: der localStorage dieses Browsers).
 - **Dokumente**: Der 📎-Knopf nimmt auch `.txt`-, `.md`-, `.docx`- und
   `.pdf`-Dateien an (max. 2,5 MB). PDF-Text wird mit Bordmitteln extrahiert;
-  ein gescanntes PDF hat keine Textebene und bekommt eine klare Meldung — am
-  besten das Foto anhängen, das Modell kann Bilder lesen. Große Dokumente
+  ein gescanntes PDF (ohne Textebene) liest eine optionale Texterkennung
+  (OCR — einmalig einrichten: `templates/ocr/README.md`, dann `chat.ocr` in
+  `config.json`). Ohne OCR bekommt der Scan eine klare Meldung — am besten
+  das Foto anhängen, das Modell kann Bilder lesen. Große Dokumente
   (mehr als ~12.000 Zeichen extrahierter Text)
   werden in drei Teilen genutzt: Der Anfang steht wörtlich im Kontext, eine
   Stichwortsuche durchsucht den Rest (Treffer behalten ihre originalen

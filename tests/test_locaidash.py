@@ -2787,6 +2787,22 @@ class ChatExtras(unittest.TestCase):
         t, err = L.chat_doc_extract("s.pdf", base64.b64encode(pdf_bytes(b"q 100 0 0 100 cm /Im0 Do Q")).decode())
         self.assertEqual((t, err), ("", "no_text"))
 
+    def test_doc_scan_ocr_fallback(self):
+        # 18.12., Stufe 1: ist OCR bereit, faellt ein Scan-PDF auf den OCR-Helfer
+        # zurueck; ist er es nicht (oder erkennt er nichts), bleibt die bekannte
+        # no_text-Meldung. Seam: _chat_scan_ocr (wie whisper/rag gemockt).
+        saved_pdf, saved_ocr = L._pdf_text, L._chat_scan_ocr
+        try:
+            L._pdf_text = lambda raw: ""               # Scan: kein Textlayer
+            L._chat_scan_ocr = lambda raw: "Erkannter Scan-Text."
+            t, err = L.chat_doc_extract("s.pdf", base64.b64encode(b"x").decode())
+            self.assertEqual((t, err), ("Erkannter Scan-Text.", None))
+            L._chat_scan_ocr = lambda raw: ""          # OCR aus oder leer
+            self.assertEqual(L.chat_doc_extract("s.pdf", base64.b64encode(b"x").decode()),
+                             ("", "no_text"))
+        finally:
+            L._pdf_text, L._chat_scan_ocr = saved_pdf, saved_ocr
+
     def test_whisper_ready_and_script(self):
         # default test config: voice input is off
         self.assertFalse(L.whisper_ready())
@@ -2805,6 +2821,27 @@ class ChatExtras(unittest.TestCase):
         # the shipped transcription script is valid Python
         src = (Path(__file__).resolve().parents[1] / "templates" / "whisper" / "transcribe.py").read_text(encoding="utf-8")
         compile(src, "transcribe.py", "exec")
+
+    def test_ocr_ready_and_script(self):
+        # default test config: OCR is off (18.12., Stufe 1)
+        self.assertFalse(L.ocr_ready())
+        # with a configured, existing venv python + script it is ready
+        saved = (L.OCR_ON, L._OCR, L.OCR_PY, L.OCR_SCRIPT)
+        try:
+            py = TMP / "fake-python-ocr.exe"
+            py.write_bytes(b"")
+            L.OCR_ON = True
+            L._OCR = {"python_exe": str(py)}
+            L.OCR_PY = py
+            self.assertTrue(L.ocr_ready())
+            # a misconfigured directory must not pass as "ready" (is_file, wie Whisper)
+            L.OCR_PY = TMP
+            self.assertFalse(L.ocr_ready())
+        finally:
+            L.OCR_ON, L._OCR, L.OCR_PY, L.OCR_SCRIPT = saved
+        # the shipped OCR helper is valid Python
+        src = (Path(__file__).resolve().parents[1] / "templates" / "ocr" / "ocr.py").read_text(encoding="utf-8")
+        compile(src, "ocr.py", "exec")
 
     def test_whisper_script_fallback(self):
         # regression 16.12.: _x("") resolved to APP_DIR and was truthy, so the "or" fallback
@@ -3654,6 +3691,9 @@ class Rag(unittest.TestCase):
         self.assertTrue(L.rag_doc_ext_ok("x.md"))
         self.assertTrue(L.rag_doc_ext_ok("x.htm"))    # Idee 24: HTML-Seiten (GF eDoc)
         self.assertTrue(L.rag_doc_ext_ok("x.HTML"))
+        self.assertTrue(L.rag_doc_ext_ok("foto.jpg"))   # Bilder: OCR macht sie durchsuchbar (18.12.)
+        self.assertTrue(L.rag_doc_ext_ok("x.PNG"))
+        self.assertFalse(L.rag_doc_ext_ok("x.tiff"))
         self.assertFalse(L.rag_doc_ext_ok("x.exe"))
         self.assertFalse(L.rag_doc_ext_ok(""))
 
@@ -3759,22 +3799,24 @@ class Rag(unittest.TestCase):
             root = Path(td)
             (root / "a.pdf").write_bytes(b"123")
             (root / "b.txt").write_bytes(b"456")
+            (root / "foto.jpg").write_bytes(b"x")            # Bild: OCR-Leser (18.12.)
             (root / "notes.ini").write_bytes(b"x")            # kein Dokument: uebersprungen
             (root / ".hidden.md").write_bytes(b"x")           # versteckt: wird ignoriert
             sub = root / "DE" / "Fehler"
             sub.mkdir(parents=True)
             (sub / "c.md").write_bytes(b"789")
             files, skipped = L.rag_import_scan(root, max_bytes=50)
-            self.assertEqual(sorted(p.name for p, _r in files), ["a.pdf", "b.txt", "c.md"])
-            self.assertEqual(sorted(rel for _p, rel in files), ["", "", "DE/Fehler"])
+            self.assertEqual(sorted(p.name for p, _r in files),
+                             ["a.pdf", "b.txt", "c.md", "foto.jpg"])
+            self.assertEqual(sorted(rel for _p, rel in files), ["", "", "", "DE/Fehler"])
             self.assertEqual(skipped, 1)                       # nur notes.ini
             # zu grosse Dateien zaehlen als uebersprungen
             _f, skipped2 = L.rag_import_scan(root, max_bytes=2)
-            self.assertEqual(skipped2, 4)                      # a, b, c + notes.ini
+            self.assertEqual(skipped2, 4)                      # a, b, c + notes.ini (foto.jpg: 1 Byte, passt)
             # Anzahl-Grenze: die ersten (sortiert) bleiben, der Rest als uebersprungen
             files3, skipped3 = L.rag_import_scan(root, max_bytes=50, max_files=2)
             self.assertEqual(len(files3), 2)
-            self.assertEqual(skipped3, 2)                      # notes.ini + ein Limit-Treffer
+            self.assertEqual(skipped3, 3)                      # notes.ini + zwei Limit-Treffer
             # Tiefenlimit: tiefer als RAG_IMPORT_MAX_DEPTH zaehlt als uebersprungen
             deep = root
             for i in range(L.RAG_IMPORT_MAX_DEPTH + 1):
@@ -4143,6 +4185,199 @@ class Rag(unittest.TestCase):
         d = L.rag_doc_status(doc_id)
         self.assertEqual(d["status"], "error")
         self.assertIn("keinen Text", d["error"])
+
+    def _ocr_pipe_on(self):
+        """Pretend OCR is ready (fake venv python) and seam ocr_pages_of; restores
+        both on cleanup (18.12., Stufe 1)."""
+        py = TMP / "fake-python-ocr-pipe.exe"
+        py.write_bytes(b"")
+        saved = (L.OCR_ON, L._OCR, L.OCR_PY, L.ocr_pages_of)
+        self.addCleanup(setattr, L, "OCR_ON", saved[0])
+        self.addCleanup(setattr, L, "_OCR", saved[1])
+        self.addCleanup(setattr, L, "OCR_PY", saved[2])
+        self.addCleanup(setattr, L, "ocr_pages_of", saved[3])
+        L.OCR_ON = True
+        L._OCR = {"python_exe": str(py)}
+        L.OCR_PY = py
+
+    def test_rag_pipeline_image_ocr(self):
+        # 18.12.: a photo is the document itself - the OCR helper replaces extract
+        self._rag_pipe_setup()
+        doc_id = self._rag_doc_row("foto.jpg", content=b"\xff\xd8fake-jpeg")
+        self._ocr_pipe_on()
+        calls = []
+        L.ocr_pages_of = lambda src: [{"page": None, "text": "Rechnung. Betrag 42 Euro."}]
+        saved = L.rag_helper_run
+        L.rag_helper_run = self._fake_runner(calls)
+        try:
+            res = L.rag_index_run(doc_id)
+        finally:
+            L.rag_helper_run = saved
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(calls[0][0], "embed")                   # kein extract fuer Bilder
+        self.assertEqual(L.rag_doc_status(doc_id)["status"], "ready")
+
+    def test_rag_pipeline_image_ocr_off(self):
+        # photo but OCR is not configured and no vision model -> clear error with README hint
+        self._rag_pipe_setup()
+        doc_id = self._rag_doc_row("foto.png")
+        calls = []
+        saved = L.rag_helper_run
+        saved_vd = L._rag_vision_describe
+        L.rag_helper_run = self._fake_runner(calls)
+        L._rag_vision_describe = lambda src: ""                  # Stufe 2 aus
+        try:
+            res = L.rag_index_run(doc_id)
+        finally:
+            L.rag_helper_run = saved
+            L._rag_vision_describe = saved_vd
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "missing")
+        self.assertIn("README", res["message"])
+        self.assertEqual(calls, [])                              # kein Helfer-Lauf
+        self.assertEqual(L.rag_doc_status(doc_id)["status"], "error")
+
+    def test_rag_pipeline_scan_falls_back_to_ocr(self):
+        # PDF without text layer + OCR ready -> OCR renders and reads the pages
+        self._rag_pipe_setup()
+        doc_id = self._rag_doc_row("scan.pdf", content=b"%PDF-fake")
+        self._ocr_pipe_on()
+        base = self._fake_runner([])
+        def fake(args):
+            args = [str(a) for a in args]
+            if args[0] == "extract":
+                return {"ok": False, "error": "no_text", "detail": "Scan ohne Textlayer"}
+            return base(args)
+        saved_run, saved_pages = L.rag_helper_run, L.ocr_pages_of
+        L.rag_helper_run = fake
+        L.ocr_pages_of = lambda src: [{"page": 1, "text": "Text aus dem Scan."}]
+        try:
+            res = L.rag_index_run(doc_id)
+        finally:
+            L.rag_helper_run, L.ocr_pages_of = saved_run, saved_pages
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(L.rag_doc_status(doc_id)["status"], "ready")
+
+    def test_rag_pipeline_image_ocr_no_text(self):
+        # OCR found nothing and no vision model -> honest no_text error (OCR wording)
+        self._rag_pipe_setup()
+        doc_id = self._rag_doc_row("leer.jpg")
+        self._ocr_pipe_on()
+        saved_run, saved_pages, saved_vd = L.rag_helper_run, L.ocr_pages_of, L._rag_vision_describe
+        L.rag_helper_run = self._fake_runner([])
+        L.ocr_pages_of = lambda src: [{"page": None, "text": "   "}]
+        L._rag_vision_describe = lambda src: ""                  # Stufe 2 aus
+        try:
+            res = L.rag_index_run(doc_id)
+        finally:
+            L.rag_helper_run, L.ocr_pages_of = saved_run, saved_pages
+            L._rag_vision_describe = saved_vd
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "no_text")
+        self.assertIn("kein Text", res["message"])
+        self.assertEqual(L.rag_doc_status(doc_id)["status"], "error")
+
+    def test_rag_pipeline_image_vision_fallback(self):
+        # 18.12., Stufe 2: OCR reads nothing from the photo, the loaded vision model
+        # writes a short description -> the photo becomes searchable (ready)
+        self._rag_pipe_setup()
+        doc_id = self._rag_doc_row("foto.jpg")
+        self._ocr_pipe_on()
+        calls = []
+        saved_run, saved_pages, saved_vd = L.rag_helper_run, L.ocr_pages_of, L._rag_vision_describe
+        L.rag_helper_run = self._fake_runner(calls)
+        L.ocr_pages_of = lambda src: [{"page": None, "text": "  "}]     # OCR: nichts
+        L._rag_vision_describe = lambda src: "Ein Hund sitzt im Garten."
+        try:
+            res = L.rag_index_run(doc_id)
+        finally:
+            L.rag_helper_run, L.ocr_pages_of = saved_run, saved_pages
+            L._rag_vision_describe = saved_vd
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(L.rag_doc_status(doc_id)["status"], "ready")
+        conn = L.rag_db_conn()
+        try:
+            texts = [r["text"] for r in conn.execute(
+                "SELECT text FROM chunks WHERE doc_id=?", (doc_id,))]
+        finally:
+            conn.close()
+        self.assertEqual(texts, ["Ein Hund sitzt im Garten."])          # page=None, durchsuchbar
+
+    def test_rag_pipeline_image_vision_off_stays_no_text(self):
+        # OCR ready but finds nothing and vision is unavailable -> no_text, no silent pass
+        self._rag_pipe_setup()
+        doc_id = self._rag_doc_row("leer.png")
+        self._ocr_pipe_on()
+        saved_run, saved_pages, saved_vd = L.rag_helper_run, L.ocr_pages_of, L._rag_vision_describe
+        L.rag_helper_run = self._fake_runner([])
+        L.ocr_pages_of = lambda src: []
+        L._rag_vision_describe = lambda src: ""
+        try:
+            res = L.rag_index_run(doc_id)
+        finally:
+            L.rag_helper_run, L.ocr_pages_of = saved_run, saved_pages
+            L._rag_vision_describe = saved_vd
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["code"], "no_text")
+        self.assertEqual(L.rag_doc_status(doc_id)["status"], "error")
+
+    def test_rag_vision_pick_gating(self):
+        # 18.12., Stufe 2: nur Basalt mit geladenem Modell UND "images": true darf;
+        # alles andere (kein images-Feld, nichts geladen, health tot) bleibt sauber aus
+        saved = L.http_get
+        saved_key = L.BASALT_KEY
+        self.addCleanup(setattr, L, "http_get", saved)
+        self.addCleanup(setattr, L, "BASALT_KEY", saved_key)
+        L.BASALT_KEY = TMP / "gibt-es-nicht.key"          # kein Schluessel -> keine Header
+        try:
+            L.http_get = lambda url, timeout=4: (
+                200, json.dumps({"loaded": True, "model": "Qwen4", "images": True}))
+            pick = L._rag_vision_pick()
+            self.assertIsNotNone(pick)
+            self.assertEqual(pick[1], "Qwen4")
+            self.assertEqual(pick[2], {})
+            L.http_get = lambda url, timeout=4: (
+                200, json.dumps({"loaded": True, "model": "Qwen4"}))
+            self.assertIsNone(L._rag_vision_pick())       # kein images-Feld -> aus
+            L.http_get = lambda url, timeout=4: (200, json.dumps({"loaded": False}))
+            self.assertIsNone(L._rag_vision_pick())       # nichts geladen -> aus
+            def boom(url, timeout=4):
+                raise OSError("down")
+            L.http_get = boom
+            self.assertIsNone(L._rag_vision_pick())       # health tot -> aus
+        finally:
+            L.http_get = saved
+
+    def test_rag_vision_describe_seam(self):
+        # Die Beschreibung schickt das Bild als Data-URL und liefert den Modell-Text;
+        # jeder Fehler (kein Modell, falscher Typ, kaputter Aufruf) ergibt '' (wirft nie)
+        saved_pick, saved_call = L._rag_vision_pick, L._chat_model_call
+        self.addCleanup(setattr, L, "_rag_vision_pick", saved_pick)
+        self.addCleanup(setattr, L, "_chat_model_call", saved_call)
+        src = TMP / "foto-seam.jpg"
+        src.write_bytes(b"\xff\xd8fake-jpeg")
+        got = {}
+        L._rag_vision_pick = lambda: ("http://x", "Qwen4", {})
+        L._chat_model_call = lambda base, model, headers, messages, max_tokens, timeout=120: (
+            got.update(messages=messages, mt=max_tokens) or "Beschreibung des Bildes.")
+        self.assertEqual(L._rag_vision_describe(src), "Beschreibung des Bildes.")
+        parts = got["messages"][1]["content"]
+        self.assertEqual(parts[1]["type"], "image_url")
+        self.assertTrue(parts[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(got["mt"], L._VISION_DESC_MAX_TOKENS)
+        # unbekannter Bild-Typ -> '' ohne Aufruf
+        other = TMP / "foto-seam.tiff"
+        other.write_bytes(b"x")
+        self.assertEqual(L._rag_vision_describe(other), "")
+        # kein Vision-Modell geladen -> ''
+        L._rag_vision_pick = lambda: None
+        self.assertEqual(L._rag_vision_describe(src), "")
+        # der Aufruf wirft -> '' (der Index-Pfad darf nie umfallen)
+        L._rag_vision_pick = lambda: ("http://x", "Qwen4", {})
+        def kaputt(*a, **k):
+            raise RuntimeError("kaputt")
+        L._chat_model_call = kaputt
+        self.assertEqual(L._rag_vision_describe(src), "")
 
     def test_rag_pipeline_helper_missing(self):
         # helper script / venv python not ready -> clear error + README hint (plan T4)
