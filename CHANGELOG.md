@@ -19,18 +19,17 @@ versioning: [SemVer](https://semver.org/).
   `.pdf`, `.htm`, `.html`) are no longer rejected when the library is enabled — they upload to
   it instead (progress + status chip: waiting → indexing → ready; default
   limit 100 MB per document, `chat.rag.max_upload_mb`). The gear menu's
-  *Library* entry (admin only) manages collections, uploads, a per-document
-  sharing switch and each chat's search scope. Indexing is fully local: its
+  *RAG* block (admin only) opens the library: document list, upload, themes
+  and a per-document sharing switch. Indexing is fully local: its
   own venv (`templates/rag/rag.py`, `pip install fastembed pypdf`) embeds
   with `multilingual-e5-base` on the CPU — the GPU stays free — into
   `data/rag.sqlite3`; a one-time model download (~1.1 GB) is the only
   internet use during setup — at runtime the library stays local (the
   explicit *Fetch link* button below is the exception). Chat questions search
   the library automatically and hits
-  travel with an honest source line (collection/chat folder, document, page)
-  into the context. Family devices only see documents released for everyone;
-  renaming a chat moves its library folder, deleting a chat removes its
-  documents and index rows. New config block `chat.rag` (`enabled`,
+  travel with an honest source line (theme, document, page)
+  into the context. Family devices only see documents released for everyone.
+  New config block `chat.rag` (`enabled`,
   `python_exe`, `model_dir`, `max_upload_mb`, `timeout_s`).
 - **Chat interface overhaul** (16./17.12.): the header keeps the performance
   rings, GPU temperature and power draw, the large active model and engine, a
@@ -53,7 +52,7 @@ versioning: [SemVer](https://semver.org/).
   Quellenangabe* (the answer names the documents and pages it used). Both
   default off, remembered per device.
 - **Library: import from a PC path (admin only)** (18.12.): the *Vom PC-Pfad*
-  button in the library panel and in each collection — the admin types a
+  button in the library panel — the admin types a
   folder on the PC, the server walks it and copies the allowed documents
   (`.txt`, `.md`, `.docx`, `.pdf`, `.htm`, `.html`) into the library itself.
   Subfolders are kept as folders; symlinks and hidden files are ignored; at
@@ -135,13 +134,25 @@ versioning: [SemVer](https://semver.org/).
   text (the usual approach in other RAG systems). Strictly gated: without a
   loaded vision model the clear message stays; nothing new to configure, no
   image leaves the PC, no new dependency.
+- **Library: folder scan *RAG aktualisieren* (admin only)** (18.12.): the
+  gear menu's *RAG* block gets a scan button. It compares a folder on the PC
+  with the library in two steps: first a count (new, changed, unchanged)
+  without copying anything; if there are changed files the UI asks once for
+  the whole batch („N geänderte Dateien — alle neu einlesen?"). The second
+  step copies every new file (always without asking) and, on Yes, every
+  changed file into the library — unchanged files are silently skipped, a
+  changed file overwrites its library copy in place (same entry, same path).
+  The same file at the same PC path is the same file; the same name in
+  another folder is a new file. Limits as with the PC-path import. New
+  endpoints `POST /api/rag/scan` and `/api/rag/scan-import`, plus
+  `GET /api/rag/topics` for the theme subfolders.
 ### Changed
 - **Chat modes are now per device** (17.12.): one set of modes for the whole
   device (Recherche, Ausführlich, CJK-Filter, …) instead of per chat — the
   last used state wins; old per-chat values are migrated once. The chat gear
   menu was redesigned around it: a modes row at the top, then collapsible
-  *Basis* (Prompt, Temperatur, Quellen, Memory) and *Verwalten* (Chat-Ordner,
-  Anheften, Bibliothek, Suchen); Drucken/Teilen stay at the end.
+  *Basis* (Prompt, Temperatur, Quellen, Memory, Sammlung) and *Verwalten*
+  (Chat-Ordner, Anheften, Suchen); Drucken/Teilen stay at the end.
 - **Tok/s values are labelled honestly**: when the token count is not exact
   (the engine sent no usage figure), the speed test and the per-answer stats
   append „· geschätzt" / „· estimated".
@@ -175,6 +186,15 @@ versioning: [SemVer](https://semver.org/).
   `THIRD_PARTY_NOTICES.md` was rewritten accordingly.
 - **Docs tests follow the split**: the section checks now read the topic pages
   (`docs/*/setup.md`) instead of the root READMEs.
+- **The library is now one shared store for all chats** (18.12., Weg B):
+  every document lives in `data\rag\bibliothek` and every chat searches the
+  whole library. Collections and per-chat library folders are gone; upload,
+  link, PC import and scan can pick a theme (a subfolder, created on demand).
+  Renaming or deleting a chat never touches the library. The old per-chat
+  search scope (`rag_scope`) is dropped silently when a chat is saved; the
+  `collections` table stays in the schema for old data. The RAG on/off switch
+  moved from the action row into the gear's *Modi*, and library management
+  moved into a dedicated *RAG* fold in the gear menu.
 
 ## [0.5.2] - 2026-12-16
 ### Added

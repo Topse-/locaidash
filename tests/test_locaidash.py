@@ -457,20 +457,23 @@ class T(unittest.TestCase):
             L.basalt_helper = orig
 
     def test_rag_toggle_wiring(self):
-        """RAG checkbox (17.12., Topse): sits in the action row next to Websuche so
-        everyone sees the switch, checked by default (old behaviour: every question
-        searches), remembered globally (one setting, last used wins, 17.12.),
-        always sent as req.rag so an uncheck also reaches the server. Hidden when
-        RAG is not available, like Websuche."""
+        """RAG checkbox (17.12.; Weg B 18.12.: moved from the action row into the
+        gear menu's "Modi" block next to the two library switches): checked by
+        default (old behaviour: every question searches), remembered globally
+        (one setting, last used wins), always sent as req.rag so an uncheck also
+        reaches the server. Hidden when RAG is not available, like the others."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
+        menu = html[html.index('<div class="gear-menu" id="chatGearMenu"'):html.index('id="chatPrintTitle"')]
+        modes = menu[menu.index('<div class="gear-modes">'):menu.index('<details class="gear-fold">')]
+        # the switch sits in the modes block, right behind Autocomplete
+        self.assertIn('<label class="chk gear-chk" id="chatRagRow"><input type="checkbox" id="chatRagOn" checked> '
+                      '<span data-i18n="chat_rag_on">RAG</span></label>', modes)
+        self.assertLess(modes.index('id="chatAcOn"'), modes.index('id="chatRagRow"'))
+        # Websuche stays in the action row
         row = html[html.index('<div class="chat-actions-row">'):html.index('id="chatWebHint"')]
-        # both toggles live in the action row: Websuche first, RAG right behind it
         self.assertIn('<label class="chk" id="chatWebRow"><input type="checkbox" id="chatWeb" checked> '
                       '<span data-i18n="chat_web">Websuche</span></label>', row)
-        self.assertIn('<label class="chk" id="chatRagRow"><input type="checkbox" id="chatRagOn" checked> '
-                      '<span data-i18n="chat_rag_on">RAG</span></label>', row)
-        self.assertLess(row.index('id="chatWebRow"'), row.index('id="chatRagRow"'))
         # global storage (17.12.): saved on change, restored with "on" as the
         # default; the old per-chat key is migrated once and dropped
         self.assertIn('chatLsSet("aib_chat_mode", {rag: $("chatRagOn").checked,', html)
@@ -478,7 +481,7 @@ class T(unittest.TestCase):
         self.assertIn('$("chatRagOn").checked = s.rag !== false;', html)
         # the send path always carries the flag (true AND false)
         self.assertIn('req.rag = $("chatRagOn").checked;', html)
-        # hidden like Websuche when the source is not available
+        # hidden like the other RAG switches when the source is not available
         self.assertIn('if (!CHAT.rag) $("chatRagRow").hidden = true;', html)
         # both languages label it "RAG"
         self.assertIn('chat_rag_on:"RAG"', html)
@@ -524,22 +527,25 @@ class T(unittest.TestCase):
         self.assertIn('msgs.append({"role": "system", "content": CHAT_QUELLEN_PROMPT})', src)
 
     def test_gear_menu_groups(self):
-        """Gear menu redesign (17.12., Topse): modes stay visible under a "Modi"
-        heading, "Basis" and "Verwalten" are collapsed <details> blocks that open
-        on click, Drucken/Teilen stay at the bottom. "Basis" carries a small grey
-        status line (temperature, prompt set) that the JS keeps current."""
+        """Gear menu redesign (17.12., Topse; Weg B 18.12.): modes stay visible
+        under a "Modi" heading, "Basis", "Verwalten" and "RAG" are collapsed
+        <details> blocks that open on click, Drucken/Teilen stay at the bottom.
+        "Basis" carries a small grey status line (temperature, prompt set) that
+        the JS keeps current. The library dialog and the scan button moved out
+        of "Verwalten" into their own "RAG" block."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
         menu = html[html.index('<div class="gear-menu" id="chatGearMenu"'):html.index('id="chatPrintTitle"')]
-        # order: Modi heading + toggles, Basis, Verwalten, separator, print, share
+        # order: Modi heading + toggles, Basis, Verwalten, RAG, separator, print, share
         self.assertLess(menu.index('data-i18n="chat_gear_modes"'), menu.index('<details class="gear-fold">'))
         for mid in ("chatRecherche", "chatAusf", "chatCjk", "chatFolge", "chatRagOnly", "chatQuellen"):
             self.assertLess(menu.index('id="%s"' % mid), menu.index('<details class="gear-fold">'))
         self.assertLess(menu.index('data-i18n="chat_gear_basis"'), menu.index('data-i18n="chat_gear_manage"'))
-        self.assertLess(menu.index('data-i18n="chat_gear_manage"'), menu.index('<div class="sep"></div>'))
+        self.assertLess(menu.index('data-i18n="chat_gear_manage"'), menu.index('data-i18n="chat_gear_rag"'))
+        self.assertLess(menu.index('data-i18n="chat_gear_rag"'), menu.index('<div class="sep"></div>'))
         self.assertLess(menu.index('<div class="sep"></div>'), menu.index('id="chatPrint"'))
-        # both blocks start collapsed (no "open" attribute) and there are exactly two
-        self.assertEqual(menu.count('<details class="gear-fold">'), 2)
+        # all blocks start collapsed (no "open" attribute) and there are exactly three
+        self.assertEqual(menu.count('<details class="gear-fold">'), 3)
         self.assertNotIn('<details class="gear-fold" open', menu)
         # Basis: prompt, temperature, sources, memory - in that order
         basis = menu[menu.index('data-i18n="chat_gear_basis"'):menu.index('data-i18n="chat_gear_manage"')]
@@ -548,16 +554,21 @@ class T(unittest.TestCase):
             self.assertIn('data-i18n="%s"' % key, basis)
         for a, b in zip(order, order[1:]):
             self.assertLess(basis.index('data-i18n="%s"' % a), basis.index('data-i18n="%s"' % b))
-        # Verwalten: folder, pin, library, search
-        mgmt = menu[menu.index('data-i18n="chat_gear_manage"'):menu.index('<div class="sep"></div>')]
-        order2 = ["chat_folder", "chat_pin", "chat_rag", "chat_search"]
+        # Verwalten: folder, pin, search (the library moved to the RAG block, Weg B)
+        mgmt = menu[menu.index('data-i18n="chat_gear_manage"'):menu.index('data-i18n="chat_gear_rag"')]
+        order2 = ["chat_folder", "chat_pin", "chat_search"]
         for key in order2:
             self.assertIn('data-i18n="%s"' % key, mgmt)
         for a, b in zip(order2, order2[1:]):
             self.assertLess(mgmt.index('data-i18n="%s"' % a), mgmt.index('data-i18n="%s"' % b))
+        # RAG block (Weg B, 18.12.): library dialog + "RAG aktualisieren" scan button
+        ragblk = menu[menu.index('data-i18n="chat_gear_rag"'):menu.index('<div class="sep"></div>')]
+        self.assertIn('id="chatRag"', ragblk)
+        self.assertIn('id="chatRagScan"', ragblk)
+        self.assertLess(ragblk.index('id="chatRag"'), ragblk.index('id="chatRagScan"'))
         # every old gear item still exists exactly once (nothing lost in the shuffle)
         for eid in ("chatSysT", "chatFolder", "chatSrc", "chatTemp", "chatMemList",
-                    "chatSearch", "chatPin", "chatRag", "chatPrint", "chatShare"):
+                    "chatSearch", "chatPin", "chatRag", "chatRagScan", "chatPrint", "chatShare"):
             self.assertEqual(menu.count('id="%s"' % eid), 1)
         # status line exists and the JS keeps it current (menu open, temp save, prompt edit)
         self.assertIn('id="chatGearStatus"', menu)
@@ -569,10 +580,12 @@ class T(unittest.TestCase):
         self.assertIn("chatGearStatusUpd()", html[i:i + 400])
         # both languages label the new groups
         for de in ('chat_gear_modes:"Modi"', 'chat_gear_basis:"Basis"',
-                   'chat_gear_manage:"Verwalten"', 'chat_gear_status_prompt:"Prompt gesetzt"'):
+                   'chat_gear_manage:"Verwalten"', 'chat_gear_rag:"RAG"',
+                   'chat_gear_status_prompt:"Prompt gesetzt"'):
             self.assertIn(de, html)
         for en in ('chat_gear_modes:"Modes"', 'chat_gear_basis:"Basics"',
-                   'chat_gear_manage:"Manage"', 'chat_gear_status_prompt:"Prompt set"'):
+                   'chat_gear_manage:"Manage"', 'chat_gear_rag:"RAG"',
+                   'chat_gear_status_prompt:"Prompt set"'):
             self.assertIn(en, html)
 
 
@@ -3827,31 +3840,45 @@ class Rag(unittest.TestCase):
             self.assertEqual(skipped4, 2)                      # notes.ini + weit.txt
 
     def test_rag_import_wiring(self):
-        # Weg B (Idee 23b, 18.12.): Knopf "Vom PC-Pfad" im Chat-Abschnitt und je
-        # Sammlung, Pfad-Frage per Prompt, POST /api/rag/import mit {path, chat|collection};
-        # serverseitig nur Admin, feste Grenzen, keine symlinks.
+        # Weg B (Idee 23b + Scan-Knopf, 18.12.): "Vom PC-Pfad" im Bibliotheks-Dialog und
+        # der Knopf "RAG aktualisieren" im Zahnrad-Block RAG. Pfad per Prompt, Scan
+        # zweistufig: POST /api/rag/scan zaehlt nur, dann POST /api/rag/scan-import.
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
-        self.assertIn("chatRagImportPath(null)", html)
-        self.assertIn("chatRagImportPath({collection: c.id})", html)
+        self.assertIn('id="chatRagScan"', html)
+        self.assertIn("chatRagScan()", html)
+        self.assertIn('api("/api/rag/scan", {path: path})', html)
+        self.assertIn('api("/api/rag/scan-import", body)', html)
+        self.assertIn('chat_rag_scan:"RAG aktualisieren"', html)
+        self.assertIn('chat_rag_scan:"Refresh RAG"', html)
+        self.assertIn("chatRagImportPath()", html)
         self.assertIn('api("/api/rag/import", body)', html)
         self.assertIn('chat_rag_path:"Vom PC-Pfad"', html)
         self.assertIn('chat_rag_path:"From PC path"', html)
         src = (Path(__file__).resolve().parents[1] / "locaidash.py").read_text(encoding="utf-8")
         self.assertIn('if path == "/api/rag/import":', src)
         self.assertIn("def rag_import_ep(self, ctx: dict, lang: str, body: dict)", src)
+        self.assertIn('if path in ("/api/rag/scan", "/api/rag/scan-import"):', src)
+        self.assertIn("def rag_scan_ep(self, ctx: dict, lang: str, body: dict)", src)
+        self.assertIn("def rag_scan_import_ep(self, ctx: dict, lang: str, body: dict)", src)
         self.assertIn("def rag_import_scan(root: Path, max_bytes: int", src)
         self.assertIn("RAG_IMPORT_MAX_FILES = 200", src)
         self.assertIn("os.walk(root, followlinks=False)", src)
 
-    def test_rag_top_folder(self):
-        # Idee 23: das Ziel-Ordner-Top ist das direkte Kind von base - egal wie tief
-        # die Datei darunter liegt. Nur reine Pfadlogik, kein Festplatten-Zugriff.
-        base = Path(tempfile.gettempdir()) / "locaidash-base"
-        self.assertEqual(L._rag_top_folder(str(base / "A" / "x.pdf"), base), base / "A")
-        self.assertEqual(L._rag_top_folder(str(base / "A" / "sub" / "tiefer" / "x.pdf"), base), base / "A")
-        self.assertEqual(L._rag_top_folder(str(base / "x.pdf"), base), None)          # flach
-        self.assertEqual(L._rag_top_folder(str(Path("anderswo") / "x.pdf"), base), None)
+    def test_rag_topics_list(self):
+        # Weg B (18.12.): Themen sind die direkten Unterordner der Bibliothekswurzel -
+        # sortiert nach Name (case-insensitive), versteckte Ordner und Dateien zaehlen nicht.
+        tmpdir = tempfile.mkdtemp(prefix="locaidash-rag-topics-", dir=str(TMP))
+        saved_lib = L.RAG_LIB_DIR
+        self.addCleanup(setattr, L, "RAG_LIB_DIR", saved_lib)
+        self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
+        L.RAG_LIB_DIR = Path(tmpdir) / "bibliothek"
+        self.assertEqual(L.rag_topics_list(), [])                    # Wurzel fehlt noch
+        (L.RAG_LIB_DIR / "Zota").mkdir(parents=True)
+        (L.RAG_LIB_DIR / "alpha").mkdir()
+        (L.RAG_LIB_DIR / ".hidden").mkdir()
+        (L.RAG_LIB_DIR / "notiz.txt").write_text("x", encoding="utf-8")
+        self.assertEqual(L.rag_topics_list(), ["alpha", "Zota"])
 
     def test_rag_folder_migration(self):
         # Idee 23: eine aeltere Datenbank (ohne 'folder'-Spalte) bekommt die Spalte
@@ -3895,30 +3922,27 @@ class Rag(unittest.TestCase):
         finally:
             L.RAG_DB, L.RAG_DIR = saved_db, saved_dir
 
-    def test_chat_rename_moves_subfolders(self):
-        # Idee 23: ein Umbenennen zieht den ganzen Ordnerbaum um; die DB-Pfade behalten
-        # die Unterordner bei, das Ziel-Top bleibt fuer neue Uploads korrekt.
+    def test_chat_rename_keeps_library(self):
+        # Weg B (18.12.): ein Chat-Umbenennen beruehrt die gemeinsame Bibliothek nicht -
+        # Dateien bleiben, wo sie sind, die DB-Zeile (Pfad, Thema) bleibt unveraendert.
         self._rag_t6_setup()
         cid = L.chat_new("Alt", "frage")["id"]
-        fa = L.RAG_DIR / "chats" / "Alt"
-        self._rag_t6_doc(cid, fa / "DOCPDF", "1.pdf", b"1")     # im Unterordner
-        self._rag_t6_doc(cid, fa, "flach.txt", b"2")
+        lib = L.RAG_LIB_DIR / "Notizen"
+        lib.mkdir(parents=True, exist_ok=True)
+        (lib / "1.pdf").write_bytes(b"1")
         conn = L.rag_db_conn()
         try:
-            conn.execute("UPDATE documents SET folder='DOCPDF' WHERE name='1.pdf'")
+            conn.execute("INSERT INTO documents (name, path, kind, folder)"
+                         " VALUES ('1.pdf', ?, 'library', 'Notizen')", (str(lib / "1.pdf"),))
             conn.commit()
         finally:
             conn.close()
         out = L.chat_rename(cid, "Neu")
         self.assertEqual(out["title"], "Neu")
-        docs = {d["name"]: d for d in L.rag_docs_list(chat_id=cid)}
-        self.assertEqual(docs["1.pdf"]["path"], str(L.RAG_DIR / "chats" / "Neu" / "DOCPDF" / "1.pdf"))
-        self.assertEqual(docs["1.pdf"]["folder"], "DOCPDF")
-        self.assertEqual(docs["flach.txt"]["path"], str(L.RAG_DIR / "chats" / "Neu" / "flach.txt"))
-        self.assertTrue((L.RAG_DIR / "chats" / "Neu" / "DOCPDF" / "1.pdf").is_file())
-        self.assertFalse((L.RAG_DIR / "chats" / "Alt").exists())
-        # neue Uploads im umbenannten Chat landen wieder im richtigen Ziel-Top
-        self.assertEqual(L.rag_chat_folder(L.chat_load(cid)), L.RAG_DIR / "chats" / "Neu")
+        docs = {d["name"]: d for d in L.rag_docs_list()}
+        self.assertEqual(docs["1.pdf"]["path"], str(lib / "1.pdf"))
+        self.assertEqual(docs["1.pdf"]["folder"], "Notizen")
+        self.assertTrue((lib / "1.pdf").is_file())
 
     def test_rag_html_extract(self):
         # Idee 24: .htm/.html durch das ECHTE Hilfescript (nur Standardbibliothek).
@@ -3992,40 +4016,6 @@ class Rag(unittest.TestCase):
             (folder / "ohne_ext").write_bytes(b"x")
             self.assertEqual(L._rag_free_path(folder, "ohne_ext").name, "ohne_ext_1")
         finally:
-            shutil.rmtree(tmpdir, ignore_errors=True)
-
-    def test_rag_chat_folder_slug_and_collision(self):
-        # storage folder: slug of the title; the chat's own folder wins; an occupied
-        # same-named folder of another chat gets a time suffix (plan T3/T6)
-        tmpdir = tempfile.mkdtemp(prefix="locaidash-rag-folder-", dir=str(TMP))
-        saved_db, saved_dir = L.RAG_DB, L.RAG_DIR
-        L.RAG_DB = Path(tmpdir) / "rag.sqlite3"
-        L.RAG_DIR = Path(tmpdir) / "rag"
-        try:
-            L.rag_db_init()
-            base = L.RAG_DIR / "chats"
-            self.assertEqual(L.rag_chat_folder({"id": "c1", "title": "Notizen"}), base / "Notizen")
-            # an occupied folder of another chat -> time suffix
-            (base / "Notizen").mkdir(parents=True)
-            (base / "Notizen" / "d.txt").write_text("x", encoding="utf-8")
-            p2 = L.rag_chat_folder({"id": "c2", "title": "Notizen"})
-            self.assertNotEqual(p2, base / "Notizen")
-            self.assertEqual(p2.parent, base)
-            self.assertTrue(p2.name.startswith("Notizen_"))
-            # an existing EMPTY folder is reused
-            (base / "Leer").mkdir(parents=True)
-            self.assertEqual(L.rag_chat_folder({"id": "c3", "title": "Leer"}), base / "Leer")
-            # a chat that already has documents keeps its folder (even after a title change)
-            conn = L.rag_db_conn()
-            try:
-                conn.execute("INSERT INTO documents (name, path, kind, owner_chat)"
-                             " VALUES ('d.txt', ?, 'chat', 'c1')", (str(base / "Notizen" / "d.txt"),))
-                conn.commit()
-            finally:
-                conn.close()
-            self.assertEqual(L.rag_chat_folder({"id": "c1", "title": "Neuer Titel"}), base / "Notizen")
-        finally:
-            L.RAG_DB, L.RAG_DIR = saved_db, saved_dir
             shutil.rmtree(tmpdir, ignore_errors=True)
 
     # ---- slice T4: chunking + index pipeline (runner monkeypatched -> fixed vectors) ----------
@@ -4471,63 +4461,22 @@ class Rag(unittest.TestCase):
     def _v4(*vals):
         return struct.pack("<4f", *vals)
 
-    def test_rag_scope_norm(self):
-        # gear narrowing normalizes: junk dropped, ids unique positive, empty -> default {}
-        self.assertEqual(L.rag_scope_norm({"collections": [1, "2", 1, -3, "x"], "docs": [5]}),
-                         {"collections": [1, 2], "docs": [5]})
-        self.assertEqual(L.rag_scope_norm(None), {})
-        self.assertEqual(L.rag_scope_norm("junk"), {})
-        self.assertEqual(L.rag_scope_norm({"collections": [], "docs": []}), {})
-
     def test_rag_scope_docs_admin_family_no_leak(self):
-        # plan T5: admin = own chat docs + all collections; family = shared docs only;
-        # other chats' documents and non-ready rows never count - in both directions
+        # Weg B (18.12.): EINE gemeinsame Bibliothek fuer alle - admin sieht jedes fertige
+        # Dokument (egal aus welchem Chat/Kontext es kam), familie nur die freigegebenen;
+        # nicht fertige Zeilen zaehlen in keiner Richtung.
         self._rag_pipe_setup()
-        conn = L.rag_db_conn()
-        try:
-            conn.execute("INSERT INTO collections (name) VALUES ('Rezepte')")
-            conn.execute("INSERT INTO collections (name) VALUES ('Buecher')")
-            conn.commit()
-        finally:
-            conn.close()
-        a = self._rag_seed("a.txt", [], owner_chat="c1")                       # own, unshared
-        b = self._rag_seed("b.txt", [], owner_chat="c2")                       # OTHER chat
-        c = self._rag_seed("c.txt", [], owner_chat="c1", shared=1)             # own, shared
-        d = self._rag_seed("d.pdf", [], kind="collection", collection_id=1)    # collection
-        e = self._rag_seed("e.pdf", [], kind="collection", collection_id=2, shared=1)
-        f = self._rag_seed("f.txt", [], owner_chat="c1", status="error")       # not ready
-        docs = {x["id"] for x in L.rag_scope_docs("c1", None, "admin")}
-        self.assertEqual(docs, {a, c, d, e})
-        # new chat (no cid yet): collections only, no chat docs of any chat
-        docs = {x["id"] for x in L.rag_scope_docs("", None, "admin")}
-        self.assertEqual(docs, {d, e})
-        # family: only what was released - never the unshared admin docs
-        docs = {x["id"] for x in L.rag_scope_docs("", None, "family")}
-        self.assertEqual(docs, {c, e})
-
-    def test_rag_scope_docs_narrowing(self):
-        # chat.rag_scope narrows the visible collections; docs added by id; own docs stay
-        self._rag_pipe_setup()
-        conn = L.rag_db_conn()
-        try:
-            conn.execute("INSERT INTO collections (name) VALUES ('Rezepte')")
-            conn.execute("INSERT INTO collections (name) VALUES ('Buecher')")
-            conn.commit()
-        finally:
-            conn.close()
-        a = self._rag_seed("a.txt", [], owner_chat="c1")
-        d = self._rag_seed("d.pdf", [], kind="collection", collection_id=1)
-        e = self._rag_seed("e.pdf", [], kind="collection", collection_id=2)
-        # default: everything visible
-        self.assertEqual({x["id"] for x in L.rag_scope_docs("c1", None, "admin")}, {a, d, e})
-        # only collection 1
-        self.assertEqual({x["id"] for x in L.rag_scope_docs("c1", {"collections": [1]}, "admin")},
-                         {a, d})
-        # one extra doc by id instead of collections
-        self.assertEqual({x["id"] for x in L.rag_scope_docs("c1", {"docs": [e]}, "admin")},
-                         {a, e})
-        # junk scope falls back to the default
-        self.assertEqual({x["id"] for x in L.rag_scope_docs("c1", "junk", "admin")}, {a, d, e})
+        a = self._rag_seed("a.txt", [], owner_chat="c1")                       # Altbestand, ungeteilt
+        b = self._rag_seed("b.txt", [], owner_chat="c2")                       # anderer Chat
+        c = self._rag_seed("c.txt", [], owner_chat="c1", shared=1)             # freigegeben
+        d = self._rag_seed("d.pdf", [], kind="library")                        # Bibliothek
+        e = self._rag_seed("e.pdf", [], kind="library", shared=1)              # Bibliothek, freigegeben
+        f = self._rag_seed("f.txt", [], owner_chat="c1", status="error")       # nicht fertig
+        self.assertEqual({x["id"] for x in L.rag_scope_docs("admin")}, {a, b, c, d, e})
+        # family: nur das Freigegebene - niemals die ungeteilten Dokumente
+        self.assertEqual({x["id"] for x in L.rag_scope_docs("family")}, {c, e})
+        # jede andere Rolle faellt auf die familien-Regularien zurueck
+        self.assertEqual({x["id"] for x in L.rag_scope_docs("gast")}, {c, e})
 
     def _rag_query_fake(self):
         """Stand-in for rag_helper_run's `query`: fixed unit question vector (1,0,0,0)."""
@@ -4546,7 +4495,7 @@ class Rag(unittest.TestCase):
         b = self._rag_seed("b.txt", [(None, "Beta", self._v4(0.5, 0.8660254, 0.0, 0.0))],
                            owner_chat="c1")
         self._rag_seed("c.txt", [(None, "Gamma", self._v4(0.0, 1.0, 0.0, 0.0))], owner_chat="c1")
-        docs = L.rag_scope_docs("c1", None, "admin")
+        docs = L.rag_scope_docs("admin")
         saved_ready, saved_run = L.rag_helper_ready, L.rag_helper_run
         L.rag_helper_ready = lambda: True
         L.rag_helper_run = self._rag_query_fake()
@@ -4561,7 +4510,7 @@ class Rag(unittest.TestCase):
         self.assertEqual(hits[0]["text"], "Alpha")
         self.assertEqual(hits[0]["page"], 3)
         self.assertEqual(hits[0]["doc_name"], "a.txt")
-        self.assertEqual(hits[0]["kind"], "chat")
+        self.assertEqual(hits[0]["folder"], "")     # kein Themen-Ordner -> Bibliothek
         self.assertEqual(list((L.RAG_DIR / "tmp").glob("*")), [])   # temp cleaned up
 
     def test_rag_search_topk_cap(self):
@@ -4573,7 +4522,7 @@ class Rag(unittest.TestCase):
             ang = (i + 1) * 0.05                      # cosine with (1,0,0,0) = cos(ang)
             v = self._v4(math.cos(ang), math.sin(ang), 0.0, 0.0)
             ids.append(self._rag_seed("d%d.txt" % i, [(1, "T%d" % i, v)], owner_chat="c1"))
-        docs = L.rag_scope_docs("c1", None, "admin")
+        docs = L.rag_scope_docs("admin")
         saved_ready, saved_run = L.rag_helper_ready, L.rag_helper_run
         L.rag_helper_ready = lambda: True
         L.rag_helper_run = self._rag_query_fake()
@@ -4617,12 +4566,12 @@ class Rag(unittest.TestCase):
             (None, "Der Antastzyklus beginnt nach dem Tasterdruck.", self._v4(0.0, 1.0, 0.0, 0.0)),
             (None, "Ein unrelated Text ueber Gartenarbeit.", self._v4(0.0, 0.0, 1.0, 0.0)),
         ], owner_chat="c1")
-        docs = L.rag_scope_docs("c1", None, "admin")
+        docs = L.rag_scope_docs("admin")
         hits = self._rag_kw_search("Was ist ein Antastzyklus?", docs)
         self.assertEqual(len(hits), 1)   # filler words (was/ist/ein) match nothing
         self.assertIn("Antastzyklus", hits[0]["text"])
         self.assertEqual(hits[0]["doc_name"], "handbuch.txt")
-        self.assertEqual(hits[0]["kind"], "chat")
+        self.assertEqual(hits[0]["folder"], "")     # kein Themen-Ordner -> Bibliothek
 
     def test_rag_search_keyword_merge_dedup(self):
         # vector hits stay first; a chunk that is both a vector and a keyword hit counts
@@ -4632,7 +4581,7 @@ class Rag(unittest.TestCase):
                            owner_chat="c1")     # cosine 1.0 + keyword
         b = self._rag_seed("b.txt", [(None, "Antastzyklus Anfang.", self._v4(0.0, 1.0, 0.0, 0.0))],
                            owner_chat="c1")     # cosine 0.0, keyword only
-        docs = L.rag_scope_docs("c1", None, "admin")
+        docs = L.rag_scope_docs("admin")
         hits = self._rag_kw_search("Antastzyklus?", docs)
         self.assertEqual([h["doc_id"] for h in hits], [a, b])
         self.assertAlmostEqual(hits[0]["score"], 1.0, places=3)     # cosine wins the slot
@@ -4647,7 +4596,7 @@ class Rag(unittest.TestCase):
                        owner_chat="c1")
         self._rag_seed("c.txt", [(None, "Some text with the and of.", self._v4(0.0, 0.0, 0.0, 1.0))],
                        owner_chat="c1")
-        docs = L.rag_scope_docs("c1", None, "admin")
+        docs = L.rag_scope_docs("admin")
         self.assertEqual(self._rag_kw_search("Was ist das?", docs), [])
         self.assertEqual(self._rag_kw_search("What are they?", docs), [])
 
@@ -4657,27 +4606,27 @@ class Rag(unittest.TestCase):
         orth = self._v4(0.0, 1.0, 0.0, 0.0)
         self._rag_seed("viele.txt", [(None, "Antastzyklus %d." % i, orth)
                                      for i in range(L.RAG_KW_MAX + 2)], owner_chat="c1")
-        docs = L.rag_scope_docs("c1", None, "admin")
+        docs = L.rag_scope_docs("admin")
         hits = self._rag_kw_search("Antastzyklus?", docs)
         self.assertEqual(len(hits), L.RAG_KW_MAX)
         self.assertTrue(all("Antastzyklus" in h["text"] for h in hits))
 
     def test_rag_context_block_format(self):
-        # source line (collection / chat folder, document, page), honest marker, cap
+        # source line (Thema-Ordner oder Bibliothek, Dokument, Seite), ehrlicher Marker, Cap
         hits = [{"text": "Inhalt Alpha.", "page": 7, "doc_name": "Buch.pdf",
-                 "collection": "Rezepte", "kind": "collection", "score": 0.9, "doc_id": 1},
+                 "folder": "Rezepte", "kind": "library", "score": 0.9, "doc_id": 1},
                 {"text": "Zweiter.", "page": None, "doc_name": "n.txt",
-                 "collection": "", "kind": "chat", "score": 0.5, "doc_id": 2}]
+                 "folder": "", "kind": "library", "score": 0.5, "doc_id": 2}]
         block = L._rag_context_block("Was steht drin?", hits)
         self.assertIn("Wissens-Treffer aus der lokalen Bibliothek zur Frage: Was steht drin?",
                       block)
-        self.assertIn("1. [Sammlung: Rezepte] Buch.pdf, Seite 7:", block)
+        self.assertIn("1. [Thema: Rezepte] Buch.pdf, Seite 7:", block)
         self.assertIn("Inhalt Alpha.", block)
-        self.assertIn("2. [Chat-Ordner] n.txt:", block)     # no page -> no page suffix
+        self.assertIn("2. [Bibliothek] n.txt:", block)     # kein Ordner, keine Seite
         self.assertIn("[Nur diese Auszuege stehen im Kontext", block)
         # the cap holds even with huge chunks
-        big = [{"text": "x" * 9000, "page": None, "doc_name": "g.pdf", "collection": "",
-                "kind": "chat", "score": 0.9, "doc_id": 3}]
+        big = [{"text": "x" * 9000, "page": None, "doc_name": "g.pdf", "folder": "",
+                "kind": "library", "score": 0.9, "doc_id": 3}]
         self.assertLessEqual(len(L._rag_context_block("Frage", big)), L.RAG_BLOCK_MAX)
 
     # ---- slice T6: rename/delete propagation + title uniqueness ----
@@ -4688,6 +4637,7 @@ class Rag(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
         for attr, val in (("RAG_DB", Path(tmpdir) / "rag.sqlite3"),
                           ("RAG_DIR", Path(tmpdir) / "rag"),
+                          ("RAG_LIB_DIR", Path(tmpdir) / "rag" / "bibliothek"),
                           ("CHAT_DIR", Path(tmpdir) / "chats")):
             self.addCleanup(setattr, L, attr, getattr(L, attr))
             setattr(L, attr, val)
@@ -4695,15 +4645,16 @@ class Rag(unittest.TestCase):
         L.rag_db_init()
         return tmpdir
 
-    def _rag_t6_doc(self, cid, folder: Path, name, content=b"x"):
-        """One file in folder + its DB row owned by cid. Returns the doc id."""
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_bytes(content)
+    def _rag_t6_libdoc(self, name, content=b"x", folder=""):
+        """One file in the shared library (Weg B) + its DB row. Returns the doc id."""
+        base = L.RAG_LIB_DIR.joinpath(*folder.split("/")) if folder else L.RAG_LIB_DIR
+        base.mkdir(parents=True, exist_ok=True)
+        (base / name).write_bytes(content)
         conn = L.rag_db_conn()
         try:
-            cur = conn.execute("INSERT INTO documents (name, path, kind, owner_chat)"
-                               " VALUES (?, ?, 'chat', ?)",
-                               (name, str(folder / name), cid))
+            cur = conn.execute("INSERT INTO documents (name, path, kind, folder)"
+                               " VALUES (?, ?, 'library', ?)",
+                               (name, str(base / name), folder))
             conn.commit()
             return cur.lastrowid
         finally:
@@ -4726,40 +4677,19 @@ class Rag(unittest.TestCase):
         self.assertEqual(c["title"], "Neuer Titel")
         self.assertEqual(L.chat_load(b["id"])["title"], "Neuer Titel")
 
-    def test_chat_rename_moves_rag_folder(self):
-        # plan T6: the RAG folder follows the new title's slug, the DB paths go with it
+    def test_chat_rename_keeps_rag_folder(self):
+        # Weg B (18.12.): die Bibliothek haengt an keinem Chat - ein Umbenennen laesst
+        # Dateien und DB-Zeile in Ruhe, es gibt keinen Ordner mehr mitzuumbenennen.
         self._rag_t6_setup()
         cid = L.chat_new("Alt", "frage")["id"]
-        folder = L.RAG_DIR / "chats" / "Alt"
-        doc_id = self._rag_t6_doc(cid, folder, "buch.pdf", b"%PDF-1.4 fake")
-        # sanity: the folder is found through the DB path
-        self.assertEqual(str(L.rag_chat_folder(L.chat_load(cid))), str(folder))
+        doc_id = self._rag_t6_libdoc("buch.pdf", b"%PDF-1.4 fake", folder="Notizen")
+        before = L.rag_doc_status(doc_id)
         out = L.chat_rename(cid, "Neu")
         self.assertEqual(out["title"], "Neu")
-        new_folder = L.RAG_DIR / "chats" / "Neu"
-        self.assertTrue((new_folder / "buch.pdf").is_file())          # file moved
-        self.assertFalse(folder.exists())                             # old folder gone
-        self.assertEqual(L.rag_doc_status(doc_id)["path"],
-                         str(new_folder / "buch.pdf"))                # DB follows
-        # future uploads land in the new folder (rag_chat_folder reads the DB path)
-        self.assertEqual(str(L.rag_chat_folder(L.chat_load(cid))), str(new_folder))
-
-    def test_chat_rename_folder_collision_gets_time(self):
-        # plan T6: a folder name that already exists gets a time suffix - the occupant
-        # stays untouched
-        self._rag_t6_setup()
-        base = L.RAG_DIR / "chats"
-        occupied = base / "Neu"
-        occupied.mkdir(parents=True)
-        (occupied / "fremd.txt").write_bytes(b"x")
-        cid = L.chat_new("Alt", "frage")["id"]
-        self._rag_t6_doc(cid, base / "Alt", "d.txt", b"y")
-        L.chat_rename(cid, "Neu")
-        self.assertTrue((occupied / "fremd.txt").is_file())           # occupant untouched
-        cands = [d.name for d in base.iterdir() if d.name.startswith("Neu_")]
-        self.assertEqual(len(cands), 1)                               # exactly one time suffix
-        self.assertTrue((base / cands[0] / "d.txt").is_file())        # our file moved there
-        self.assertFalse((base / "Alt").exists())
+        after = L.rag_doc_status(doc_id)
+        self.assertEqual(after["path"], before["path"])
+        self.assertEqual(after["folder"], "Notizen")
+        self.assertTrue((L.RAG_LIB_DIR / "Notizen" / "buch.pdf").is_file())
 
     def test_chat_rename_without_documents_is_noop(self):
         # no documents -> no folder to move, the rename still works
@@ -4787,50 +4717,33 @@ class Rag(unittest.TestCase):
         self.assertTrue(L.chat_title_taken(t, a["id"]))
         self.assertFalse(L.chat_title_taken(t, b["id"]))   # own title never counts
 
-    def test_chat_delete_removes_rag(self):
-        # plan T6: chat delete takes the library rows (chunks cascade) + the folder;
-        # other chats and collections stay untouched
+    def test_chat_delete_keeps_library(self):
+        # Weg B (18.12.): das Loeschen eines Chats beruehrt die gemeinsame Bibliothek NIE -
+        # Dateien und Zeilen bleiben; der Rest (zweiter Chat, Bibliothek) ist unangetastet.
         self._rag_t6_setup()
         a = L.chat_new("A", "frage")
         b = L.chat_new("B", "frage")
-        fa = L.RAG_DIR / "chats" / "A"
-        fb = L.RAG_DIR / "chats" / "B"
-        da = self._rag_t6_doc(a["id"], fa, "a1.txt", b"1")
-        self._rag_t6_doc(b["id"], fb, "b1.txt", b"2")
+        doc_id = self._rag_t6_libdoc("buch.pdf", b"%PDF-1.4")
         conn = L.rag_db_conn()
         try:
             conn.execute("INSERT INTO chunks (doc_id, page, ordinal, text, vec)"
-                         " VALUES (?, 1, 0, 'x', x'00000000')", (da,))
-            # a collection document must survive the chat delete
-            conn.execute("INSERT INTO collections (name) VALUES ('Sammlung')")
-            col = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-            conn.execute("INSERT INTO documents (name, path, kind, collection_id)"
-                         " VALUES ('s.pdf', ?, 'collection', ?)",
-                         (str(L.RAG_DIR / "sammlungen" / "Sammlung" / "s.pdf"), col))
+                         " VALUES (?, 1, 0, 'x', x'00000000')", (doc_id,))
             conn.commit()
         finally:
             conn.close()
         self.assertTrue(L.chat_delete(a["id"]))
-        # chat gone, rows gone (chunks cascaded), folder gone
+        # chat gone, library untouched: file, row and chunks remain
         self.assertIsNone(L.chat_load(a["id"]))
+        self.assertTrue((L.RAG_LIB_DIR / "buch.pdf").is_file())
         conn = L.rag_db_conn()
         try:
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents WHERE owner_chat=?",
-                                          (a["id"],)).fetchone()[0], 0)
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0], 0)
-            # chat B's row + the collection document remain
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents WHERE owner_chat=?",
-                                          (b["id"],)).fetchone()[0], 1)
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 2)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0], 1)
         finally:
             conn.close()
-        self.assertFalse(fa.exists())
-        # chat B untouched
+        # chat B untouched; deleting a chat without library entries still works
         self.assertIsNotNone(L.chat_load(b["id"]))
-        self.assertTrue((fb / "b1.txt").is_file())
-        # deleting a chat without library entries still works; missing chat -> False
         self.assertTrue(L.chat_delete(b["id"]))
-        self.assertFalse(fb.exists())
         self.assertFalse(L.chat_delete("gibts_nicht_2026-12-16_20-00"))
 
 
@@ -5310,10 +5223,11 @@ class RagHttp(unittest.TestCase):
         L.SESSIONS.clear()
         L.devices_save({"devices": []})
         self._tmp = tempfile.mkdtemp(prefix="locaidash-rag-http-", dir=str(TMP))
-        self._saved = (L.RAG_ON, L.RAG_DB, L.RAG_DIR, L.RAG_MAX_UPLOAD_MB)
+        self._saved = (L.RAG_ON, L.RAG_DB, L.RAG_DIR, L.RAG_LIB_DIR, L.RAG_MAX_UPLOAD_MB)
         L.RAG_ON = True
         L.RAG_DB = Path(self._tmp) / "rag.sqlite3"
         L.RAG_DIR = Path(self._tmp) / "rag"
+        L.RAG_LIB_DIR = L.RAG_DIR / "bibliothek"      # Weg B: alles landet hier, nie echt
         L.rag_db_init()
         # the upload queues the doc for the index worker; here we record the enqueue
         # synchronously so the tests stay deterministic (the real enqueue -> worker path
@@ -5324,7 +5238,7 @@ class RagHttp(unittest.TestCase):
 
     def tearDown(self):
         L.rag_index_enqueue = self._saved_enq
-        (L.RAG_ON, L.RAG_DB, L.RAG_DIR, L.RAG_MAX_UPLOAD_MB) = self._saved
+        (L.RAG_ON, L.RAG_DB, L.RAG_DIR, L.RAG_LIB_DIR, L.RAG_MAX_UPLOAD_MB) = self._saved
         shutil.rmtree(self._tmp, ignore_errors=True)
 
     def _dev(self, role, label, ip="192.168.1.20"):
@@ -5361,46 +5275,43 @@ class RagHttp(unittest.TestCase):
         return self._req("POST", path, json.dumps(obj), h, ip=ip)
 
     def test_upload_admin_ok_family_403(self):
-        chat = L.chat_new("RAG Testchat", "frage")
         tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
         tok_f, sess_f, s_f = self._dev("family", "Phone")
-        q = "/api/rag/upload?name=Handbuch.pdf&chat=" + quote(chat["id"])
+        q = "/api/rag/upload?name=Handbuch.pdf"
         st, data = self._req("POST", q, b"%PDF-1.4 testinhalt", self._hdr(sess_a, s_a, tok_a), ip="192.168.1.20")
         self.assertEqual(st, 200, data)
         j = json.loads(data)
         self.assertTrue(j["ok"], j)
         self.assertGreaterEqual(j["doc_id"], 1)
-        # the DB row: queued, kind chat, right size, not shared
+        # the DB row: queued, kind library, right size, not shared
         conn = L.rag_db_conn()
         try:
             row = conn.execute("SELECT * FROM documents WHERE id=?", (j["doc_id"],)).fetchone()
         finally:
             conn.close()
         self.assertEqual(row["name"], "Handbuch.pdf")
-        self.assertEqual(row["kind"], "chat")
-        self.assertEqual(row["owner_chat"], chat["id"])
+        self.assertEqual(row["kind"], "library")
+        self.assertEqual(row["folder"], "")
         self.assertEqual(row["size"], len(b"%PDF-1.4 testinhalt"))
         self.assertEqual(row["status"], "queued")
         self.assertFalse(row["shared"])
         # the upload queued the doc for the index worker (stubbed in setUp)
         self.assertIn(j["doc_id"], self._indexed)
-        # the file landed in the chat's RAG folder (slug of the title)
+        # the file landed in the library root (Weg B: no chat target anymore)
         self.assertTrue(Path(row["path"]).is_file())
-        self.assertEqual(Path(row["path"]).parent.parent, L.RAG_DIR / "chats")
-        self.assertEqual(Path(row["path"]).parent.name, "RAG_Testchat")
+        self.assertEqual(Path(row["path"]).parent, L.RAG_LIB_DIR)
         # family is refused
         st, data = self._req("POST", q, b"x", self._hdr(sess_f, s_f, tok_f), ip="192.168.1.20")
         self.assertEqual(st, 403, data)
 
     def test_upload_folder(self):
-        # Idee 23: der 'folder'-Parameter legt die Datei in einen Unterordner; gleicher
-        # Name in einem anderen Unterordner bleibt unangetastet, Schrott wird flach.
-        chat = L.chat_new("Ordnerchat", "frage")
+        # Weg B (18.12.): der 'folder'-Parameter ist ein Themen-Unterordner der
+        # Bibliothek; gleicher Name in einem anderen Unterordner bleibt unangetastet,
+        # Schrott wird flach.
         sess_l, s_l = L.session_new(True, None)
         hdr = self._hdr(sess_l, s_l)
-        cid = quote(chat["id"])
-        base = L.rag_chat_folder(chat)
-        st, data = self._req("POST", "/api/rag/upload?name=1.pdf&folder=DOCPDF/HELP&chat=" + cid,
+        base = L.RAG_LIB_DIR
+        st, data = self._req("POST", "/api/rag/upload?name=1.pdf&folder=DOCPDF/HELP",
                              b"1", hdr)
         self.assertEqual(st, 200, data)
         doc = L.rag_doc_status(json.loads(data)["doc_id"])
@@ -5409,42 +5320,34 @@ class RagHttp(unittest.TestCase):
         self.assertTrue(Path(doc["path"]).is_file())
         self.assertIn(doc["id"], self._indexed)
         # gleicher Name, gleicher Unterordner -> _1; gleicher Name, anderer Unterordner -> sauber
-        st, data = self._req("POST", "/api/rag/upload?name=1.pdf&folder=DOCPDF/HELP&chat=" + cid,
+        st, data = self._req("POST", "/api/rag/upload?name=1.pdf&folder=DOCPDF/HELP",
                              b"2", hdr)
         self.assertEqual(st, 200, data)
         doc2 = L.rag_doc_status(json.loads(data)["doc_id"])
         self.assertEqual(Path(doc2["path"]), base / "DOCPDF" / "HELP" / "1_1.pdf")
-        st, data = self._req("POST", "/api/rag/upload?name=1.pdf&folder=Anders&chat=" + cid,
+        st, data = self._req("POST", "/api/rag/upload?name=1.pdf&folder=Anders",
                              b"3", hdr)
         self.assertEqual(st, 200, data)
         doc3 = L.rag_doc_status(json.loads(data)["doc_id"])
         self.assertEqual(Path(doc3["path"]), base / "Anders" / "1.pdf")
-        # das Ziel-Top bleibt auffindbar (Unterordner duerfen es nicht verdecken)
-        self.assertEqual(L.rag_chat_folder(L.chat_load(chat["id"])), base)
         # Schrott-Pfad wird flach statt Fehler: '..' springt nicht heraus
-        st, data = self._req("POST", "/api/rag/upload?name=f.txt&folder=../../etc&chat=" + cid,
+        st, data = self._req("POST", "/api/rag/upload?name=f.txt&folder=../../etc",
                              b"x", hdr)
         self.assertEqual(st, 200, data)
         doc4 = L.rag_doc_status(json.loads(data)["doc_id"])
         self.assertEqual(doc4["folder"], "etc")
         self.assertEqual(Path(doc4["path"]), base / "etc" / "f.txt")
-        # auch in eine Sammlung mit Unterordner
-        st, data = self._post_json("/api/rag/collections", {"name": "ColFolder"}, sess_l, s_l)
-        self.assertEqual(st, 200, data)
-        col = json.loads(data)["collection"]
-        st, data = self._req("POST", "/api/rag/upload?name=g.htm&folder=DE&collection=" + str(col["id"]),
-                             b"<html>x</html>", hdr)
+        # ohne folder -> Bibliothekswurzel
+        st, data = self._req("POST", "/api/rag/upload?name=wurzel.txt", b"y", hdr)
         self.assertEqual(st, 200, data)
         doc5 = L.rag_doc_status(json.loads(data)["doc_id"])
-        self.assertEqual(doc5["folder"], "DE")
-        self.assertEqual(doc5["kind"], "collection")
-        self.assertEqual(Path(doc5["path"]).parent.name, "DE")
+        self.assertEqual(doc5["folder"], "")
+        self.assertEqual(Path(doc5["path"]).parent, base)
 
     def test_upload_too_large_413_before_read(self):
-        chat = L.chat_new("Limitchat", "frage")
         sess_l, s_l = L.session_new(True, None)
         L.RAG_MAX_UPLOAD_MB = 1                                   # limit = 1 MB here
-        q = "/api/rag/upload?name=gross.pdf&chat=" + quote(chat["id"])
+        q = "/api/rag/upload?name=gross.pdf"
         try:
             st, data = self._req("POST", q, b"x" * (1024 * 1024 + 10), self._hdr(sess_l, s_l))
         except (ConnectionAbortedError, ConnectionResetError):
@@ -5455,54 +5358,41 @@ class RagHttp(unittest.TestCase):
         if st is not None:
             self.assertEqual(st, 413, data)
             self.assertEqual(json.loads(data)["code"], "too_large")
-        self.assertEqual(L.rag_docs_list(chat["id"]), [])         # nothing was stored
+        self.assertEqual(L.rag_docs_list(), [])                   # nothing was stored
         # exactly at the limit the upload goes through
         st, data = self._req("POST", q, b"x" * (1024 * 1024), self._hdr(sess_l, s_l))
         self.assertEqual(st, 200, data)
-        self.assertEqual(len(L.rag_docs_list(chat["id"])), 1)
+        self.assertEqual(len(L.rag_docs_list()), 1)
 
-    def test_upload_name_and_target_handling(self):
-        chat = L.chat_new("Zielchat", "frage")
+    def test_upload_name_handling(self):
         sess_l, s_l = L.session_new(True, None)
         hdr = self._hdr(sess_l, s_l)
-        cid = quote(chat["id"])
         # path parts are stripped from the name
-        st, data = self._req("POST", "/api/rag/upload?name=..%2F..%2Fgefaehrlich.pdf&chat=" + cid,
+        st, data = self._req("POST", "/api/rag/upload?name=..%2F..%2Fgefaehrlich.pdf",
                              b"data", hdr)
         self.assertEqual(st, 200, data)
         self.assertEqual(L.rag_doc_status(json.loads(data)["doc_id"])["name"], "gefaehrlich.pdf")
         # bad extension / empty name
-        st, data = self._req("POST", "/api/rag/upload?name=x.exe&chat=" + cid, b"MZ", hdr)
+        st, data = self._req("POST", "/api/rag/upload?name=x.exe", b"MZ", hdr)
         self.assertEqual((st, json.loads(data)["code"]), (400, "bad_ext"))
-        st, data = self._req("POST", "/api/rag/upload?name=&chat=" + cid, b"x", hdr)
+        st, data = self._req("POST", "/api/rag/upload?name=", b"x", hdr)
         self.assertEqual((st, json.loads(data)["code"]), (400, "bad_ext"))
         # htm/html sind jetzt erlaubt (Idee 24): der Upload geht durch
-        st, data = self._req("POST", "/api/rag/upload?name=CNC_DE.htm&chat=" + cid,
+        st, data = self._req("POST", "/api/rag/upload?name=CNC_DE.htm",
                              b"<html><body>E100</body></html>", hdr)
         self.assertEqual(st, 200, data)
         self.assertEqual(L.rag_doc_status(json.loads(data)["doc_id"])["name"], "CNC_DE.htm")
-        # no target / both targets
-        st, data = self._req("POST", "/api/rag/upload?name=d.txt", b"x", hdr)
-        self.assertEqual((st, json.loads(data)["code"]), (400, "bad_target"))
-        st, data = self._req("POST", f"/api/rag/upload?name=d.txt&chat={cid}&collection=1", b"x", hdr)
-        self.assertEqual((st, json.loads(data)["code"]), (400, "bad_target"))
         # empty body
-        st, data = self._req("POST", "/api/rag/upload?name=d.txt&chat=" + cid, b"", hdr)
+        st, data = self._req("POST", "/api/rag/upload?name=d.txt", b"", hdr)
         self.assertEqual((st, json.loads(data)["code"]), (400, "empty_body"))
-        # unknown chat / unknown collection
-        st, data = self._req("POST", "/api/rag/upload?name=d.txt&chat=gibt_nicht_2026-12-16_20-00",
-                             b"x", hdr)
-        self.assertEqual(st, 404)
-        st, data = self._req("POST", "/api/rag/upload?name=d.txt&collection=999999", b"x", hdr)
-        self.assertEqual(st, 404)
         # RAG off -> refused with a clear code
         L.RAG_ON = False
-        st, data = self._req("POST", "/api/rag/upload?name=d.txt&chat=" + cid, b"x", hdr)
+        st, data = self._req("POST", "/api/rag/upload?name=d.txt", b"x", hdr)
         self.assertEqual((st, json.loads(data)["code"]), (403, "rag_off"))
 
     def test_link_admin_ok_family_403(self):
-        # Idee 24c: /api/rag/link laedt eine oeffentliche Seite und legt sie als .html ab
-        chat = L.chat_new("Linkchat", "frage")
+        # Idee 24c + Weg B (18.12.): /api/rag/link laedt eine oeffentliche Seite und legt
+        # sie als .html in die GEMEINSAME Bibliothek; 'folder' waehlt ein Thema.
         tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
         tok_f, sess_f, s_f = self._dev("family", "Phone")
         saved = L.rag_url_fetch
@@ -5510,7 +5400,7 @@ class RagHttp(unittest.TestCase):
         try:
             st, data = self._post_json("/api/rag/link",
                                        {"url": "https://example.com/tut/schleifen",
-                                        "chat": chat["id"]}, sess_a, s_a, tok_a,
+                                        "folder": "Anleitungen"}, sess_a, s_a, tok_a,
                                        ip="192.168.1.20")
             self.assertEqual(st, 200, data)
             j = json.loads(data)
@@ -5518,123 +5408,145 @@ class RagHttp(unittest.TestCase):
             doc = L.rag_doc_status(j["doc_id"])
             self.assertEqual(doc["name"], "schleifen.html")     # Name vom letzten Pfadteil
             self.assertEqual(doc["status"], "queued")
-            self.assertEqual(doc["kind"], "chat")
+            self.assertEqual(doc["kind"], "library")
+            self.assertEqual(doc["folder"], "Anleitungen")
             self.assertIn(j["doc_id"], self._indexed)           # Index-Worker angeworfen
+            self.assertEqual(Path(doc["path"]),
+                             L.RAG_LIB_DIR / "Anleitungen" / "schleifen.html")
             self.assertTrue(Path(doc["path"]).is_file())
             self.assertEqual(Path(doc["path"]).read_bytes(), b"<html><body>Tutorial</body></html>")
             # family is refused
             st, data = self._post_json("/api/rag/link",
-                                       {"url": "https://example.com/x", "chat": chat["id"]},
+                                       {"url": "https://example.com/x"},
                                        sess_f, s_f, tok_f, ip="192.168.1.20")
             self.assertEqual(st, 403, data)
         finally:
             L.rag_url_fetch = saved
 
-    def test_link_bad_url_and_targets(self):
-        chat = L.chat_new("LinkZiel", "frage")
+    def test_link_bad_url_and_errors(self):
         sess_l, s_l = L.session_new(True, None)
         saved = L.rag_url_fetch
         L.rag_url_fetch = lambda url: b"<html>x</html>"
         try:
             # nicht oeffentlich / falsches Schema -> 400 bad_url (es wird nicht abgerufen)
             for bad in ("ftp://x.de/a", "http://127.0.0.1/x", "http://192.168.0.5/", ""):
-                st, data = self._post_json("/api/rag/link", {"url": bad, "chat": chat["id"]},
-                                           sess_l, s_l)
+                st, data = self._post_json("/api/rag/link", {"url": bad}, sess_l, s_l)
                 self.assertEqual((st, json.loads(data)["code"]), (400, "bad_url"), (bad, data))
-            # Ziel-Regeln wie beim Upload: genau eines von chat/collection
-            st, data = self._post_json("/api/rag/link", {"url": "https://example.com/a"},
-                                       sess_l, s_l)
-            self.assertEqual(json.loads(data)["code"], "bad_target")
-            st, data = self._post_json("/api/rag/link",
-                                       {"url": "https://example.com/a",
-                                        "chat": chat["id"], "collection": 1}, sess_l, s_l)
-            self.assertEqual(json.loads(data)["code"], "bad_target")
-            st, data = self._post_json("/api/rag/link",
-                                       {"url": "https://example.com/a", "chat": "gibts_nicht"},
-                                       sess_l, s_l)
-            self.assertEqual((st, json.loads(data)["code"]), (404, "not_found"))
             # Abruf-Fehler -> 502, zu gross -> 413; nichts wird gespeichert
             def boom(url):
                 raise L.RagHelperError("unreadable", "HTTP 500")
             L.rag_url_fetch = boom
             st, data = self._post_json("/api/rag/link",
-                                       {"url": "https://example.com/a", "chat": chat["id"]},
-                                       sess_l, s_l)
+                                       {"url": "https://example.com/a"}, sess_l, s_l)
             self.assertEqual((st, json.loads(data)["code"]), (502, "fetch_failed"))
             def toolarge(url):
                 raise L.RagHelperError("too_large", "> 10 MB")
             L.rag_url_fetch = toolarge
             st, data = self._post_json("/api/rag/link",
-                                       {"url": "https://example.com/a", "chat": chat["id"]},
-                                       sess_l, s_l)
+                                       {"url": "https://example.com/a"}, sess_l, s_l)
             self.assertEqual((st, json.loads(data)["code"]), (413, "too_large"))
-            self.assertEqual(L.rag_docs_list(chat["id"]), [])
+            self.assertEqual(L.rag_docs_list(), [])
         finally:
             L.rag_url_fetch = saved
 
-    def test_collections_crud(self):
+    def test_topics_endpoint(self):
+        # Weg B (18.12.): statt Sammlungen gibt es Themen - die direkten Unterordner der
+        # Bibliothekswurzel. Die alten Sammlungs-Routen sind weg (404).
         sess_l, s_l = L.session_new(True, None)
         hdr = self._hdr(sess_l, s_l)
-        # create
-        st, data = self._post_json("/api/rag/collections", {"name": "Buecher"}, sess_l, s_l)
-        self.assertEqual(st, 200, data)
-        col = json.loads(data)["collection"]
-        self.assertEqual(col["name"], "Buecher")
-        self.assertEqual(col["docs"], 0)
-        # duplicate (other case) is blocked; empty name is blocked
-        st, data = self._post_json("/api/rag/collections", {"name": "buecher"}, sess_l, s_l)
-        self.assertEqual((st, json.loads(data)["code"]), (400, "duplicate"))
-        st, data = self._post_json("/api/rag/collections", {"name": "   "}, sess_l, s_l)
-        self.assertEqual((st, json.loads(data)["code"]), (400, "empty_name"))
-        # list
-        st, data = self._req("GET", "/api/rag/collections", headers=hdr)
-        self.assertEqual(st, 200, data)
-        self.assertIn(col["id"], [c["id"] for c in json.loads(data)["collections"]])
-        # upload into the collection
-        st, data = self._req("POST", f"/api/rag/upload?name=roman.pdf&collection={col['id']}",
-                             b"data", hdr)
-        self.assertEqual(st, 200, data)
-        doc_id = json.loads(data)["doc_id"]
-        doc = L.rag_doc_status(doc_id)
-        self.assertEqual(doc["kind"], "collection")
-        self.assertEqual(doc["collection_id"], col["id"])
-        self.assertEqual(Path(doc["path"]).parent.parent, L.RAG_DIR / "sammlungen")
-        # rename; renaming onto an existing name is blocked
-        st, data = self._post_json("/api/rag/collections/rename",
-                                   {"id": col["id"], "name": "Buecher 2"}, sess_l, s_l)
-        self.assertEqual(st, 200, data)
-        self.assertEqual(json.loads(data)["collection"]["name"], "Buecher 2")
-        st, data = self._post_json("/api/rag/collections", {"name": "Andere"}, sess_l, s_l)
-        col2 = json.loads(data)["collection"]
-        st, data = self._post_json("/api/rag/collections/rename",
-                                   {"id": col2["id"], "name": "BUECHER 2"}, sess_l, s_l)
-        self.assertEqual((st, json.loads(data)["code"]), (400, "duplicate"))
-        # unknown collection
-        st, data = self._post_json("/api/rag/collections/rename", {"id": 999999, "name": "x"}, sess_l, s_l)
+        st, data = self._req("GET", "/api/rag/topics", headers=hdr)
+        self.assertEqual((st, json.loads(data)["topics"]), (200, []))    # noch keine Themen
+        (L.RAG_LIB_DIR / "Zota").mkdir(parents=True)
+        (L.RAG_LIB_DIR / "alpha").mkdir()
+        st, data = self._req("GET", "/api/rag/topics", headers=hdr)
+        self.assertEqual(json.loads(data)["topics"], ["alpha", "Zota"])
+        # die Sammlungs-Routen gibt es nicht mehr
+        st, _data = self._req("GET", "/api/rag/collections", headers=hdr)
         self.assertEqual(st, 404)
-        # delete: the document stays, collection_id becomes NULL; deleting again -> 404
-        st, data = self._post_json("/api/rag/collections/delete", {"id": col["id"]}, sess_l, s_l)
-        self.assertEqual(st, 200, data)
-        doc = L.rag_doc_status(doc_id)
-        self.assertIsNotNone(doc)
-        self.assertIsNone(doc["collection_id"])
-        st, data = self._post_json("/api/rag/collections/delete", {"id": col["id"]}, sess_l, s_l)
+        st, _data = self._post_json("/api/rag/collections", {"name": "x"}, sess_l, s_l)
         self.assertEqual(st, 404)
 
+    def test_scan_two_step(self):
+        # Weg B (18.12.): der Scan-Knopf laeuft zweistufig. POST /api/rag/scan zaehlt
+        # nur (neu/geaendert/unveraendert), POST /api/rag/scan-import uebernimmt: neue
+        # Dateien immer, geaenderte nur wenn 'changed' nicht false ist; 'changed: false'
+        # laesst sie als 'declined' zaehlen. Eine geaenderte Datei ueberschreibt ihre
+        # Bibliothekskopie an ihrer Stelle (gleiche Zeile, gleicher Pfad).
+        sess_l, s_l = L.session_new(True, None)
+        src = Path(self._tmp) / "quelle"
+        (src / "Unter").mkdir(parents=True)
+        (src / "a.txt").write_text("AAAA", encoding="utf-8")
+        (src / "b.txt").write_text("BB", encoding="utf-8")
+        # Schritt 1: alles neu
+        st, data = self._post_json("/api/rag/scan", {"path": str(src)}, sess_l, s_l)
+        self.assertEqual(st, 200, data)
+        j = json.loads(data)
+        self.assertEqual((j["total"], j["new"], j["changed"], j["unchanged"]),
+                         (2, 2, 0, 0))
+        # Schritt 2: uebernehmen - neue Dateien landen mit ihrer Unterordner-Struktur
+        st, data = self._post_json("/api/rag/scan-import", {"path": str(src)}, sess_l, s_l)
+        self.assertEqual(st, 200, data)
+        j = json.loads(data)
+        self.assertEqual((j["imported"], j["declined"], j["skipped"]), (2, 0, 0))
+        docs = {d["name"]: d for d in L.rag_docs_list()}
+        self.assertEqual(set(docs), {"a.txt", "b.txt"})
+        self.assertEqual(docs["a.txt"]["folder"], "")
+        self.assertTrue(Path(docs["a.txt"]["path"]).is_file())
+        self.assertEqual(Path(docs["a.txt"]["path"]).read_text(encoding="utf-8"), "AAAA")
+        # zweiter Scan ohne Aenderung: alles unveraendert, der Import ueberspringt alles
+        st, data = self._post_json("/api/rag/scan", {"path": str(src)}, sess_l, s_l)
+        j = json.loads(data)
+        self.assertEqual((j["new"], j["changed"], j["unchanged"]), (0, 0, 2))
+        st, data = self._post_json("/api/rag/scan-import", {"path": str(src)}, sess_l, s_l)
+        j = json.loads(data)
+        self.assertEqual((j["imported"], j["unchanged"]), (0, 2))
+        # b.txt aendern (neue Groesse) und c.txt neu anlegen
+        (src / "b.txt").write_text("BBB", encoding="utf-8")
+        (src / "c.txt").write_text("CC", encoding="utf-8")
+        st, data = self._post_json("/api/rag/scan", {"path": str(src)}, sess_l, s_l)
+        j = json.loads(data)
+        self.assertEqual((j["new"], j["changed"], j["unchanged"]), (1, 1, 1))
+        # UI sagt "Nein" zu den geaenderten: b.txt zaehlt zu declined, c.txt kommt trotzdem
+        st, data = self._post_json("/api/rag/scan-import",
+                                   {"path": str(src), "changed": False}, sess_l, s_l)
+        j = json.loads(data)
+        self.assertEqual((j["imported"], j["declined"], j["unchanged"]), (1, 1, 1))
+        self.assertEqual(sorted(d["name"] for d in L.rag_docs_list()),
+                         ["a.txt", "b.txt", "c.txt"])
+        # b.txt ist immer noch die ALTEN Inhalt (nicht neu eingelesen)
+        doc_b = {d["name"]: d for d in L.rag_docs_list()}["b.txt"]
+        self.assertEqual(Path(doc_b["path"]).read_text(encoding="utf-8"), "BB")
+        # jetzt mit Ja: b.txt wird an seiner Stelle ueberschrieben, gleiche Zeile/Pfad
+        path_b_before = doc_b["path"]
+        st, data = self._post_json("/api/rag/scan-import",
+                                   {"path": str(src)}, sess_l, s_l)
+        j = json.loads(data)
+        self.assertEqual((j["imported"], j["unchanged"]), (1, 2))      # nur b.txt neu
+        doc_b2 = {d["name"]: d for d in L.rag_docs_list()}["b.txt"]
+        self.assertEqual(doc_b2["path"], path_b_before)                # gleicher Pfad
+        self.assertEqual(Path(doc_b2["path"]).read_text(encoding="utf-8"), "BBB")
+        # dritter Scan: jetzt alles unveraendert
+        st, data = self._post_json("/api/rag/scan", {"path": str(src)}, sess_l, s_l)
+        self.assertEqual(json.loads(data)["unchanged"], 3)
+        # Pfad-Fehler: leer oder nicht vorhanden -> 400 bad_path
+        st, data = self._post_json("/api/rag/scan", {"path": ""}, sess_l, s_l)
+        self.assertEqual((st, json.loads(data)["code"]), (400, "bad_path"))
+        st, data = self._post_json("/api/rag/scan-import",
+                                   {"path": str(Path(self._tmp) / "gibts_nicht")}, sess_l, s_l)
+        self.assertEqual((st, json.loads(data)["code"]), (400, "bad_path"))
+
     def test_share_toggle_docs_list_and_status(self):
-        chat = L.chat_new("Freigabe", "frage")
+        # Weg B (18.12.): die Docs-Liste zeigt die EINE Bibliothek (kein Chat-Filter);
+        # Freigabe-Umschalter und Status-Endpoint bleiben wie gehabt.
         sess_l, s_l = L.session_new(True, None)
         hdr = self._hdr(sess_l, s_l)
-        cid = quote(chat["id"])
-        st, data = self._req("POST", "/api/rag/upload?name=a.txt&chat=" + cid, b"a", hdr)
+        st, data = self._req("POST", "/api/rag/upload?name=a.txt", b"a", hdr)
         doc_a = json.loads(data)["doc_id"]
-        st, data = self._req("POST", "/api/rag/upload?name=b.txt&chat=" + cid, b"b", hdr)
+        st, data = self._req("POST", "/api/rag/upload?name=b.txt", b"b", hdr)
         doc_b = json.loads(data)["doc_id"]
-        # docs list with filters; no filter -> everything
-        st, data = self._req("GET", "/api/rag/docs?chat=" + cid, headers=hdr)
-        self.assertEqual([d["name"] for d in json.loads(data)["docs"]], ["a.txt", "b.txt"])
+        # docs list: die ganze Bibliothek, aufsteigend nach id
         st, data = self._req("GET", "/api/rag/docs", headers=hdr)
-        self.assertEqual(len(json.loads(data)["docs"]), 2)
+        self.assertEqual([d["name"] for d in json.loads(data)["docs"]], ["a.txt", "b.txt"])
         # status endpoint
         st, data = self._req("GET", f"/api/rag/status?doc={doc_a}", headers=hdr)
         self.assertEqual(st, 200, data)
@@ -5668,29 +5580,29 @@ class RagHttp(unittest.TestCase):
         # family is refused on every RAG read/write endpoint
         tok_f, sess_f, s_f = self._dev("family", "Phone")
         fh = self._hdr(sess_f, s_f, tok_f)
-        for path in ("/api/rag/docs", "/api/rag/collections", "/api/rag/status?doc=1"):
+        for path in ("/api/rag/docs", "/api/rag/topics", "/api/rag/status?doc=1"):
             st, _data = self._req("GET", path, headers=fh, ip="192.168.1.20")
             self.assertEqual(st, 403, path)
         st, _data = self._req("POST", "/api/rag/share", json.dumps({"doc": doc_a, "shared": True}),
                               {**fh, "Content-Type": "application/json"}, ip="192.168.1.20")
         self.assertEqual(st, 403)
 
-    def test_chat_save_stores_rag_scope(self):
-        # gear "Bibliothek" (plan T5): rag_scope is normalized and stored per chat;
-        # a save without the key keeps what the chat stored already
+    def test_chat_save_drops_rag_scope(self):
+        # Weg B (18.12.): es gibt keinen Chat-Scope mehr. Ein alter Client schickt
+        # trotzdem 'rag_scope' - das Feld wird beim Speichern verworfen (Antwort und
+        # Platte bleiben ohne Key).
         chat = L.chat_new("Scope", "frage")
         sess_l, s_l = L.session_new(True, None)
         cid = quote(chat["id"])
         st, data = self._post_json(f"/api/chats/{cid}/save",
-                                   {"messages": [], "rag_scope": {"collections": ["2", 2, -1]}},
+                                   {"messages": [], "rag_scope": {"collections": [2]}},
                                    sess_l, s_l)
         self.assertEqual(st, 200, data)
-        self.assertEqual(json.loads(data)["chat"]["rag_scope"], {"collections": [2]})
+        self.assertNotIn("rag_scope", json.loads(data)["chat"])
         st, data = self._post_json(f"/api/chats/{cid}/save", {"messages": []}, sess_l, s_l)
         self.assertEqual(st, 200, data)
-        self.assertEqual(json.loads(data)["chat"]["rag_scope"], {"collections": [2]})
-        # and on disk (the search reads it from there via chat_load)
-        self.assertEqual(L.chat_load(chat["id"])["rag_scope"], {"collections": [2]})
+        self.assertNotIn("rag_scope", json.loads(data)["chat"])
+        self.assertNotIn("rag_scope", L.chat_load(chat["id"]))
 
     def test_chat_rename_title_taken_409(self):
         # plan T6: renaming to a title another chat owns answers 409 title_taken;

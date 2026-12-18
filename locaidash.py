@@ -383,6 +383,9 @@ RAG_LINK_MAX_REDIRECT = 3      #Weiterleitungen werden selbst verfolgt und neu g
 RAG_IMPORT_MAX_FILES = 200     #hoechstens so viele Dokumente pro Import
 RAG_IMPORT_MAX_DEPTH = 8       #Unterordner-Tiefe unter dem gewaehlten Wurzelordner
 RAG_DIR = DATA_DIR / "rag"
+# Weg B (18.12.): EINE gemeinsame Bibliothek fuer alle Chats. Jeder Chat durchsucht sie
+# ganz; Unterordner sind Themen, keine Chat-Zugehoerigkeit mehr.
+RAG_LIB_DIR = RAG_DIR / "bibliothek"
 RAG_DB = DATA_DIR / "rag.sqlite3"
 
 RAG_DB_SCHEMA = """
@@ -395,11 +398,13 @@ CREATE TABLE IF NOT EXISTS documents (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     name          TEXT NOT NULL,
     path          TEXT NOT NULL,
-    kind          TEXT NOT NULL DEFAULT 'chat',      -- 'chat' | 'collection'
-    owner_chat    TEXT NOT NULL DEFAULT '',          -- internal chat id (the key stays the chat id)
-    collection_id INTEGER REFERENCES collections(id) ON DELETE SET NULL,
-    folder        TEXT NOT NULL DEFAULT '',          -- relativer Unterordner im Zielordner (Idee 23, 17.12.)
+    kind          TEXT NOT NULL DEFAULT 'library',    -- 'library' (Weg B); 'chat'/'collection' = Altbestand
+    owner_chat    TEXT NOT NULL DEFAULT '',          -- leer seit Weg B (nur Altbestand)
+    collection_id INTEGER REFERENCES collections(id) ON DELETE SET NULL,   -- seit Weg B ungenutzt
+    folder        TEXT NOT NULL DEFAULT '',          -- Thema-Unterordner in der Bibliothek (Weg B)
     size          INTEGER NOT NULL DEFAULT 0,
+    source        TEXT NOT NULL DEFAULT '',          -- Ursprungs-Pfad vom Scan (leer bei Upload/Link)
+    source_mtime  REAL NOT NULL DEFAULT 0,           -- Aenderungszeit der Quelle (Scan erkennt Aenderungen)
     shared        INTEGER NOT NULL DEFAULT 0,        -- 1 = released for everyone (family may search it)
     status        TEXT NOT NULL DEFAULT 'queued',    -- queued | indexing | ready | error
     error         TEXT NOT NULL DEFAULT '',
@@ -431,7 +436,8 @@ def rag_db_conn():
 def rag_db_init() -> None:
     """Create the RAG database if needed. Idempotent: the schema uses IF NOT EXISTS, and
     an older database gets the columns that newer releases expect added afterwards
-    (Idee 23, 17.12.: 'folder' for whole-folder imports)."""
+    (Idee 23, 17.12.: 'folder'; Weg B, 18.12.: 'source'/'source_mtime' for the library
+    scan). Older leftover columns (e.g. 'mtime') stay untouched - SQLite keeps them."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     conn = rag_db_conn()
     try:
@@ -439,12 +445,16 @@ def rag_db_init() -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
         if "folder" not in cols:
             conn.execute("ALTER TABLE documents ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+        if "source" not in cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN source TEXT NOT NULL DEFAULT ''")
+        if "source_mtime" not in cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN source_mtime REAL NOT NULL DEFAULT 0")
         conn.commit()
     finally:
         conn.close()
 
 
-# --- RAG endpoints (plan slice T3, 16.12.): upload targets, collections, docs, sharing --------
+# --- RAG endpoints (plan slice T3, 16.12.): Weg B (18.12.) - EINE Bibliothek fuer alle Chats ----
 RAG_DOC_EXTS = (".pdf", ".txt", ".md", ".docx", ".htm", ".html") + OCR_IMG_EXTS
 # htm/html: sichtbarer Text wie txt (Idee 24, 17.12.); Bilder: OCR macht sie durchsuchbar (18.12.)
 
@@ -521,20 +531,6 @@ def rag_import_scan(root: Path, max_bytes: int, max_files: int = RAG_IMPORT_MAX_
         skipped += len(files) - max_files
         files = files[:max_files]
     return files, skipped
-
-
-def _rag_top_folder(doc_path: str, base: Path) -> Path | None:
-    """The direct child of base that holds the document (Idee 23: documents may sit in
-    subfolders below the chat/collection folder). None when the file sits directly in base
-    or outside it."""
-    p = Path(doc_path).parent
-    try:
-        rel = p.relative_to(base)
-    except ValueError:
-        return None
-    if not rel.parts:
-        return None
-    return base / rel.parts[0]
 
 
 # --- RAG link fetch (Idee 24c, 17.12.): eine oeffentliche Seite -> .html-Dokument ----------------
@@ -659,40 +655,6 @@ def rag_url_fetch(url: str) -> bytes:
     raise RagHelperError("unreadable", f"mehr als {RAG_LINK_MAX_REDIRECT} Weiterleitungen")
 
 
-def rag_chat_folder(chat: dict) -> Path:
-    """Storage folder of a chat's large documents: data/rag/chats/<slug of the title>.
-    The folder this chat already uses wins (stable across uploads; slice T6 moves it on
-    rename). A same-named folder that belongs to another chat is occupied -> time suffix
-    (plan: Kollision -> Zeit-Anhang)."""
-    base = RAG_DIR / "chats"
-    cid = str(chat.get("id") or "")
-    conn = rag_db_conn()
-    try:
-        row = conn.execute("SELECT path FROM documents WHERE owner_chat=? AND path<>'' "
-                           "ORDER BY id LIMIT 1", (cid,)).fetchone()
-    finally:
-        conn.close()
-    if row:
-        p = _rag_top_folder(str(row["path"]), base)
-        if p is not None:
-            return p
-    slug = chat_slug(str(chat.get("title") or cid or "chat"))
-    cand = base / slug
-    if cand.exists():
-        try:
-            occupied = any(cand.iterdir())
-        except OSError:
-            occupied = True
-        if occupied:
-            cand = base / (slug + "_" + datetime.now().strftime("%Y-%m-%d_%H-%M"))
-    return cand
-
-
-def rag_collection_folder(name: str) -> Path:
-    """Storage folder of a collection: data/rag/sammlungen/<slug of the name>."""
-    return RAG_DIR / "sammlungen" / chat_slug(str(name or "sammlung"))
-
-
 def _rag_free_path(folder: Path, name: str) -> Path:
     """First free file name inside the folder: 'd.pdf' -> 'd.pdf', then 'd_1.pdf', 'd_2.pdf', ...
     The name is claimed with O_EXCL, so two uploads racing for the same name cannot both
@@ -716,81 +678,6 @@ def _rag_free_path(folder: Path, name: str) -> Path:
         return cand
 
 
-def _rag_move_chat_folder(cid: str, new_title: str) -> None:
-    """Move the chat's RAG folder to the new title's slug after a rename (plan T6):
-    the DB paths follow; a folder name that already exists gets a time suffix (the same
-    rule as rag_chat_folder). Best effort: a storage problem must never break the rename."""
-    try:
-        rag_db_init()
-        conn = rag_db_conn()
-        try:
-            rows = conn.execute("SELECT id, path FROM documents WHERE owner_chat=? AND path<>''",
-                                (cid,)).fetchall()
-        finally:
-            conn.close()
-        if not rows:
-            return
-        base = RAG_DIR / "chats"
-        src = _rag_top_folder(str(rows[0]["path"]), base)   # Idee 23: may sit in a subfolder
-        if src is None or not src.is_dir():
-            return
-        dst = base / chat_slug(new_title)
-        if dst == src:
-            return                              # the folder already carries the new slug
-        if dst.exists():
-            dst = base / (dst.name + "_" + datetime.now().strftime("%Y-%m-%d_%H-%M"))
-            while dst.exists():
-                dst = base / (dst.name + "_" + secrets.token_hex(2))
-        base.mkdir(parents=True, exist_ok=True)
-        src.rename(dst)                         # the whole tree moves, subfolders included
-        conn = rag_db_conn()
-        try:
-            for r in rows:
-                try:
-                    rel = Path(str(r["path"])).relative_to(src)
-                except ValueError:
-                    continue                    # another top folder: leave it alone
-                conn.execute("UPDATE documents SET path=? WHERE id=?",
-                             (str(dst / rel), int(r["id"])))
-            conn.commit()
-        finally:
-            conn.close()
-    except Exception:
-        pass        # the rename itself already happened; the folder keeps its old name
-
-
-def rag_chat_delete(cid: str) -> None:
-    """Delete one chat's library entries with the chat (plan T6): the document rows
-    (their chunks cascade via foreign keys) and the files in the chat's RAG folders.
-    Best effort: never raises, the chat delete must not depend on the library."""
-    try:
-        rag_db_init()
-        conn = rag_db_conn()
-        try:
-            rows = conn.execute("SELECT path FROM documents WHERE owner_chat=? AND path<>''",
-                                (cid,)).fetchall()
-            conn.execute("DELETE FROM documents WHERE owner_chat=?", (cid,))
-            conn.commit()
-        finally:
-            conn.close()
-        base = (RAG_DIR / "chats").resolve()
-        tops: set = set()
-        for r in rows:
-            # Idee 23: the document may sit in a subfolder - remove the chat's top
-            # folder once, with its whole tree
-            f = _rag_top_folder(str(r["path"]), base)
-            if f is not None:
-                tops.add(f)
-        for f in tops:
-            try:
-                if f.is_dir():
-                    shutil.rmtree(f, ignore_errors=True)
-            except Exception:
-                continue
-    except Exception:
-        pass
-
-
 def _rag_doc_dict(r) -> dict:
     return {"id": r["id"], "name": r["name"], "path": r["path"], "kind": r["kind"],
             "owner_chat": r["owner_chat"], "collection_id": r["collection_id"],
@@ -810,93 +697,30 @@ def rag_doc_status(doc_id: int) -> dict | None:
         conn.close()
 
 
-def rag_collections_list() -> list[dict]:
-    """All collections with their document count (GET /api/rag/collections)."""
+def rag_docs_list() -> list[dict]:
+    """All document rows of the library (GET /api/rag/docs). Weg B (18.12.): keine
+    Chat- oder Sammlungs-Filter mehr - das Panel zeigt die EINE gemeinsame Bibliothek."""
     rag_db_init()
     conn = rag_db_conn()
     try:
-        rows = conn.execute(
-            "SELECT c.id, c.name, c.created, "
-            "(SELECT COUNT(*) FROM documents d WHERE d.collection_id=c.id) AS docs "
-            "FROM collections c ORDER BY c.name COLLATE NOCASE").fetchall()
-        return [{"id": r["id"], "name": r["name"], "created": r["created"], "docs": r["docs"]}
-                for r in rows]
+        return [_rag_doc_dict(r)
+                for r in conn.execute("SELECT * FROM documents ORDER BY id").fetchall()]
     finally:
         conn.close()
 
 
-def rag_docs_list(chat_id: str = "", collection_id: int | None = None) -> list[dict]:
-    """Document rows with optional filters (GET /api/rag/docs); no filter -> everything."""
-    rag_db_init()
-    q = "SELECT * FROM documents"
-    w: list[str] = []
-    a: list = []
-    if chat_id:
-        w.append("owner_chat=?")
-        a.append(chat_id)
-    if collection_id is not None:
-        w.append("collection_id=?")
-        a.append(int(collection_id))
-    if w:
-        q += " WHERE " + " AND ".join(w)
-    q += " ORDER BY id"
-    conn = rag_db_conn()
+def rag_topics_list() -> list[str]:
+    """The theme subfolders of the library (Weg B, 18.12.): die direkten Unterordner von
+    data/rag/bibliothek (eine Ebene; tiefere Pfade aus Ordner-Importen bleiben, wie sie
+    sind). Leerer Ordner oder Fehler => einfach keine Themen."""
+    out: list[str] = []
     try:
-        return [_rag_doc_dict(r) for r in conn.execute(q, a).fetchall()]
-    finally:
-        conn.close()
-
-
-def rag_collection_save(name, col_id=None) -> dict:
-    """Create (col_id None) or rename a collection. Duplicate names are blocked
-    (case-insensitive, after strip - the same rule as chat titles). German messages,
-    the endpoint translates them."""
-    name = str(name or "").strip()[:80]
-    if not name:
-        return {"ok": False, "code": "empty_name", "message": "Leerer Sammlungs-Name."}
-    rag_db_init()
-    conn = rag_db_conn()
-    try:
-        q = "SELECT id FROM collections WHERE lower(trim(name))=lower(trim(?))"
-        a: list = [name]
-        if col_id is not None:
-            q += " AND id<>?"
-            a.append(int(col_id))
-        if conn.execute(q, a).fetchone():
-            return {"ok": False, "code": "duplicate", "message": "Name bereits vorhanden."}
-        if col_id is None:
-            cur = conn.execute("INSERT INTO collections (name) VALUES (?)", (name,))
-            conn.commit()
-            cid = cur.lastrowid
-        else:
-            cid = int(col_id)
-            if not conn.execute("SELECT id FROM collections WHERE id=?", (cid,)).fetchone():
-                return {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
-            conn.execute("UPDATE collections SET name=? WHERE id=?", (name, cid))
-            conn.commit()
-        r = conn.execute(
-            "SELECT c.id, c.name, c.created, "
-            "(SELECT COUNT(*) FROM documents d WHERE d.collection_id=c.id) AS docs "
-            "FROM collections c WHERE c.id=?", (cid,)).fetchone()
-        return {"ok": True, "collection": {"id": r["id"], "name": r["name"],
-                                           "created": r["created"], "docs": r["docs"]}}
-    finally:
-        conn.close()
-
-
-def rag_collection_delete(col_id: int) -> dict:
-    """Delete a collection. Its documents stay (files and rows; collection_id becomes
-    NULL via ON DELETE SET NULL)."""
-    rag_db_init()
-    conn = rag_db_conn()
-    try:
-        if not conn.execute("SELECT id FROM collections WHERE id=?", (int(col_id),)).fetchone():
-            return {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
-        conn.execute("DELETE FROM collections WHERE id=?", (int(col_id),))
-        conn.commit()
-        return {"ok": True}
-    finally:
-        conn.close()
+        for p in sorted(RAG_LIB_DIR.iterdir(), key=lambda x: x.name.lower()):
+            if p.is_dir() and not p.name.startswith("."):
+                out.append(p.name)
+    except OSError:
+        pass
+    return out
 
 
 def rag_doc_set_shared(doc_id: int, shared: bool) -> dict:
@@ -1380,66 +1204,28 @@ would yes yet your yours yourself
 """.split())
 
 
-def rag_scope_norm(v) -> dict:
-    """Per-chat narrowing (gear "Bibliothek", stored as chat.rag_scope):
-    {"collections": [id...], "docs": [id...]}. Junk/unknown keys are dropped, ids are
-    unique positive ints. Empty result = {} = default scope (everything visible)."""
-    out: dict = {}
-    if isinstance(v, dict):
-        for key in ("collections", "docs"):
-            ids: list[int] = []
-            for x in (v.get(key) or [])[:500]:
-                try:
-                    n = int(x)
-                except (TypeError, ValueError):
-                    continue
-                if n > 0 and n not in ids:
-                    ids.append(n)
-            if ids:
-                out[key] = ids
-    return out
-
-
-def rag_scope_docs(cid: str, rag_scope, role: str) -> list[dict]:
-    """Candidate documents for one search (plan T5 scope builder), all status='ready':
-    - admin: the chat's own documents (always) + collection documents; chat.rag_scope
-      narrows which collections/docs count (empty scope = all collections visible).
-      Documents of OTHER chats never count.
-    - family: only documents released for everyone (shared=1); family chats have no
-      server-side binding, so the scope is the whole shared set.
-    The plan's "kein Leck in beide Richtungen": family never sees unshared docs, and a
-    chat never sees another chat's documents."""
+def rag_scope_docs(role: str) -> list[dict]:
+    """Candidate documents for one search (Weg B, 18.12.): EINE gemeinsame Bibliothek
+    fuer alle Chats - jede Suche deckt die ganze Bibliothek ab, es gibt keinen
+    Chat-Scope mehr.
+    - admin: jedes fertige Dokument (die Bibliothek gehoert dem Admin).
+    - familie: nur Dokumente, die fuer alle freigegeben sind (shared=1)."""
     rag_db_init()
     conn = rag_db_conn()
     try:
-        rows = conn.execute(
-            "SELECT d.id, d.name, d.kind, d.owner_chat, d.collection_id, d.shared,"
-            "       c.name AS collection"
-            " FROM documents d LEFT JOIN collections c ON c.id = d.collection_id"
-            " WHERE d.status='ready' ORDER BY d.id").fetchall()
+        if role == "admin":
+            rows = conn.execute(
+                "SELECT id, name, kind, folder, shared FROM documents"
+                " WHERE status='ready' ORDER BY id").fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, name, kind, folder, shared FROM documents"
+                " WHERE status='ready' AND shared=1 ORDER BY id").fetchall()
     finally:
         conn.close()
-    scope = rag_scope_norm(rag_scope)
-    cols = set(scope.get("collections") or ())
-    docs = set(scope.get("docs") or ())
-    out: list[dict] = []
-    for r in rows:
-        d = {"id": r["id"], "name": r["name"], "kind": r["kind"],
-             "owner_chat": r["owner_chat"], "collection": str(r["collection"] or ""),
-             "shared": bool(r["shared"])}
-        if role != "admin":
-            if d["shared"]:
-                out.append(d)
-            continue
-        if cid and d["owner_chat"] == cid:
-            out.append(d)                          # own chat documents always count
-        elif cols or docs:
-            if ((r["kind"] == "collection" and r["collection_id"] in cols)
-                    or d["id"] in docs):
-                out.append(d)
-        elif r["kind"] == "collection":
-            out.append(d)                          # default: all collections visible
-    return out
+    return [{"id": r["id"], "name": r["name"], "kind": r["kind"],
+             "folder": str(r["folder"] or ""), "shared": bool(r["shared"])}
+            for r in rows]
 
 
 def _rag_kw_hits(question: str, rows) -> list[dict]:
@@ -1481,7 +1267,7 @@ def rag_search(question: str, docs: list[dict]) -> list[dict]:
     18.12.): on the same rows, an exact-word match (_rag_kw_hits) follows as a safety
     net for technical terms and error codes - its hits that the cosine search missed
     are appended (up to RAG_KW_MAX). Every hit carries its source
-    (collection / chat folder, document, page) for the context block. Raises
+    (Thema-Ordner, Dokument, Seite) for the context block. Raises
     RagHelperError when the helper is not ready or fails; the caller decides what a
     search failure means (chat_send stays silent, the index worker reports)."""
     q = str(question or "").strip()
@@ -1528,7 +1314,7 @@ def rag_search(question: str, docs: list[dict]) -> list[dict]:
         top = scored[:RAG_TOP_K]
         out = [{"text": r["text"], "page": r["page"], "score": round(score, 4),
                 "doc_id": doc_id, "doc_name": src[doc_id]["name"],
-                "collection": src[doc_id]["collection"], "kind": src[doc_id]["kind"]}
+                "folder": src[doc_id].get("folder") or ""}
                for score, doc_id, _ord, r in top]
         # Stichwortsuche (Idee 25, 18.12.): exact-word hits the cosine search missed
         # follow the vector hits - the safety net for Fachbegriffe and error codes.
@@ -1540,7 +1326,7 @@ def rag_search(question: str, docs: list[dict]) -> list[dict]:
             d = src[r["doc_id"]]
             out.append({"text": r["text"], "page": r["page"], "score": round(score, 4),
                         "doc_id": r["doc_id"], "doc_name": d["name"],
-                        "collection": d["collection"], "kind": d["kind"]})
+                        "folder": d.get("folder") or ""})
         return out
     finally:
         try:
@@ -1550,15 +1336,16 @@ def rag_search(question: str, docs: list[dict]) -> list[dict]:
 
 
 def _rag_source_label(d: dict) -> str:
-    """Honest source line for a hit: which collection (or chat folder) it came from."""
-    if d.get("collection"):
-        return "Sammlung: " + str(d["collection"])
-    return "Chat-Ordner" if d.get("kind") == "chat" else "Bibliothek"
+    """Honest source line for a hit (Weg B): the theme subfolder it came from, or the
+    library itself when the document sits in the root."""
+    if d.get("folder"):
+        return "Thema: " + str(d["folder"])
+    return "Bibliothek"
 
 
 def _rag_context_block(question: str, hits: list[dict]) -> str:
     """The "Wissens-Treffer" context block (plan T5): numbered hits, each with a source
-    line (collection / chat folder, document, page) and the chunk text, plus an honest
+    line (Thema-Ordner, Dokument, Seite) and the chunk text, plus an honest
     marker that only these excerpts are in the context. Capped at RAG_BLOCK_MAX."""
     lines = ["Wissens-Treffer aus der lokalen Bibliothek zur Frage: "
              + str(question or "")[:200]]
@@ -4127,9 +3914,8 @@ def chat_delete(cid: str) -> bool:
         shutil.rmtree(CHAT_DIR / cid)   # the folder also holds chat.txt (and possibly a .tmp)
     except OSError:
         return False
-    # plan T6 (Topse: chat delete -> ask, then the library folder goes too): the chat's
-    # RAG rows + files go with it. rag_chat_delete is best effort and never fails this.
-    rag_chat_delete(cid)
+    # Weg B (18.12.): das Loeschen eines Chats beruehrt die gemeinsame Bibliothek NIE -
+    # ihre Dateien und Zeilen gehoeren nicht zum Chat.
     return True
 
 
@@ -4137,9 +3923,10 @@ def chat_rename(cid: str, title) -> dict | None:
     """Rename an admin chat (Topse 13.12.: pencil at the top). Title only — the id and
     the folder name stay, they are storage keys. None when the chat is missing or the
     title is empty; raises ChatTitleTaken when another chat already carries the title
-    (plan T6: duplicates blocked right here, case-insensitive after strip). The RAG
-    folder follows the new title's slug. The auto LLM title only ever fills an empty
-    title (chat_send), so a manually chosen name can never be overwritten afterwards."""
+    (plan T6: duplicates blocked right here, case-insensitive after strip). The auto
+    LLM title only ever fills an empty title (chat_send), so a manually chosen name can
+    never be overwritten afterwards. Weg B (18.12.): die Bibliothek haengt an keinem
+    Chat, es gibt keinen Ordner mehr mitzuumbenennen."""
     c = chat_load(cid)
     title = str(title or "").strip()[:80]
     if c is None or not title:
@@ -4149,7 +3936,6 @@ def chat_rename(cid: str, title) -> dict | None:
     c["title"] = title
     c["updated"] = now_str()
     chat_save(c)
-    _rag_move_chat_folder(cid, title)    # best effort; never breaks the rename
     return c
 
 
@@ -7011,12 +6797,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Dokument zu gross \(max\. 2,5 MB\)\.", "Document too large (max. 2.5 MB)."),
     (r"Dokument konnte nicht gelesen werden\.", "The document could not be read."),
     # Bibliothek/RAG (16.12.): Panelsprache + Upload-Meldungen (die Endpunkte wrappen tr())
-    (r"Leerer Sammlungs-Name\.", "Empty collection name."),
-    (r"Name bereits vorhanden\.", "Name already exists."),
-    (r"Sammlung nicht gefunden\.", "Collection not found."),
     (r"Dokument nicht gefunden\.", "Document not found."),
     (r"Die Bibliothek ist nicht eingerichtet \(config: chat\.rag\)\.", "The library is not set up (config: chat.rag)."),
-    (r"Ziel fehlt: genau eines von chat oder collection\.", "Missing target: exactly one of chat or collection."),
     (r"Leerer Upload\.", "Empty upload."),
     (r"Datei liess sich nicht speichern\.", "The file could not be saved."),
     # zweite Variante der Typ-Meldung: die Upload-Endpunkte listen die Endungen in
@@ -8520,18 +8302,17 @@ class Handler(BaseHTTPRequestHandler):
             # honest marker line go in right before the question, same slot as doc_big.
             for sm in stored_msgs:
                 msgs.insert(-1, sm)
-            # RAG / "Bibliothek" (plan T5, 16.12.): search the local knowledge base for
-            # the question - admin: own chat documents + visible collections (chat.rag_scope
-            # narrows), family: shared documents only. The hits go in as a context block
-            # right before the question. Every failure stays silent for the answer: the
-            # library is an enhancement, the chat must never depend on it.
+            # RAG / "Bibliothek" (plan T5, 16.12.; Weg B, 18.12.): EINE gemeinsame
+            # Bibliothek fuer alle Chats - die Suche deckt sie ganz (admin) bzw. den
+            # freigegebenen Teil (familie). Die Treffer kommen als Kontextblock direkt
+            # vor die Frage. Jeder Fehler bleibt fuer die Antwort leise: die
+            # Bibliothek ist eine Verstaerkung, der Chat darf nie von ihr abhaengen.
             if RAG_ON and (rag_on or rag_only) and not cont and u0 is not None:
                 try:
                     q_rag = _chat_msg_text(u0).strip()
                     if q_rag and rag_helper_ready():
                         emit({"type": "progress", "text": tr("Bibliothek durchsucht", lang)})
                         hits = rag_search(q_rag, rag_scope_docs(
-                            cid, (chat or {}).get("rag_scope"),
                             "family" if family else "admin"))
                         if hits:
                             msgs.insert(-1, {"role": "system",
@@ -9067,10 +8848,10 @@ class Handler(BaseHTTPRequestHandler):
                                             "failed": "Umschreiben fehlgeschlagen."}[code], lang)})
 
     def rag_upload_ep(self, ctx: dict, lang: str, body_raw: bytes) -> None:
-        """POST /api/rag/upload?name=<urlencoded>&chat=<cid>|collection=<id> (admin only):
-        the raw document body. The size was checked BEFORE the body was read (do_POST);
-        here: name/target validation, store in the RAG folder (chat subfolder or
-        collection), one DB row as 'queued', then the index worker seam (T4)."""
+        """POST /api/rag/upload?name=<urlencoded>&folder=<thema> (admin only): the raw
+        document body. Weg B (18.12.): EACH upload lands in the ONE shared library
+        (data/rag/bibliothek); the optional 'folder' is a theme subfolder (created on
+        demand). One DB row as 'queued', then the index worker seam (T4)."""
         if not RAG_ON:
             self.send_json(403, {"ok": False, "code": "rag_off",
                                  "message": tr("Die Bibliothek ist nicht eingerichtet (config: chat.rag).", lang)})
@@ -9081,15 +8862,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "code": "bad_ext",
                                  "message": tr("Dokument-Typ nicht unterstuetzt (erlaubt: pdf, txt, md, docx, htm, html, jpg, png, webp, bmp, gif).", lang)})
             return
-        # whole-folder import (Idee 23, 17.12.): optional relative subfolder, sanitized -
-        # a junk path becomes '' (flat) instead of an error
+        # Themen-Unterordner (Weg B): optional, sanitisiert - ein unpassender Pfad wird
+        # zu '' (Bibliothekswurzel) statt zu einem Fehler
         folder_rel = _rag_safe_relpath((q.get("folder") or [""])[0])
-        chat_q = (q.get("chat") or [""])[0].strip()
-        col_q = (q.get("collection") or [""])[0].strip()
-        if bool(chat_q) == bool(col_q):     # exactly one target required
-            self.send_json(400, {"ok": False, "code": "bad_target",
-                                 "message": tr("Ziel fehlt: genau eines von chat oder collection.", lang)})
-            return
         limit = RAG_MAX_UPLOAD_MB * 1024 * 1024
         if not body_raw:
             self.send_json(400, {"ok": False, "code": "empty_body",
@@ -9101,38 +8876,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(413, {"ok": False, "code": "too_large",
                                  "message": tr(f"Dokument zu gross (max. {RAG_MAX_UPLOAD_MB} MB).", lang)})
             return
-        kind, owner_chat, collection_id = "chat", "", None
-        if chat_q:
-            if not chat_id_ok(chat_q):
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            chat = chat_load(chat_q)
-            if chat is None:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            folder = rag_chat_folder(chat)
-            owner_chat = chat_q
-        else:
-            kind = "collection"
-            try:
-                collection_id = int(col_q)
-            except ValueError:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            rag_db_init()
-            conn = rag_db_conn()
-            try:
-                crow = conn.execute("SELECT name FROM collections WHERE id=?", (collection_id,)).fetchone()
-            finally:
-                conn.close()
-            if crow is None:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            folder = rag_collection_folder(str(crow["name"]))
         try:
-            base_dir = folder
-            if folder_rel:                          # Idee 23: Unterordner anlegen
-                base_dir = folder.joinpath(*folder_rel.split("/"))
+            base_dir = RAG_LIB_DIR
+            if folder_rel:                          # Themen-Unterordner anlegen
+                base_dir = RAG_LIB_DIR.joinpath(*folder_rel.split("/"))
             base_dir.mkdir(parents=True, exist_ok=True)
             dest = _rag_free_path(base_dir, name)
             dest.write_bytes(body_raw)
@@ -9145,9 +8892,9 @@ class Handler(BaseHTTPRequestHandler):
         conn = rag_db_conn()
         try:
             cur = conn.execute(
-                "INSERT INTO documents (name, path, kind, owner_chat, collection_id, folder, size, status)"
-                " VALUES (?,?,?,?,?,?,?,'queued')",
-                (name, str(dest), kind, owner_chat, collection_id, folder_rel, len(body_raw)))
+                "INSERT INTO documents (name, path, kind, folder, size, status)"
+                " VALUES (?,?,'library',?,?,'queued')",
+                (name, str(dest), folder_rel, len(body_raw)))
             conn.commit()
             doc_id = cur.lastrowid
         finally:
@@ -9157,14 +8904,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"ok": True, "doc_id": doc_id})
 
     def rag_import_ep(self, ctx: dict, lang: str, body: dict) -> None:
-        """POST /api/rag/import (admin only, small JSON body {path, chat|collection}): Weg B
+        """POST /api/rag/import (admin only, small JSON body {path, folder}): Weg B
         (Idee 23b, 18.12.) - ein Ordnerpfad vom Server-PC wird hier durchlaufen und jedes
-        erlaubte Dokument wird in die Bibliothek kopiert (Chat-Ordner oder Sammlung), die
-        Unterordner-Struktur bleibt wie beim Weg-A-Ordner-Upload erhalten. Es wird nichts
-        durch den Browser hochgeladen: die Dateien bleiben am PC. Grenzen: nur erlaubte
+        erlaubte Dokument wird in die EINE gemeinsame Bibliothek kopiert; die
+        Unterordner-Struktur bleibt erhalten, das optionale 'folder' ist ein Themen-
+        Unterordner. Es wird nichts durch den Browser hochgeladen: die Dateien bleiben
+        am PC. Jede Kopie merkt sich ihre Quelle (source + source_mtime), damit ein
+        spaeterer Bibliotheks-Scan weiss, was unveraendert ist. Grenzen: nur erlaubte
         Endungen, Pro-Datei-Limit (max_upload_mb), RAG_IMPORT_MAX_FILES Stueck, keine
         symlinks. Antwort: {ok, imported, skipped, failed, doc_ids} - die UI pollt die
-        Dokument-Status wie bei Weg A."""
+        Dokument-Status."""
         if not RAG_ON:
             self.send_json(403, {"ok": False, "code": "rag_off",
                                  "message": tr("Die Bibliothek ist nicht eingerichtet (config: chat.rag).", lang)})
@@ -9182,40 +8931,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "code": "bad_path",
                                  "message": tr("Ordner nicht gefunden.", lang)})
             return
-        chat_q = str(body.get("chat") or "").strip()
-        col_q = str(body.get("collection") or "").strip()
-        if bool(chat_q) == bool(col_q):     # genau ein Ziel, gleiche Regel wie upload
-            self.send_json(400, {"ok": False, "code": "bad_target",
-                                 "message": tr("Ziel fehlt: genau eines von chat oder collection.", lang)})
-            return
-        kind, owner_chat, collection_id = "chat", "", None
-        if chat_q:
-            if not chat_id_ok(chat_q):
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            chat = chat_load(chat_q)
-            if chat is None:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            folder = rag_chat_folder(chat)
-            owner_chat = chat_q
-        else:
-            kind = "collection"
-            try:
-                collection_id = int(col_q)
-            except ValueError:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            rag_db_init()
-            conn = rag_db_conn()
-            try:
-                crow = conn.execute("SELECT name FROM collections WHERE id=?", (collection_id,)).fetchone()
-            finally:
-                conn.close()
-            if crow is None:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            folder = rag_collection_folder(str(crow["name"]))
+        thema = _rag_safe_relpath(str(body.get("folder") or ""))
         files, skipped = rag_import_scan(src, RAG_MAX_UPLOAD_MB * 1024 * 1024)
         imported = failed = 0
         doc_ids: list[int] = []
@@ -9224,21 +8940,23 @@ class Handler(BaseHTTPRequestHandler):
         try:
             for p, rel in files:
                 try:
-                    base_dir = folder
-                    if rel:                          # Unterordner wie bei Weg A anlegen
-                        base_dir = folder.joinpath(*rel.split("/"))
+                    base_dir = RAG_LIB_DIR.joinpath(*thema.split("/")) if thema else RAG_LIB_DIR
+                    if rel:                          # Unterordner-Struktur aus dem Scan
+                        base_dir = base_dir.joinpath(*rel.split("/"))
                     base_dir.mkdir(parents=True, exist_ok=True)
                     name = rag_doc_safe_name(p.name)
                     dest = _rag_free_path(base_dir, name)
                     shutil.copyfile(p, dest)
                     size = dest.stat().st_size
+                    st = p.stat()
+                    folder_rel = _rag_safe_relpath((thema + "/" + rel) if thema else rel)
                 except OSError:
                     failed += 1
                     continue
                 cur = conn.execute(
-                    "INSERT INTO documents (name, path, kind, owner_chat, collection_id, folder, size, status)"
-                    " VALUES (?,?,?,?,?,?,?,'queued')",
-                    (name, str(dest), kind, owner_chat, collection_id, rel, size))
+                    "INSERT INTO documents (name, path, kind, folder, size, source, source_mtime, status)"
+                    " VALUES (?,?,'library',?,?,?,?, 'queued')",
+                    (name, str(dest), folder_rel, size, str(p), st.st_mtime))
                 doc_ids.append(cur.lastrowid)
                 imported += 1
             conn.commit()
@@ -9252,9 +8970,9 @@ class Handler(BaseHTTPRequestHandler):
                              "failed": failed, "doc_ids": doc_ids})
 
     def rag_link_ep(self, ctx: dict, lang: str, body: dict) -> None:
-        """POST /api/rag/link (admin only, small JSON body {url, chat|collection}): download
-        ONE public page and store it as an .html document in the library (Idee 24c, 17.12.).
-        Target rules are the same as upload (chat XOR collection); the index worker extracts
+        """POST /api/rag/link (admin only, small JSON body {url, folder}): download ONE
+        public page and store it as an .html document in the ONE shared library (Weg B,
+        18.12.); the optional 'folder' is a theme subfolder. The index worker extracts
         the visible text with the HTML extractor in rag.py."""
         if not RAG_ON:
             self.send_json(403, {"ok": False, "code": "rag_off",
@@ -9265,40 +8983,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"ok": False, "code": "bad_url",
                                  "message": tr(_RAG_URL_ERRORS[err], lang)})
             return
-        chat_q = str(body.get("chat") or "").strip()
-        col_q = str(body.get("collection") or "").strip()
-        if bool(chat_q) == bool(col_q):     # exactly one target required
-            self.send_json(400, {"ok": False, "code": "bad_target",
-                                 "message": tr("Ziel fehlt: genau eines von chat oder collection.", lang)})
-            return
-        kind, owner_chat, collection_id = "chat", "", None
-        if chat_q:
-            if not chat_id_ok(chat_q):
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            chat = chat_load(chat_q)
-            if chat is None:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            folder = rag_chat_folder(chat)
-            owner_chat = chat_q
-        else:
-            kind = "collection"
-            try:
-                collection_id = int(col_q)
-            except ValueError:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            rag_db_init()
-            conn = rag_db_conn()
-            try:
-                crow = conn.execute("SELECT name FROM collections WHERE id=?", (collection_id,)).fetchone()
-            finally:
-                conn.close()
-            if crow is None:
-                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
-                return
-            folder = rag_collection_folder(str(crow["name"]))
+        thema = _rag_safe_relpath(str(body.get("folder") or ""))
         try:
             data = rag_url_fetch(clean)
         except RagHelperError as e:
@@ -9316,8 +9001,11 @@ class Handler(BaseHTTPRequestHandler):
         if not rag_doc_ext_ok(name):
             name = (name[:115].rstrip(".") + ".html")[:120]
         try:
-            folder.mkdir(parents=True, exist_ok=True)
-            dest = _rag_free_path(folder, name)
+            base_dir = RAG_LIB_DIR
+            if thema:
+                base_dir = base_dir.joinpath(*thema.split("/"))
+            base_dir.mkdir(parents=True, exist_ok=True)
+            dest = _rag_free_path(base_dir, name)
             dest.write_bytes(data)
         except OSError:
             log_action(f"rag_link: schreiben fehlgeschlagen ({name})")
@@ -9328,9 +9016,9 @@ class Handler(BaseHTTPRequestHandler):
         conn = rag_db_conn()
         try:
             cur = conn.execute(
-                "INSERT INTO documents (name, path, kind, owner_chat, collection_id, size, status)"
-                " VALUES (?,?,?,?,?,?, 'queued')",
-                (name, str(dest), kind, owner_chat, collection_id, len(data)))
+                "INSERT INTO documents (name, path, kind, folder, size, status)"
+                " VALUES (?,?,'library',?,?,'queued')",
+                (name, str(dest), thema, len(data)))
             conn.commit()
             doc_id = cur.lastrowid
         finally:
@@ -9338,6 +9026,160 @@ class Handler(BaseHTTPRequestHandler):
         log_action(f"rag_link: {name} queued ({len(data)} Bytes)")
         rag_index_enqueue(doc_id)
         self.send_json(200, {"ok": True, "doc_id": doc_id})
+
+    def rag_scan_ep(self, ctx: dict, lang: str, body: dict) -> None:
+        """POST /api/rag/scan (admin only, small JSON body {path}): der Scan-Knopf des
+        Bibliotheks-Blocks (Weg B, 18.12.) - vergleicht einen Ordner vom PC mit der
+        Bibliothek, OHNE etwas zu kopieren. Ein Dokument gilt als unveraendert, wenn die
+        Bibliothek seinen Quelle-Pfad kennt und Groesse und Aenderungszeit noch passen;
+        andere Groesse oder eine neuere Zeit macht es zu 'geaendert' (die UI fragt
+        einmal fuer den ganzen Stapel); eine unbekannte Quelle ist 'neu' (gleicher Name
+        in einem anderen Ordner ist einfach eine andere Datei, nie eine Frage).
+        Antwort: {ok, total, new, changed, unchanged, skipped}."""
+        if not RAG_ON:
+            self.send_json(403, {"ok": False, "code": "rag_off",
+                                 "message": tr("Die Bibliothek ist nicht eingerichtet (config: chat.rag).", lang)})
+            return
+        raw = str(body.get("path") or "").strip()
+        if not raw:
+            self.send_json(400, {"ok": False, "code": "bad_path",
+                                 "message": tr("Bitte einen Ordnerpfad angeben.", lang)})
+            return
+        try:
+            src = Path(raw).expanduser().resolve()
+        except (OSError, ValueError):
+            src = None
+        if src is None or not src.is_dir():
+            self.send_json(400, {"ok": False, "code": "bad_path",
+                                 "message": tr("Ordner nicht gefunden.", lang)})
+            return
+        files, skipped = rag_import_scan(src, RAG_MAX_UPLOAD_MB * 1024 * 1024)
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            known = {str(r["source"]): (int(r["size"]), float(r["source_mtime"] or 0))
+                     for r in conn.execute(
+                         "SELECT source, size, source_mtime FROM documents"
+                         " WHERE source<>''").fetchall()}
+        finally:
+            conn.close()
+        new = changed = unchanged = 0
+        for p, _rel in files:
+            try:
+                st = p.stat()
+            except OSError:
+                skipped += 1
+                continue
+            old = known.get(str(p))
+            if old is None:
+                new += 1
+            elif old[0] != st.st_size or abs(old[1] - st.st_mtime) > 0.001:
+                changed += 1
+            else:
+                unchanged += 1
+        self.send_json(200, {"ok": True, "total": len(files), "new": new,
+                             "changed": changed, "unchanged": unchanged,
+                             "skipped": skipped})
+
+    def rag_scan_import_ep(self, ctx: dict, lang: str, body: dict) -> None:
+        """POST /api/rag/scan-import (admin only, small JSON body {path, folder, changed}):
+        die zweite Haelfte des Scan-Knopfs - kopiert jede neue Datei und (wenn 'changed'
+        nicht false ist) jede geaenderte Datei des Ordners in die Bibliothek und stellt
+        sie zum Indexieren an; unveraenderte Dateien werden still uebersprungen. Neue
+        Dateien landen immer ohne Rueckfrage in der Bibliothek; 'changed: false' laesst
+        die UI-Entscheidung "Nein" zu den geaenderten Dateien zu - sie zaehlen dann zu
+        'declined'. Eine geaenderte Datei ueberschreibt ihre Bibliothekskopie an ihrer
+        Stelle (gleiche Zeile, gleicher Pfad); eine neue Datei landet unter der
+        Bibliothekswurzel (oder im gewaehlten Themen-Ordner) mit ihrer Scan-Unterordner-
+        Struktur. Antwort: {ok, imported, unchanged, declined, skipped, failed, doc_ids}
+        - die UI zeigt den Fortschritt wie beim Stapel-Upload."""
+        if not RAG_ON:
+            self.send_json(403, {"ok": False, "code": "rag_off",
+                                 "message": tr("Die Bibliothek ist nicht eingerichtet (config: chat.rag).", lang)})
+            return
+        raw = str(body.get("path") or "").strip()
+        if not raw:
+            self.send_json(400, {"ok": False, "code": "bad_path",
+                                 "message": tr("Bitte einen Ordnerpfad angeben.", lang)})
+            return
+        try:
+            src = Path(raw).expanduser().resolve()
+        except (OSError, ValueError):
+            src = None
+        if src is None or not src.is_dir():
+            self.send_json(400, {"ok": False, "code": "bad_path",
+                                 "message": tr("Ordner nicht gefunden.", lang)})
+            return
+        thema = _rag_safe_relpath(str(body.get("folder") or ""))
+        # 'changed: false' = die UI-Entscheidung "Nein" zu den geaenderten Dateien.
+        changed_ok = body.get("changed") is not False
+        files, skipped = rag_import_scan(src, RAG_MAX_UPLOAD_MB * 1024 * 1024)
+        imported = unchanged = declined = failed = 0
+        doc_ids: list[int] = []
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            for p, rel in files:
+                try:
+                    st = p.stat()
+                except OSError:
+                    failed += 1
+                    continue
+                row = conn.execute(
+                    "SELECT id, path, size, source_mtime FROM documents WHERE source=?",
+                    (str(p),)).fetchone()
+                if (row is not None and int(row["size"]) == st.st_size
+                        and abs(float(row["source_mtime"] or 0) - st.st_mtime) <= 0.001):
+                    unchanged += 1
+                    continue
+                if row is not None and not changed_ok:
+                    declined += 1      # bekannt, aber geaendert - und die UI hat "Nein" gesagt
+                    continue
+                try:
+                    if row is not None:
+                        # geaendert: die Bibliothekskopie an ihrer Stelle ueberschreiben,
+                        # die Zeile bleibt dieselbe (der Worker ersetzt die Index-Chunks)
+                        dest = Path(str(row["path"]))
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(p, dest)
+                        size = dest.stat().st_size
+                        doc_id = int(row["id"])
+                        conn.execute(
+                            "UPDATE documents SET size=?, source_mtime=?,"
+                            " status='queued', error='' WHERE id=?",
+                            (size, st.st_mtime, doc_id))
+                    else:
+                        base_dir = RAG_LIB_DIR
+                        if thema:
+                            base_dir = base_dir.joinpath(*thema.split("/"))
+                        if rel:
+                            base_dir = base_dir.joinpath(*rel.split("/"))
+                        base_dir.mkdir(parents=True, exist_ok=True)
+                        name = rag_doc_safe_name(p.name)
+                        dest = _rag_free_path(base_dir, name)
+                        shutil.copyfile(p, dest)
+                        size = dest.stat().st_size
+                        folder_rel = _rag_safe_relpath((thema + "/" + rel) if thema else rel)
+                        cur = conn.execute(
+                            "INSERT INTO documents (name, path, kind, folder, size, source, source_mtime, status)"
+                            " VALUES (?,?,'library',?,?,?,?, 'queued')",
+                            (name, str(dest), folder_rel, size, str(p), st.st_mtime))
+                        doc_id = int(cur.lastrowid)
+                except OSError:
+                    failed += 1
+                    continue
+                doc_ids.append(doc_id)
+                imported += 1
+            conn.commit()
+        finally:
+            conn.close()
+        for doc_id in doc_ids:
+            rag_index_enqueue(doc_id)
+        log_action(f"rag_scan: {imported} uebernommen, {unchanged} unveraendert, "
+                   f"{declined} abgelehnt, {skipped} uebersprungen, {failed} fehlgeschlagen ({src})")
+        self.send_json(200, {"ok": True, "imported": imported, "unchanged": unchanged,
+                             "declined": declined, "skipped": skipped,
+                             "failed": failed, "doc_ids": doc_ids})
 
     def chat_settings_ep(self, body: dict, ctx: dict, lang: str) -> None:
         """POST /api/chat/settings (admin only): the gear's chat settings (personal standard
@@ -9740,7 +9582,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, {"ok": True, "chat": c,
                                  "attachments": chat_attach_list(cid)})
-        elif path in ("/api/rag/status", "/api/rag/collections", "/api/rag/docs"):
+        elif path in ("/api/rag/status", "/api/rag/docs", "/api/rag/topics"):
             # knowledge library reads (admin only; the family filter comes with the search, T5)
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
@@ -9756,15 +9598,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json(404, {"ok": False, "message": "not_found"})
                 else:
                     self.send_json(200, {"ok": True, "doc": d})
-            elif path == "/api/rag/collections":
-                self.send_json(200, {"ok": True, "collections": rag_collections_list()})
+            elif path == "/api/rag/topics":
+                # Weg B (18.12.): die Themen-Unterordner der Bibliothek fuer Upload und Scan
+                self.send_json(200, {"ok": True, "topics": rag_topics_list()})
             else:
-                chat_f = (q.get("chat") or [""])[0].strip()
-                try:
-                    col_f = int((q.get("collection") or [""])[0])
-                except ValueError:
-                    col_f = None
-                self.send_json(200, {"ok": True, "docs": rag_docs_list(chat_f, col_f)})
+                self.send_json(200, {"ok": True, "docs": rag_docs_list()})
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
@@ -10121,10 +9959,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif not c.get("title"):
                         c["title"] = (_chat_msg_text(msgs[0]).strip()[:60] if msgs else "") or "Chat"
                     c["system_prompt"] = str(body.get("system_prompt") or "")[:4000]
-                    if "rag_scope" in body:
-                        # gear "Bibliothek" (plan T5): per-chat narrowing of the search;
-                        # absent from the body -> keep what the chat stored already
-                        c["rag_scope"] = rag_scope_norm(body.get("rag_scope"))
+                    # Weg B (18.12.): der Chat-Scope entfaellt - die gemeinsame
+                    # Bibliothek wird immer ganz durchsucht. Ein alter rag_scope-
+                    # Schluessel darf stillschweigend raus.
+                    c.pop("rag_scope", None)
                     c["updated"] = now_str()
                     try:
                         chat_save(c)
@@ -10197,9 +10035,9 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             self.rag_import_ep(ctx, lang, body)
             return
-        if path in ("/api/rag/collections", "/api/rag/collections/rename",
-                    "/api/rag/collections/delete", "/api/rag/share",
-                    "/api/rag/docs/delete", "/api/rag/docs/rename"):
+        if path in ("/api/rag/scan", "/api/rag/scan-import"):
+            # Weg B scan button (18.12.): compare a PC folder with the library, then
+            # copy the new/changed files in - admin only, small JSON bodies
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
@@ -10209,19 +10047,22 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             if not isinstance(body, dict):
                 body = {}
-            if path == "/api/rag/collections":
-                res = rag_collection_save(body.get("name"))
-            elif path == "/api/rag/collections/rename":
-                try:
-                    res = rag_collection_save(body.get("name"), int(body.get("id")))
-                except (TypeError, ValueError):
-                    res = {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
-            elif path == "/api/rag/collections/delete":
-                try:
-                    res = rag_collection_delete(int(body.get("id")))
-                except (TypeError, ValueError):
-                    res = {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
-            elif path == "/api/rag/docs/delete":
+            if path == "/api/rag/scan":
+                self.rag_scan_ep(ctx, lang, body)
+            else:
+                self.rag_scan_import_ep(ctx, lang, body)
+            return
+        if path in ("/api/rag/share", "/api/rag/docs/delete", "/api/rag/docs/rename"):
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            if path == "/api/rag/docs/delete":
                 # 18.12., Punkt 4: ein einzelnes Dokument löschen (Zeile + Datei + Index-Chunks)
                 try:
                     res = rag_doc_delete(int(body.get("doc")))

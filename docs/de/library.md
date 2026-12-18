@@ -1,9 +1,11 @@
 # Bibliothek (lokales RAG)
 
 Die Bibliothek ist ein **nur für Admins** optionaler Dokumentenspeicher mit
-lokaler Suche (RAG). Sie ergänzt die Anhänge des Chats (Limit 2,5 MB): Alles
-Größere — und ganze Ordner — liegen hier, und Fragen im Chat durchsuchen sie
-automatisch. Die Chat-Seite ist unter [Chat](chat.md).
+lokaler Suche (RAG). Sie ist **eine gemeinsame Ablage für alle Chats**: Jeder
+Chat durchsucht sie vollständig; Unterordner sind Themen. Die Dateien liegen
+unter `data\rag\bibliothek`. Sie ergänzt die Anhänge des Chats (Limit 2,5 MB):
+Alles Größere — und ganze Ordner — liegen hier. Die Chat-Seite ist unter
+[Chat](chat.md).
 
 Verwandte Seiten: [Chat](chat.md) · [Einrichtung](setup.md) ·
 [Konfiguration](configuration.md)
@@ -13,13 +15,15 @@ Verwandte Seiten: [Chat](chat.md) · [Einrichtung](setup.md) ·
 Dokumente über dem Anhang-Limit von 2,5 MB (`.txt`, `.md`, `.docx`, `.pdf`,
 `.htm`, `.html`) werden nicht mehr abgelehnt, wenn die Bibliothek aktiv ist —
 sie landen stattdessen dort, mit Fortschritt und Status-Chip (wartet → wird
-indexiert → bereit; Standard-Limit 100 MB pro Dokument). Ein Knopf „Vom
-PC-Pfad" (nur Admin) importiert einen ganzen Ordner statt hochzuladen: Pfad
-eintippen, der Server durchläuft ihn und kopiert die erlaubten Dokumente
-selbst — Unterordner bleiben erhalten, symlinks und versteckte Dateien werden
-ignoriert, höchstens 200 Dateien pro Import. In der Bibliothek lassen sich
-Dokumente umbenennen und löschen; Umbenennen ändert nur den Anzeige-Namen in
-der Datenbank — die Datei auf der Platte behält ihren Namen.
+indexiert → bereit; Standard-Limit 100 MB pro Dokument). Upload und PC-Import
+können ein Thema wählen: einen Unterordner der Bibliothek, bei Bedarf neu
+angelegt. Ein Knopf „Vom PC-Pfad" (nur Admin) importiert einen ganzen Ordner
+statt hochzuladen: Pfad eintippen, der Server durchläuft ihn und kopiert die
+erlaubten Dokumente selbst — Unterordner bleiben erhalten (tiefstens 8
+Ebenen), symlinks und versteckte Dateien werden ignoriert, höchstens 200
+Dateien pro Import. In der Bibliothek lassen sich Dokumente umbenennen und
+löschen; Umbenennen ändert nur den Anzeige-Namen in der Datenbank — die Datei
+auf der Platte behält ihren Namen.
 
 ## Fotos und Scans: Texterkennung (OCR)
 
@@ -53,12 +57,30 @@ Loopback- und Link-Local-Adressen ab — ein SSRF-Schutz); der Download selbst
 läuft über `rag_url_fetch` mit Größen-Limit. Neuer Endpunkt `POST
 /api/rag/link`.
 
+## RAG aktualisieren: ein Ordner-Scan (nur Admin)
+
+Der RAG-Block im Zahnrad-Menü hat den Knopf „RAG aktualisieren". Er
+vergleicht einen Ordner vom PC mit der Bibliothek — in zwei Schritten. Zuerst
+zählt der Scan nur (neu, geändert, unverändert), ohne etwas zu kopieren. Gibt
+es geänderte Dateien, fragt die UI einmal für den ganzen Stapel: „N geänderte
+Dateien — alle neu einlesen?" Mit Ja werden sie neu eingelesen, mit Nein
+bleibt, was in der Bibliothek liegt. Danach kopiert der zweite Schritt jede
+neue Datei (immer ohne Rückfrage) und bei Ja auch jede geänderte Datei in die
+Bibliothek; unveränderte Dateien werden still übersprungen. Eine geänderte
+Datei überschreibt ihre Bibliothekskopie an ihrer Stelle — gleicher Eintrag,
+gleicher Pfad. Neue Dateien landen unter der Bibliothekswurzel oder im
+gewählten Thema, ihre Scan-Unterordner-Struktur bleibt erhalten. Dieselbe
+Datei am selben PC-Pfad ist dieselbe Datei; derselbe Name in einem anderen
+Ordner ist eine neue Datei. Limits wie beim Import: erlaubte Endungen,
+Pro-Datei-Limit, höchstens 200 Dateien, Tiefe 8, keine symlinks. Der
+Index-Fortschritt läuft wie beim Stapel-Upload („Dokument X von Y").
+
 ## Suche: Vektorsuche plus Stichwort-Netz
 
 Indexiert wird alles lokal — eigene venv, Einbettungs-Modell auf der CPU (die
 GPU bleibt frei), abgelegt in `data/rag.sqlite3` — und Fragen im Chat
 durchsuchen die Bibliothek automatisch; jeder Treffer zieht eine ehrliche
-Quellen-Zeile (Sammlung oder Chat-Ordner, Dokument, Seite) in den Kontext mit.
+Quellen-Zeile (Thema, Dokument, Seite) in den Kontext mit.
 Eine Frage trifft jetzt auch die Textbausteine **wortgleich** (18.12.): ein
 Sicherheitsnetz für Fachbegriffe und Fehler-Codes, die das Einbettungs-Modell
 schlecht einordnet („Antastzyklus"). Deutsche und englische Füllwörter zählen
@@ -73,8 +95,8 @@ wird.
 ## Familien-Geräte
 
 Familien-Geräte sehen nur Dokumente, die ausdrücklich für alle freigegeben
-sind (der Freischalt-Schalter pro Dokument im Eintrag „Bibliothek" im
-Zahnrad-Menü).
+sind (der Freischalt-Schalter pro Dokument im Dialog „Bibliothek" — Zahnrad-
+Menü → RAG).
 
 ## Einrichtung (einmalig)
 

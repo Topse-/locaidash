@@ -629,6 +629,9 @@ a.menu-item{text-decoration:none}
               <label class="chk gear-chk"><input type="checkbox" id="chatCjk"> <span data-i18n="chat_cjk">CJK-Filter</span></label>
               <label class="chk gear-chk"><input type="checkbox" id="chatFolge"> <span data-i18n="chat_folge">Folgefragen</span></label>
               <label class="chk gear-chk"><input type="checkbox" id="chatAcOn"> <span data-i18n="chat_ac">Autocomplete</span></label>
+              <!-- Weg B (18.12.): der RAG-Schalter wandert aus der Aktionszeile hierher
+                   unter "Modi" - daneben bleiben die beiden Bibliotheks-Regler. -->
+              <label class="chk gear-chk" id="chatRagRow"><input type="checkbox" id="chatRagOn" checked> <span data-i18n="chat_rag_on">RAG</span></label>
               <label class="chk gear-chk" id="chatRagOnlyRow"><input type="checkbox" id="chatRagOnly"> <span data-i18n="chat_rag_only">Nur aus der Bibliothek antworten</span></label>
               <label class="chk gear-chk" id="chatQuellenRow"><input type="checkbox" id="chatQuellen"> <span data-i18n="chat_quellen">Antworten mit Quellenangabe</span></label>
             </div>
@@ -647,8 +650,16 @@ a.menu-item{text-decoration:none}
                 <div class="fold-inner">
                     <button class="btn sm" type="button" id="chatFolder" data-admin="1" data-i18n="chat_folder">Chat-Ordner</button>
                     <button class="btn sm" type="button" id="chatPin" data-i18n="chat_pin">Anheften</button>
-                    <button class="btn sm" type="button" id="chatRag" data-admin="1" data-i18n="chat_rag">Bibliothek</button>
                     <button class="btn sm" type="button" id="chatSearch" data-i18n="chat_search">Suchen</button>
+                </div>
+            </details>
+            <!-- Weg B (18.12.): eigener RAG-Block - Bibliotheks-Verwaltung (Dialog mit
+                 Dateiliste, Upload, Themen) + der Scan-Knopf "RAG aktualisieren". -->
+            <details class="gear-fold">
+                <summary><span class="fold-label" data-i18n="chat_gear_rag">RAG</span></summary>
+                <div class="fold-inner">
+                    <button class="btn sm" type="button" id="chatRag" data-admin="1" data-i18n="chat_rag">Bibliothek</button>
+                    <button class="btn sm" type="button" id="chatRagScan" data-admin="1" data-i18n="chat_rag_scan">RAG aktualisieren</button>
                 </div>
             </details>
             <div class="sep"></div>
@@ -698,7 +709,6 @@ a.menu-item{text-decoration:none}
           <select class="chat-pick" id="chatPick" data-admin="1" data-i18n-title="chat_pick" title="Datei aus dem Chat-Ordner" aria-label="Datei" hidden></select>
           <button class="btn sm chat-refresh" type="button" id="chatRefresh" data-i18n-title="chat_refresh">⟳</button>
           <label class="chk" id="chatWebRow"><input type="checkbox" id="chatWeb" checked> <span data-i18n="chat_web">Websuche</span></label>
-          <label class="chk" id="chatRagRow"><input type="checkbox" id="chatRagOn" checked> <span data-i18n="chat_rag_on">RAG</span></label>
         </div>
       </div>
       <div class="banner b-warn" id="chatWebHint" hidden><div class="txt" id="chatWebHintTxt"></div></div>
@@ -1034,7 +1044,7 @@ const I18N = {
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
   history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen.",
   tab_engines:"Engines",tab_services:"Dienste",tab_chat:"Chat",tab_history:"Verlauf + Protokoll",
-  chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",c_chat_del_rag:"Diesen Chat wirklich löschen? Der Wissens-Ordner mit den großen Dokumenten wird dann ebenfalls gelöscht.",chat_sys:"Prompt",
+  chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
   chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_rag_on:"RAG",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_rag_only:"Nur aus der Bibliothek antworten",chat_quellen:"Antworten mit Quellenangabe",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",chat_refresh:"Mit anderen Geräten synchronisieren",chat_pin:"Anheften",chat_unpin:"Losheften",chat_ctx_n:"{n} Nachrichten",
   chat_disabled:"Chat ist auf diesem Gerät nicht freigegeben. Ein Admin kann es am PC unter „Geräte“ erlauben.",
@@ -1043,7 +1053,7 @@ const I18N = {
     chat_bg_run:"Verbindung unterbrochen — die Antwort läuft im Hintergrund weiter …",
     chat_bg_done:"Antwort im Hintergrund fertig.",chat_bg_err:"Die Hintergrund-Antwort endete mit einem Fehler.",
   chat_mem_title:"Memory",chat_mem_hint:"Prüfen, anpassen, speichern – ein bis zwei Sätze.",chat_sum_hint:"Tippen für die ganze Zusammenfassung",
-  chat_img_big:"Bild zu groß (max. 2,5 MB).",chat_img_small:"Bild verkleinert für den Upload.",chat_img_work:"Bild verkleinern …",chat_share_copy:"Als Text kopiert.",chat_gear:"Menü",chat_gear_modes:"Modi",chat_gear_basis:"Basis",chat_gear_manage:"Verwalten",chat_gear_status_prompt:"Prompt gesetzt",chat_suggest_lab:"Meintest du:",chat_folge:"Folgefragen",chat_folge_lab:"Folgefragen:",
+  chat_img_big:"Bild zu groß (max. 2,5 MB).",chat_img_small:"Bild verkleinert für den Upload.",chat_img_work:"Bild verkleinern …",chat_share_copy:"Als Text kopiert.",chat_gear:"Menü",chat_gear_modes:"Modi",chat_gear_basis:"Basis",chat_gear_manage:"Verwalten",chat_gear_rag:"RAG",chat_gear_status_prompt:"Prompt gesetzt",chat_suggest_lab:"Meintest du:",chat_folge:"Folgefragen",chat_folge_lab:"Folgefragen:",
   chat_ac:"Autocomplete",chat_ac_list:"Sammlung",chat_ac_empty_list:"Noch keine Einträge. Eine Frage mit dem Stern an der Frage sammeln oder die Zeile „Neu anlegen“ im Vorschlagsmenü tippen.",
   chat_ac_new:"Neu anlegen: ",chat_ac_star:"In die Sammlung aufnehmen",chat_ac_star_on:"Schon in der Sammlung",
   chat_ac_edit:"Eintrag bearbeiten",chat_ac_edited:"Eintrag geändert.",chat_ac_del_q:"Eintrag aus der Sammlung löschen?",
@@ -1072,8 +1082,9 @@ const I18N = {
    chat_mic_denied:"Mikrofon nicht freigegeben.",chat_mic_missing:"Spracherkennung ist nicht eingerichtet.",
    chat_rag:"Bibliothek",
    chat_rag_hint:"Große Dokumente (PDF, TXT, MD, DOCX, HTM, HTML) und Bilder werden lokal indexiert; Bilder liest eine Texterkennung (OCR). Fragen im Chat nutzen sie automatisch.",
-   chat_rag_chat:"Dieser Chat",chat_rag_cols:"Sammlungen",chat_rag_orphans:"Ohne Sammlung",
-   chat_rag_new_ph:"Neue Sammlung …",chat_rag_new:"Anlegen",chat_rag_upload:"Hochladen",
+   chat_rag_upload:"Hochladen",
+   chat_rag_topic:"Thema",chat_rag_topic_root:"Bibliothek (ohne Thema)",
+   chat_rag_topic_new:"Neues Thema …",chat_rag_topic_ph:"Name des neuen Themas:",
    chat_rag_dir:"Ordner laden",
    chat_rag_path:"Vom PC-Pfad",chat_rag_path_q:"Ordnerpfad auf diesem PC eingeben",
    chat_rag_path_need:"Bitte einen Ordnerpfad eingeben.",chat_rag_path_prog:"Importiere …",
@@ -1081,11 +1092,17 @@ const I18N = {
    chat_rag_path_done:"{imported} Dokumente importiert, {skipped} übersprungen.",
    chat_rag_path_fail_n:"{failed} Dateien ließen sich nicht kopieren.",
    chat_rag_path_fail:"Import fehlgeschlagen.",
+   chat_rag_scan:"RAG aktualisieren",chat_rag_scan_run:"Scan läuft …",
+   chat_rag_scan_path_q:"Ordnerpfad auf diesem PC für den Scan:",
+   chat_rag_scan_result:"Scan: {new} neu, {changed} geändert, {unchanged} unverändert.",
+   chat_rag_scan_changed_q:"{n} geänderte Dateien — alle neu einlesen?",
+   chat_rag_scan_declined:"{n} Dateien nicht neu eingelesen.",
+   chat_rag_scan_fail:"Scan fehlgeschlagen.",
+   chat_rag_scan_done:"{imported} Dateien neu eingelesen, {unchanged} unverändert.",
+   chat_rag_doc_prog:"Dokument {done} von {total} …",
    chat_rag_link:"Link laden",chat_rag_link_ph:"https:// …",
    chat_rag_link_need:"Bitte einen Link eingeben.",chat_rag_link_prog:"lädt Seite …",
    chat_rag_link_queued:"Link angenommen — wird indexiert …",chat_rag_link_fail:"Link konnte nicht geladen werden.",
-   chat_rag_rename_ph:"Neuer Name der Sammlung:",
-   chat_rag_col_del_q:"Sammlung „{name}“ löschen? Die Dokumente bleiben in der Bibliothek (ohne Sammlung).",
    chat_rag_empty:"Noch keine Dokumente.",
    chat_rag_share:"für alle freigeben",
    chat_rag_st_queued:"wartet",chat_rag_st_indexing:"wird indexiert …",chat_rag_st_ready:"bereit",chat_rag_st_error:"Fehler",
@@ -1099,8 +1116,6 @@ const I18N = {
    chat_rag_batch_index:"Bibliothek: {ready}/{total} indexiert …",
    chat_rag_batch_done_ok:"Bibliothek: alle {ready} Dokumente bereit.",
    chat_rag_batch_done_err:"Bibliothek: {ready} bereit, {err} mit Fehler.",
-   chat_rag_scope_lab:"Dieser Chat durchsucht:",chat_rag_scope_all:"Nichts markiert = alle Sammlungen. Dokumente dieses Chats zählen immer.",
-   chat_rag_col_saved:"Sammlung gespeichert.",chat_rag_col_del:"Sammlung gelöscht.",chat_rag_need_name:"Bitte einen Namen eingeben.",
     chat_rag_doc_renamed:"Dokument umbenannt.",chat_rag_doc_del:"Dokument gelöscht.",
     chat_rag_doc_del_q:"Dokument „{name}“ löschen? Datei und Index-Einträge werden entfernt.",
     chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
@@ -1163,7 +1178,7 @@ const I18N = {
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
   history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired.",
   tab_engines:"Engines",tab_services:"Services",tab_chat:"Chat",tab_history:"History + Logs",
-  chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",c_chat_del_rag:"Really delete this chat? The knowledge folder with the large documents is deleted too.",chat_sys:"Prompt",
+  chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
   chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_rag_on:"RAG",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_rag_only:"Answer from library only",chat_quellen:"Cite sources",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",chat_refresh:"Sync with other devices",chat_pin:"Pin",chat_unpin:"Unpin",chat_ctx_n:"{n} messages",
   chat_disabled:"Chat is not enabled on this device. An admin can enable it on the PC under “Devices”.",
@@ -1172,7 +1187,7 @@ const I18N = {
     chat_bg_run:"Connection lost — the answer continues in the background …",
     chat_bg_done:"Background answer finished.",chat_bg_err:"The background answer ended with an error.",
   chat_mem_title:"Memory",chat_mem_hint:"Check, adjust, save – one or two sentences.",chat_sum_hint:"Tap for the full summary",
-  chat_img_big:"Image too large (max. 2.5 MB).",chat_img_small:"Image resized for upload.",chat_img_work:"Resizing image …",chat_share_copy:"Copied as text.",chat_gear:"Menu",chat_gear_modes:"Modes",chat_gear_basis:"Basics",chat_gear_manage:"Manage",chat_gear_status_prompt:"Prompt set",chat_suggest_lab:"Did you mean:",chat_folge:"Follow-ups",chat_folge_lab:"Follow-ups:",
+  chat_img_big:"Image too large (max. 2.5 MB).",chat_img_small:"Image resized for upload.",chat_img_work:"Resizing image …",chat_share_copy:"Copied as text.",chat_gear:"Menu",chat_gear_modes:"Modes",chat_gear_basis:"Basics",chat_gear_manage:"Manage",chat_gear_rag:"RAG",chat_gear_status_prompt:"Prompt set",chat_suggest_lab:"Did you mean:",chat_folge:"Follow-ups",chat_folge_lab:"Follow-ups:",
   chat_ac:"Autocomplete",chat_ac_list:"Collection",chat_ac_empty_list:"No entries yet. Save a question with the star on it, or tap the \"Save new\" row in the suggestion menu.",
   chat_ac_new:"Save new: ",chat_ac_star:"Add to collection",chat_ac_star_on:"Already in the collection",
   chat_ac_edit:"Edit entry",chat_ac_edited:"Entry changed.",chat_ac_del_q:"Delete this entry from the collection?",
@@ -1201,8 +1216,9 @@ const I18N = {
    chat_mic_denied:"Microphone not allowed.",chat_mic_missing:"Speech recognition is not set up.",
    chat_rag:"Library",
    chat_rag_hint:"Large documents (PDF, TXT, MD, DOCX, HTM, HTML) and images are indexed locally; images are read with OCR. Questions in the chat use them automatically.",
-   chat_rag_chat:"This chat",chat_rag_cols:"Collections",chat_rag_orphans:"Without collection",
-   chat_rag_new_ph:"New collection …",chat_rag_new:"Create",chat_rag_upload:"Upload",
+   chat_rag_upload:"Upload",
+   chat_rag_topic:"Theme",chat_rag_topic_root:"Library (no theme)",
+   chat_rag_topic_new:"New theme …",chat_rag_topic_ph:"Name of the new theme:",
    chat_rag_dir:"Fetch folder",
    chat_rag_path:"From PC path",chat_rag_path_q:"Enter a folder path on this PC",
    chat_rag_path_need:"Please enter a folder path.",chat_rag_path_prog:"Importing …",
@@ -1210,11 +1226,17 @@ const I18N = {
    chat_rag_path_done:"{imported} documents imported, {skipped} skipped.",
    chat_rag_path_fail_n:"{failed} files could not be copied.",
    chat_rag_path_fail:"Import failed.",
+   chat_rag_scan:"Refresh RAG",chat_rag_scan_run:"Scanning …",
+   chat_rag_scan_path_q:"Folder path on this PC to scan:",
+   chat_rag_scan_result:"Scan: {new} new, {changed} changed, {unchanged} unchanged.",
+   chat_rag_scan_changed_q:"{n} changed files — re-import all?",
+   chat_rag_scan_declined:"{n} files not re-imported.",
+   chat_rag_scan_fail:"Scan failed.",
+   chat_rag_scan_done:"Re-imported {imported} files, {unchanged} unchanged.",
+   chat_rag_doc_prog:"Document {done} of {total} …",
    chat_rag_link:"Fetch link",chat_rag_link_ph:"https:// …",
    chat_rag_link_need:"Please enter a link.",chat_rag_link_prog:"loading page …",
    chat_rag_link_queued:"Link accepted — indexing …",chat_rag_link_fail:"Could not load the link.",
-   chat_rag_rename_ph:"New name for the collection:",
-   chat_rag_col_del_q:"Delete collection “{name}”? The documents stay in the library (without a collection).",
    chat_rag_empty:"No documents yet.",
    chat_rag_share:"release for everyone",
    chat_rag_st_queued:"queued",chat_rag_st_indexing:"indexing …",chat_rag_st_ready:"ready",chat_rag_st_error:"error",
@@ -1228,9 +1250,7 @@ const I18N = {
    chat_rag_batch_index:"Library: {ready}/{total} indexed …",
    chat_rag_batch_done_ok:"Library: all {ready} documents ready.",
    chat_rag_batch_done_err:"Library: {ready} ready, {err} failed.",
-   chat_rag_scope_lab:"This chat searches:",chat_rag_scope_all:"Nothing marked = all collections. This chat's own documents always count.",
-   chat_rag_col_saved:"Collection saved.",chat_rag_col_del:"Collection deleted.",chat_rag_need_name:"Please enter a name.",
-    chat_rag_doc_renamed:"Document renamed.",chat_rag_doc_del:"Document deleted.",
+   chat_rag_doc_renamed:"Document renamed.",chat_rag_doc_del:"Document deleted.",
     chat_rag_doc_del_q:"Delete document “{name}”? The file and its index entries will be removed.",
     chat_rag_doc_rename_ph:"New name for this document:",
     chat_rag_sum:"Library: {n} documents · {mb} MB",
@@ -3505,7 +3525,7 @@ $("chatFolder").addEventListener("click", async () => {
 $("chatDel").addEventListener("click", async () => {
   if (chatCtrl || !chatCur) return;
   // with the knowledge library on, deleting the chat deletes its folder of large documents too (plan T6/T7)
-  if (!confirm(t(!chatFam && CHAT.rag ? "c_chat_del_rag" : "c_chat_del"))) return;
+  if (!confirm(t("c_chat_del"))) return;   // Weg B (18.12.): die gemeinsame Bibliothek bleibt immer
   const id = chatCur.id;
   if (chatFam) chatFamDelete(id);
   else {
@@ -3821,14 +3841,18 @@ $("chatPrint").addEventListener("click", () => {
 });
 $("chatShare").addEventListener("click", () => { $("chatGearMenu").hidden = true; chatShare(); });
 
-// ===== "Bibliothek" / knowledge library (plan T7) =====
+// ===== "Bibliothek" / knowledge library (Weg B, 18.12.) =====
 // Self-contained block: the panel markup (#chatRagWrap, #chatRagChips) and this code move
-// together. Glue elsewhere stays minimal: the gear item #chatRag, one call in chatAttachFile
-// (chatRagBig), the "rag" branch in chatEvent, Escape closing and chatRagChipsClear() in
-// chatOpen/chatReset. All library endpoints are admin-only; family never sees the panel.
-let chatRagCols = [];      // last loaded collections
-let chatRagDocs = [];      // last loaded documents
-let chatRagPending = null; // {collection: id} while the file picker is open (null = this chat)
+// together. Glue elsewhere stays minimal: the gear items #chatRag/#chatRagScan (RAG fold),
+// one call in chatAttachFile (chatRagBig), the "rag" branch in chatEvent, Escape closing
+// and chatRagChipsClear() in chatOpen/chatReset. All library endpoints are admin-only;
+// family never sees the panel. Weg B: EINE gemeinsame Bibliothek (data/rag/bibliothek)
+// fuer alle Chats - keine Sammlungen, keine Chat-Ordner; Upload/Link/Pfad/Scan koennen
+// ein Thema (Unterordner) waehlen. Der Scan-Knopf vergleicht einen PC-Ordner mit der
+// Bibliothek und liest Neues/Geaendertes wieder ein.
+let chatRagDocs = [];        // last loaded documents (the whole library)
+let chatRagTopics = [];      // last loaded theme subfolders
+let chatRagTopic = "";       // selected theme in the dialog ("" = library root)
 
 function chatRagChipsClear(){ const box = $("chatRagChips"); while (box.firstChild) box.removeChild(box.firstChild); }
 function chatRagStKey(status){
@@ -3844,10 +3868,12 @@ function chatRagSizeTxt(bytes){
 }
 async function chatRagLoad(){
   try {
-    const rc = await api("/api/rag/collections");
+    const rt = await api("/api/rag/topics");
     const rd = await api("/api/rag/docs");
-    chatRagCols = (rc.ok && rc.collections) || [];
+    chatRagTopics = (rt.ok && rt.topics) || [];
     chatRagDocs = (rd.ok && rd.docs) || [];
+    // eine Themen-Auswahl, die es nicht mehr gibt, faellt zurueck auf die Wurzel
+    if (chatRagTopic && chatRagTopics.indexOf(chatRagTopic) < 0) chatRagTopic = "";
   } catch(e) { /* keep the last state; the panel stays usable */ }
 }
 function chatRagDocRow(d, sub){
@@ -3886,38 +3912,39 @@ function chatRagDocRow(d, sub){
   row.appendChild(ren); row.appendChild(del);
   return row;
 }
-function chatRagColRow(c){
-  const row = document.createElement("div"); row.className = "rag-row";
-  const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = c.name;
-  const cnt = document.createElement("span"); cnt.className = "ragst"; cnt.textContent = String(c.docs || 0);
-  const up = document.createElement("button"); up.type = "button"; up.className = "btn sm"; up.textContent = t("chat_rag_upload");
-  up.addEventListener("click", () => { chatRagPending = {collection: c.id}; $("chatRagFile").click(); });
-  const dir = document.createElement("button"); dir.type = "button"; dir.className = "btn sm"; dir.textContent = t("chat_rag_dir");
-  dir.addEventListener("click", () => { chatRagPending = {collection: c.id}; $("chatRagDir").click(); });
-  const impPath = document.createElement("button"); impPath.type = "button"; impPath.className = "btn sm"; impPath.textContent = t("chat_rag_path");
-  impPath.addEventListener("click", () => chatRagImportPath({collection: c.id}));   // Weg B (Idee 23b)
-  const rn = document.createElement("button"); rn.type = "button"; rn.className = "btn sm"; rn.textContent = t("chat_rename");
-  rn.addEventListener("click", async () => {
-    const name = (prompt(t("chat_rag_rename_ph"), c.name) || "").trim().slice(0, 80);
-    if (!name || name === c.name) return;
-    const r = await api("/api/rag/collections/rename", {id: c.id, name: name});
-    if (r.ok) msg(t("chat_rag_col_saved"), true); else msg(r.message || t("chat_rag_need_name"), false);
-    await chatRagLoad(); chatRagRender();
+// Themen-Auswahl im Dialog (Weg B): ein Select mit der Bibliothekswurzel, den vorhandenen
+// Themen-Unterordnern und dem Eintrag "Neues Thema ...". Der gewaehlte Name landet als
+// 'folder'-Parameter bei Upload/Link/Ordner-Import/Scan - der Server legt den Unterordner
+// beim ersten Dokument an. Es gibt keine eigene Themen-Verwaltung: ein Thema ohne
+// Dokument taucht nicht auf.
+function chatRagTopicRow(){
+  const row = document.createElement("div"); row.className = "rag-new";
+  const lb = document.createElement("span"); lb.className = "ragst"; lb.textContent = t("chat_rag_topic");
+  const sel = document.createElement("select"); sel.id = "chatRagTopicSel";
+  const opt = (val, txt) => { const o = document.createElement("option"); o.value = val; o.textContent = txt; sel.appendChild(o); };
+  opt("", t("chat_rag_topic_root"));
+  chatRagTopics.forEach(tp => opt(tp, tp.split("/").join(" › ")));
+  opt("__new__", t("chat_rag_topic_new"));
+  sel.value = chatRagTopic;
+  if (sel.value !== chatRagTopic) { sel.value = ""; chatRagTopic = ""; }   // unbekannt -> Wurzel
+  sel.addEventListener("change", () => {
+    if (sel.value === "__new__") {
+      const name = (prompt(t("chat_rag_topic_ph"), "") || "").trim().slice(0, 80);
+      if (!name) { sel.value = chatRagTopic; return; }
+      chatRagTopic = name;
+      // noch ohne Dokument: das Thema erscheint erst nach dem ersten Upload hier
+      if (chatRagTopics.indexOf(name) < 0) opt(name, name.split("/").join(" › "));
+      sel.value = name;
+      return;
+    }
+    chatRagTopic = sel.value;
   });
-  const del = document.createElement("button"); del.type = "button"; del.className = "btn sm"; del.textContent = t("chat_del");
-  del.addEventListener("click", async () => {
-    if (!confirm(t("chat_rag_col_del_q", {name: c.name}))) return;
-    const r = await api("/api/rag/collections/delete", {id: c.id});
-    if (r.ok) msg(t("chat_rag_col_del"), true); else msg(r.message || "", false);
-    await chatRagLoad(); chatRagRender();
-  });
-  row.appendChild(nm); row.appendChild(cnt); row.appendChild(up); row.appendChild(dir); row.appendChild(impPath); row.appendChild(rn); row.appendChild(del);
+  row.appendChild(lb); row.appendChild(sel);
   return row;
 }
 function chatRagRender(){
   const body = $("chatRagBody");
-  const keepNew = $("chatRagNew") ? $("chatRagNew").value : "";   // do not lose a typed name on re-render
-  const keepLink = $("chatRagLinkInp") ? $("chatRagLinkInp").value : "";   // same for a typed link (Idee 24c)
+  const keepLink = $("chatRagLinkInp") ? $("chatRagLinkInp").value : "";   // einen getippten Link bei Re-Render nicht verlieren (Idee 24c)
   const keepScroll = body.scrollTop;                             // Live-Aktualisierung darf nicht nach oben springen (17.12.)
   while (body.firstChild) body.removeChild(body.firstChild);
   const sec = label => { const s = document.createElement("div"); s.className = "rag-sec"; s.textContent = label; body.appendChild(s); };
@@ -3938,79 +3965,30 @@ function chatRagRender(){
       groups.get(k).forEach(d => body.appendChild(chatRagDocRow(d, subBase)));
     });
   };
-  // 1) this chat: its documents, the upload + folder buttons, the link fetch (Idee 24c) and the search narrowing
-  if (chatCur) {
-    sec(t("chat_rag_chat"));
-    const upRow = document.createElement("div"); upRow.className = "rag-row";
-    const up = document.createElement("button"); up.type = "button"; up.className = "btn sm"; up.textContent = t("chat_rag_upload");
-    up.addEventListener("click", () => { chatRagPending = null; $("chatRagFile").click(); });
-    const dir = document.createElement("button"); dir.type = "button"; dir.className = "btn sm"; dir.textContent = t("chat_rag_dir");
-    dir.addEventListener("click", () => { chatRagPending = null; $("chatRagDir").click(); });
-    // Weg B (Idee 23b, 18.12.): Ordnerpfad vom PC - der Server kopiert die Dateien selbst
-    const impPath = document.createElement("button"); impPath.type = "button"; impPath.className = "btn sm"; impPath.textContent = t("chat_rag_path");
-    impPath.addEventListener("click", () => chatRagImportPath(null));
-    upRow.appendChild(up); upRow.appendChild(dir); upRow.appendChild(impPath); body.appendChild(upRow);
-    const linkRow = document.createElement("div"); linkRow.className = "rag-new";
-    const linkInp = document.createElement("input"); linkInp.id = "chatRagLinkInp"; linkInp.type = "text"; linkInp.placeholder = t("chat_rag_link_ph");
-    const linkBtn = document.createElement("button"); linkBtn.type = "button"; linkBtn.className = "btn sm"; linkBtn.textContent = t("chat_rag_link");
-    const addLink = () => chatRagAddLink(linkInp.value, null);
-    linkBtn.addEventListener("click", addLink);
-    linkInp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addLink(); } });
-    linkRow.appendChild(linkInp); linkRow.appendChild(linkBtn); body.appendChild(linkRow);
-    if (keepLink) linkInp.value = keepLink;
-    const mine = chatRagDocs.filter(d => d.kind === "chat" && d.owner_chat === chatCur.id);
-    if (!mine.length) note(t("chat_rag_empty")); else docRows(mine, false);
-    if (chatRagCols.length) {
-      sec(t("chat_rag_scope_lab"));
-      const scopeCols = (chatCur.rag_scope && chatCur.rag_scope.collections) || [];
-      chatRagCols.forEach(c => {
-        const lb = document.createElement("label"); lb.className = "rag-row";
-        const cb = document.createElement("input"); cb.type = "checkbox"; cb.className = "rag-scope-cb"; cb.value = c.id;
-        cb.checked = scopeCols.indexOf(c.id) >= 0;
-        cb.addEventListener("change", chatRagScopeSave);
-        lb.appendChild(cb); lb.appendChild(document.createTextNode(" " + c.name));
-        body.appendChild(lb);
-      });
-      note(t("chat_rag_scope_all"));
-    }
-  }
-  // 2) collections: create, then list with rename/delete/upload
-  sec(t("chat_rag_cols"));
-  const newRow = document.createElement("div"); newRow.className = "rag-new";
-  const inp = document.createElement("input"); inp.id = "chatRagNew"; inp.type = "text"; inp.placeholder = t("chat_rag_new_ph");
-  const add = document.createElement("button"); add.type = "button"; add.className = "btn sm"; add.textContent = t("chat_rag_new");
-  const addCol = async () => {
-    const name = inp.value.trim();
-    if (!name) { msg(t("chat_rag_need_name"), false); return; }
-    const r = await api("/api/rag/collections", {name: name});
-    if (!r.ok) { msg(r.message || t("chat_rag_need_name"), false); return; }
-    await chatRagLoad(); chatRagRender();
-  };
-  add.addEventListener("click", addCol);
-  inp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addCol(); } });
-  newRow.appendChild(inp); newRow.appendChild(add); body.appendChild(newRow);
-  if (keepNew) inp.value = keepNew;
-  if (!chatRagCols.length) note(t("chat_rag_empty"));
-  chatRagCols.forEach(c => {
-    body.appendChild(chatRagColRow(c));
-    docRows(chatRagDocs.filter(d => d.kind === "collection" && d.collection_id === c.id), true);
-  });
-  // 3) documents without a collection (e.g. left behind when a collection was deleted)
-  const orphans = chatRagDocs.filter(d => d.kind === "collection" && !d.collection_id);
-  if (orphans.length) { sec(t("chat_rag_orphans")); docRows(orphans, false); }
+  // Weg B (18.12.): EINE gemeinsame Bibliothek fuer alle Chats - keine Chat- und
+  // Sammlungs-Bereiche mehr. Themenwahl, dann die Sammel-Knoepfe (Upload, Ordner,
+  // PC-Pfad, Link) und darunter die ganze Dateiliste.
+  body.appendChild(chatRagTopicRow());
+  const upRow = document.createElement("div"); upRow.className = "rag-row";
+  const up = document.createElement("button"); up.type = "button"; up.className = "btn sm"; up.textContent = t("chat_rag_upload");
+  up.addEventListener("click", () => $("chatRagFile").click());
+  const dir = document.createElement("button"); dir.type = "button"; dir.className = "btn sm"; dir.textContent = t("chat_rag_dir");
+  dir.addEventListener("click", () => $("chatRagDir").click());
+  // Weg B (Idee 23b, 18.12.): Ordnerpfad vom PC - der Server kopiert die Dateien selbst
+  const impPath = document.createElement("button"); impPath.type = "button"; impPath.className = "btn sm"; impPath.textContent = t("chat_rag_path");
+  impPath.addEventListener("click", () => chatRagImportPath());
+  upRow.appendChild(up); upRow.appendChild(dir); upRow.appendChild(impPath); body.appendChild(upRow);
+  const linkRow = document.createElement("div"); linkRow.className = "rag-new";
+  const linkInp = document.createElement("input"); linkInp.id = "chatRagLinkInp"; linkInp.type = "text"; linkInp.placeholder = t("chat_rag_link_ph");
+  const linkBtn = document.createElement("button"); linkBtn.type = "button"; linkBtn.className = "btn sm"; linkBtn.textContent = t("chat_rag_link");
+  const addLink = () => chatRagAddLink(linkInp.value);
+  linkBtn.addEventListener("click", addLink);
+  linkInp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); addLink(); } });
+  linkRow.appendChild(linkInp); linkRow.appendChild(linkBtn); body.appendChild(linkRow);
+  if (keepLink) linkInp.value = keepLink;
+  // 2) die ganze Bibliothek - gruppiert nach Themen-Unterordner ('folder' liefert der Server)
+  if (!chatRagDocs.length) note(t("chat_rag_empty")); else docRows(chatRagDocs, false);
   body.scrollTop = keepScroll;
-}
-async function chatRagScopeSave(){
-  if (!chatCur) return;
-  const cols = [];
-  $("chatRagBody").querySelectorAll(".rag-scope-cb:checked").forEach(cb => cols.push(Number(cb.value)));
-  const scope = {collections: cols, docs: (chatCur.rag_scope && chatCur.rag_scope.docs) || []};
-  // /save overwrites messages/title/system_prompt too, so send the current state back (like chatSys)
-  const r = await api("/api/chats/" + encodeURIComponent(chatCur.id) + "/save",
-    {messages: chatCur.messages || [], title: chatCur.title || "",
-     system_prompt: chatCur.system_prompt || "", rag_scope: scope});
-  if (r.ok && r.chat) chatCur = r.chat;
-  else if (r.code === "busy") msg(r.message, false);
 }
 // Fortschritts-Balken im Bibliotheks-Dialog (17.12.): der Dialog verdeckt den Chat-
 // Bereich, deshalb spiegeln Einzel-Upload und Stapel ihren Stand hier ebenfalls.
@@ -4020,27 +3998,18 @@ function chatRagBatchShow(frac, txt){
   $("ragBatchBar").style.width = Math.max(0, Math.min(100, Math.round(100 * (frac || 0)))) + "%";
   $("ragBatchTxt").textContent = txt || "";
 }
-// Large-document upload (plan T7): raw body with progress, then a status chip that polls
-// /api/rag/status until the index worker is done. toCollection {collection: id} uploads into
-// a collection; without it the file goes to the current chat - and a chat is created first
-// (titled after the document) when none is open, because the endpoint needs an existing chat.
-async function chatRagUploadFile(f, toCollection){
+// Large-document upload (Weg B): raw body with progress, then a status chip that polls
+// /api/rag/status until the index worker is done. Jede Datei landet in der gemeinsamen
+// Bibliothek; waehlt der Dialog ein Thema, geht sie in dessen Unterordner ('folder').
+async function chatRagUploadFile(f){
   if (!f || !f.size) return;
-  const colId = toCollection && toCollection.collection;
-  if (!colId && !chatCur) {
-    const title = ((f.name || "").replace(/\.[^.]+$/, "").trim().slice(0, 80)) || (f.name || "Chat");
-    const r = await api("/api/chats", {title: title, first: ""});
-    if (!r.ok || !r.chat) { msg(t("chat_rag_up_fail"), false); return; }
-    chatCur = r.chat;
-    await chatLoadList(); renderChatTabs(); chatRenderLog();
-  }
   const chip = document.createElement("div"); chip.className = "chat-doc-chip";
   const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = f.name;
   const st = document.createElement("span"); st.className = "ragst"; st.textContent = t("chat_rag_prog", {p: 0});
   chip.appendChild(nm); chip.appendChild(st);
   $("chatRagChips").appendChild(chip);
   let url = "/api/rag/upload?name=" + encodeURIComponent(f.name || "dokument");
-  url += colId ? "&collection=" + encodeURIComponent(colId) : "&chat=" + encodeURIComponent(chatCur.id);
+  if (chatRagTopic) url += "&folder=" + encodeURIComponent(chatRagTopic);
   const xhr = new XMLHttpRequest();
   xhr.open("POST", url);
   xhr.setRequestHeader("X-CSRF-Token", BOOT.csrf);
@@ -4072,16 +4041,14 @@ function chatRagPoll(docId, chip, st){
     }
   }, 2000);
 }
-// Link-Abruf (Idee 24c, 17.12.): eine oeffentliche Seite -> .html-Dokument in der Bibliothek.
-// Gleiche Ziel-Regeln wie der Upload: ohne Sammlung landet der Link im aktuellen Chat (es
-// wird erst ein Chat angelegt, wenn keiner offen ist). Der Server prueft die Adresse
-// (nur http/https, oeffentliche IPs), laadt sie und gibt doc_id zurueck -> der poll
-// zeigt den Index-Stand wie bei jedem anderen Dokument auch.
-async function chatRagAddLink(url, toCollection){
+// Link-Abruf (Idee 24c, 17.12.): eine oeffentliche Seite -> .html-Dokument in der
+// gemeinsamen Bibliothek (Weg B: Thema-Unterordner waahlbar wie beim Upload). Der Server
+// prueft die Adresse (nur http/https, oeffentliche IPs), laadt sie und gibt doc_id
+// zurueck -> der poll zeigt den Index-Stand wie bei jedem anderen Dokument auch.
+async function chatRagAddLink(url){
   url = (url || "").trim();
   if (!url) { msg(t("chat_rag_link_need"), false); return; }
   if (!/^https?:\/\//i.test(url)) url = "https://" + url;   // ohne Schema: https annehmen
-  const colId = toCollection && toCollection.collection;
   let title = t("chat_rag_link");
   try {
     const u = new URL(url);
@@ -4089,19 +4056,13 @@ async function chatRagAddLink(url, toCollection){
     title = (decodeURIComponent(last).replace(/\.(htm|html)$/i, "").trim().slice(0, 80))
             || (u.hostname || "").slice(0, 80) || title;
   } catch(e) { /* Eingabe bleibt fuer den Server; Titel faellt auf den Knopftext zurueck */ }
-  if (!colId && !chatCur) {
-    const r = await api("/api/chats", {title: title, first: ""});
-    if (!r.ok || !r.chat) { msg(t("chat_rag_up_fail"), false); return; }
-    chatCur = r.chat;
-    await chatLoadList(); renderChatTabs(); chatRenderLog();
-  }
   const chip = document.createElement("div"); chip.className = "chat-doc-chip";
   const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = title;
   const st = document.createElement("span"); st.className = "ragst"; st.textContent = t("chat_rag_link_prog");
   chip.appendChild(nm); chip.appendChild(st);
   $("chatRagChips").appendChild(chip);
   const body = {url: url};
-  if (colId) body.collection = colId; else body.chat = chatCur.id;
+  if (chatRagTopic) body.folder = chatRagTopic;
   const r = await api("/api/rag/link", body);
   if (!r.ok) {
     chip.classList.add("err");
@@ -4118,24 +4079,15 @@ async function chatRagAddLink(url, toCollection){
 // Weg B (Idee 23b, 18.12.): Ordnerpfad vom PC. Der Admin gibt den Pfad ein, der Server
 // durchlaeuft den Ordner am PC und kopiert die erlaubten Dokumente selbst in die
 // Bibliothek - kein Browser-Upload, keine Upload-Grenzen, Unterordner bleiben erhalten.
-async function chatRagImportPath(toCollection){
+// Neue Dateien landen in der Bibliothekswurzel oder - wenn gewaehlt - im Thema-Ordner.
+async function chatRagImportPath(){
   const path = (prompt(t("chat_rag_path_q"), "") || "").trim();
   if (!path) { msg(t("chat_rag_path_need"), false); return; }
-  const colId = toCollection && toCollection.collection;
-  if (!colId && !chatCur) {
-    // wie bei Weg A: ohne offenen Chat heisst der neue Chat nach dem Wurzelordner
-    const parts = path.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
-    const title = ((parts.length ? parts[parts.length - 1] : "") || "Chat").slice(0, 80);
-    const r = await api("/api/chats", {title: title, first: ""});
-    if (!r.ok || !r.chat) { msg(t("chat_rag_up_fail"), false); return; }
-    chatCur = r.chat;
-    await chatLoadList(); renderChatTabs(); chatRenderLog();
-  }
   const chip = document.createElement("div"); chip.className = "chat-doc-chip";
   const st = document.createElement("span"); st.className = "ragst"; st.textContent = t("chat_rag_path_prog");
   chip.appendChild(st); $("chatRagChips").appendChild(chip);
   const body = {path: path};
-  if (colId) body.collection = colId; else body.chat = chatCur.id;
+  if (chatRagTopic) body.folder = chatRagTopic;
   const r = await api("/api/rag/import", body);
   if (!r.ok) {
     chip.classList.add("err");
@@ -4196,24 +4148,13 @@ function chatRagDirFolder(f){
 // Batch upload (Idee 22, 17.12.): viele Dateien auf einmal. Laeuft der Reihe nach durch
 // den vorhandenen Einzel-Dokument-Endpunkt (der Server nimmt ein Dokument pro Anfrage),
 // ein Sammel-Chip statt eines pro Datei, danach ein gemeinsamer Index-Poll.
-// Kommt aus einer Ordnerauswahl (Idee 23), bleibt die Unterordner-Struktur erhalten.
-async function chatRagUploadBatch(files, toCollection){
+// Kommt aus einer Ordnerauswahl (Idee 23), bleibt die Unterordner-Struktur erhalten;
+// Weg B (18.12.): alle Dateien landen in der Bibliothek, im gewaehlten Themen-Ordner.
+async function chatRagUploadBatch(files){
   const ok = []; let skip = 0;
   files.forEach(f => { if (/\.(txt|md|docx|pdf|html|htm|jpe?g|png|webp|bmp|gif)$/i.test(f.name || "")) ok.push(f); else skip++; });
   if (!ok.length) { msg(t("chat_rag_batch_ext"), false); return; }
   if (skip) msg(t("chat_rag_batch_skip", {n: skip}), false);
-  const colId = toCollection && toCollection.collection;
-  if (!colId && !chatCur) {
-    // Bei einer Ordnerauswahl heisst der Chat nach dem Wurzelordner (Idee 23), sonst
-    // nach der ersten Datei wie bisher.
-    const rootName = String(ok[0].webkitRelativePath || "").split("/").filter(Boolean)[0] || "";
-    const title = ((rootName || (ok[0].name || "").replace(/\.[^.]+$/, "").trim()).slice(0, 80)) || (ok[0].name || "Chat");
-    const r = await api("/api/chats", {title: title, first: ""});
-    if (!r.ok || !r.chat) { msg(t("chat_rag_up_fail"), false); return; }
-    chatCur = r.chat;
-    await chatLoadList(); renderChatTabs(); chatRenderLog();
-  }
-  const chatId = chatCur ? chatCur.id : null;
   const chip = document.createElement("div"); chip.className = "chat-doc-chip";
   const st = document.createElement("span"); st.className = "ragst";
   chip.appendChild(st); $("chatRagChips").appendChild(chip);
@@ -4226,10 +4167,10 @@ async function chatRagUploadBatch(files, toCollection){
   };
   updUp();
   for (const f of ok) {
-    const fld = chatRagDirFolder(f);      // '' bei einfachem Upload, sonst der Unterordnerpfad
+    // Thema + Unterordner aus der Ordnerauswahl zu einem Pfad verbinden ('' = Bibliothekswurzel)
+    const fld = [chatRagTopic, chatRagDirFolder(f)].filter(Boolean).join("/");
     let url = "/api/rag/upload?name=" + encodeURIComponent(f.name || "dokument");
     if (fld) url += "&folder=" + encodeURIComponent(fld);
-    url += colId ? "&collection=" + encodeURIComponent(colId) : "&chat=" + encodeURIComponent(chatId);
     const r = await new Promise(resolve => {
       const xhr = new XMLHttpRequest();
       xhr.open("POST", url);
@@ -4281,7 +4222,7 @@ async function chatRagUploadBatch(files, toCollection){
     if (!$("chatRagWrap").hidden) chatRagLoad().then(chatRagRender);
   }, 5000);
 }
-function chatRagBig(f){ chatRagUploadFile(f, null); }   // glue name used by chatAttachFile
+function chatRagBig(f){ chatRagUploadFile(f); }   // glue name used by chatAttachFile
 async function chatRagOpen(){
   if (!CHAT.rag) return;
   $("chatRagWrap").hidden = false;
@@ -4289,28 +4230,103 @@ async function chatRagOpen(){
   chatRagRender();
 }
 $("chatRag").addEventListener("click", () => { $("chatGearMenu").hidden = true; chatRagOpen(); });
-// Bibliothek aus -> kein Knopf (Idee 21, 17.12.): ein Knopf, der still nichts
+// Bibliothek aus -> keine Knöpfe (Idee 21, 17.12.): ein Knopf, der still nichts
 // tut, verwirrt. chatRagOpen() hat denselben Schalter noch als Sicherheitsnetz.
-if (!CHAT.rag) $("chatRag").hidden = true;
+if (!CHAT.rag) { $("chatRag").hidden = true; $("chatRagScan").hidden = true; }
 $("chatRagX").addEventListener("click", () => { $("chatRagWrap").hidden = true; $("ragBatchProg").hidden = true; });
 $("chatRagWrap").addEventListener("click", e => { if (e.target === $("chatRagWrap")) { $("chatRagWrap").hidden = true; $("ragBatchProg").hidden = true; } });
 $("chatRagFile").addEventListener("change", () => {
   const fs = Array.from($("chatRagFile").files || []);
   $("chatRagFile").value = "";
-  const target = chatRagPending; chatRagPending = null;
   if (!fs.length) return;
-  if (fs.length === 1) { chatRagUploadFile(fs[0], target); return; }
-  chatRagUploadBatch(fs, target);   // Idee 22: viele Dateien auf einmal
+  if (fs.length === 1) { chatRagUploadFile(fs[0]); return; }
+  chatRagUploadBatch(fs);   // Idee 22: viele Dateien auf einmal
 });
 // Ordnerauswahl (Idee 23): alles landet in der Stapelfunktion - die Unterordner-Pfade
 // haengen an den Dateien und der Server baut die Struktur in der Ablage nach.
 $("chatRagDir").addEventListener("change", () => {
   const fs = Array.from($("chatRagDir").files || []);
   $("chatRagDir").value = "";
-  const target = chatRagPending; chatRagPending = null;
   if (!fs.length) return;
-  chatRagUploadBatch(fs, target);
+  chatRagUploadBatch(fs);
 });
+
+// ---- Scan "RAG aktualisieren" (Weg B, 18.12.) ----
+// Zweischritt: POST /api/rag/scan zaehlt nur (neu/geaendert/unveraendert/uebersprungen),
+// ohne etwas zu kopieren. Bei geaenderten Dateien fragt die UI einmal fuer den ganzen
+// Stapel ("Ja/Nein"); neue Dateien kommen immer ohne Rueckfrage. Danach kopiert
+// POST /api/rag/scan-import Neues (und bei Ja auch die Geaenderten) in die Bibliothek.
+// Der Index-Fortschritt laeuft wie beim Stapel-Upload: Chip + "Dokument X von Y".
+async function chatRagScan(){
+  if (!CHAT.rag) return;
+  const path = (prompt(t("chat_rag_scan_path_q"), "") || "").trim();
+  if (!path) return;
+  let sc;
+  try { sc = await api("/api/rag/scan", {path: path}); } catch(e) { msg(t("chat_rag_scan_fail"), false); return; }
+  if (!sc.ok) { msg(sc.message || t("chat_rag_scan_fail"), false); return; }
+  msg(t("chat_rag_scan_result", {new: sc.new, changed: sc.changed, unchanged: sc.unchanged}), true);
+  const toImport = Number(sc.new || 0) + Number(sc.changed || 0);
+  if (!toImport) return;
+  let changedOk = true;
+  if (Number(sc.changed || 0) > 0) {
+    changedOk = !!confirm(t("chat_rag_scan_changed_q", {n: sc.changed}));
+    if (!changedOk && !Number(sc.new || 0)) {   // "Nein" und nichts Neues -> ganz ohne Import
+      msg(t("chat_rag_scan_declined", {n: sc.changed}), false);
+      return;
+    }
+  }
+  const chip = document.createElement("div"); chip.className = "chat-doc-chip";
+  const st = document.createElement("span"); st.className = "ragst"; st.textContent = t("chat_rag_scan_run");
+  chip.appendChild(st); $("chatRagChips").appendChild(chip);
+  const body = {path: path, changed: changedOk};
+  if (chatRagTopic) body.folder = chatRagTopic;
+  const r = await api("/api/rag/scan-import", body);
+  if (!r.ok) {
+    chip.classList.add("err");
+    st.textContent = r.message || t("chat_rag_scan_fail");
+    msg(r.message || t("chat_rag_scan_fail"), false);
+    return;
+  }
+  const imp = Number(r.imported || 0), unch = Number(r.unchanged || 0), fail = Number(r.failed || 0);
+  const doneTxt = () => t("chat_rag_scan_done", {imported: imp, unchanged: unch});
+  if (!imp) {
+    chip.classList.add("err");
+    st.textContent = t("chat_rag_scan_declined", {n: Number(r.declined || 0)});
+    msg(st.textContent, false);
+    return;
+  }
+  st.textContent = doneTxt();
+  if (fail) st.textContent += " " + t("chat_rag_path_fail_n", {failed: fail});
+  msg(st.textContent, !fail);
+  // Index-Fortschritt: gemeinsamer Poll (5 s), Sicherheitsdeckel 1 h
+  const ids = Array.isArray(r.doc_ids) ? r.doc_ids : [];
+  if (!ids.length) return;
+  const idSet = new Set(ids);
+  let tries = 0;
+  const timer = setInterval(async () => {
+    tries++;
+    let rd; try { rd = await api("/api/rag/docs"); } catch(e) { return; }
+    if (!rd.ok || tries > 720) { clearInterval(timer); return; }
+    let ready = 0, err = 0, pending = 0;
+    rd.docs.forEach(d => {
+      if (!idSet.has(d.id)) return;
+      if (d.status === "ready") ready++;
+      else if (d.status === "error") err++;
+      else pending++;
+    });
+    if (pending) {
+      st.textContent = doneTxt() + " " + t("chat_rag_doc_prog", {done: ready, total: ids.length});
+      if (!$("chatRagWrap").hidden) { chatRagBatchShow(ready / ids.length, st.textContent); await chatRagLoad(); chatRagRender(); }
+      return;
+    }
+    clearInterval(timer);
+    chip.classList.add(err ? "err" : "ok");
+    if (!$("chatRagWrap").hidden) chatRagBatchShow(1, st.textContent);
+    msg(st.textContent, !err);
+    if (!$("chatRagWrap").hidden) chatRagLoad().then(chatRagRender);
+  }, 5000);
+}
+$("chatRagScan").addEventListener("click", () => { $("chatGearMenu").hidden = true; chatRagScan(); });
 
 // ---- Theme (16.12.): palette (Ember/Neon) and shape (sharp/round), saved per device ----
 function applyTheme(){
