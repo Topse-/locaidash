@@ -1,14 +1,33 @@
 # Third-party notices
 
 This project contains no third-party source code, fonts, icons or CDN assets.
-Checked before the first release (2026-12-05): `ui/index.html` has no external
+Checked before the first release (2026-12-05), re-checked 2026-12-18: `ui/index.html` has no external
 script, stylesheet, font, image or URL references (it only calls its own server
 with relative paths), and `locaidash.py` imports only Python standard-library
-modules (`__future__`, `ctypes`, `datetime`, `hashlib`, `hmac`, `html`, `http`,
-`ipaddress`, `json`, `os`, `pathlib`, `re`, `secrets`, `shutil`, `ssl`,
-`subprocess`, `sys`, `threading`, `time`, `urllib`). The only outgoing HTTP
-requests go to local services on `127.0.0.1`. The badges in `docs/badges/` are
-original SVG files created for this project.
+modules (`__future__`, `array`, `base64`, `concurrent.futures`, `ctypes`,
+`datetime`, `hashlib`, `hmac`, `html`, `html.parser`, `http`, `io`, `ipaddress`,
+`json`, `os`, `pathlib`, `queue`, `re`, `secrets`, `shutil`, `socket`, `sqlite3`,
+`ssl`, `struct`, `subprocess`, `sys`, `tempfile`, `threading`, `time`, `urllib`,
+`zipfile`, `zlib`). Outbound HTTP stays local for the dashboard's own work:
+status probes, model calls and the SearXNG query go to `127.0.0.1` or the LAN
+address a service listens on. Exactly two features fetch content from the
+public internet — both only when the user triggers them, never in the
+background:
+
+1. **Web search** (chat toggle *Websuche*, `POST /api/chat/send`): the loaded
+   model first judges whether the question needs current information; when it
+   does, `chat_search_rounds` reads the top hits in full — `_chat_fetch_articles`
+   via `_chat_fetch_page_text` download the hit pages (http/https HTML/text
+   only, no PDFs, size/timeout/character caps). The *Recherche* gear toggle
+   only raises the caps (8 full texts and 24,000 characters instead of 3–5 and
+   12,000).
+2. **Fetch link** (library panel *Link laden*, admin only, `POST /api/rag/link`):
+   downloads the one entered page via `rag_url_fetch`. Every URL and every
+   redirect target passes `rag_url_check`, which accepts http/https only and
+   rejects hosts resolving to private, loopback or link-local addresses (SSRF
+   guard).
+
+The badges in `docs/badges/` are original SVG files created for this project.
 
 It uses only the Python standard library at runtime (PSF License; nothing is
 redistributed). `make-cert.ps1` calls the `openssl` binary shipped with Git for
@@ -29,7 +48,7 @@ leaves the machine. The project's own license (AGPL-3.0-only) is unaffected —
 these permissive licenses may be combined with it.
 
 The optional library feature (`templates/rag/`) indexes large documents with
-fastembed (Apache-2.0) using the multilingual-e5-small embedding model (MIT);
+fastembed (Apache-2.0) using the multilingual-e5-base embedding model (MIT);
 it pulls in ONNX Runtime (MIT), tokenizers (Apache-2.0), huggingface-hub
 (Apache-2.0) and numpy (BSD-3-Clause, whose wheels also carry small
 components under MIT/BSD-0/Zlib/CC0), and PDF text extraction uses pypdf

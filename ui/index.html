@@ -257,6 +257,18 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 .chat-actions-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
 
 .chat-input-row textarea{flex:1;min-width:160px;min-height:44px;max-height:120px;resize:vertical;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);color:var(--text);padding:10px 12px;font:inherit}
+/* Autocomplete (18.12.): Vorschläge aus eigenen Fragen + Sammlung, schwebt über dem Feld */
+.chat-ac-wrap{position:relative}
+.chat-ac{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:6;max-height:240px;overflow-y:auto;background:var(--card2);border:1px solid var(--line2);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.35);padding:4px}
+.chat-ac .ac-row{display:flex;align-items:center;gap:8px;padding:7px 9px;border-radius:calc(var(--r) - 2px);cursor:pointer}
+.chat-ac .ac-row .tx{flex:1;min-width:0;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-ac .ac-row .ct{color:var(--muted);font-size:11px}
+.chat-ac .ac-row .pen{background:none;border:0;color:var(--muted);cursor:pointer;font-size:12px;line-height:1;padding:2px}
+.chat-ac .ac-row.on{background:rgba(var(--acc-rgb),.16)}
+.chat-ac .ac-row.new .tx{color:var(--muted);font-style:italic}
+.ac-star{background:none;border:0;color:var(--muted);cursor:pointer;font-size:13px;line-height:1;padding:2px;opacity:.7}
+.ac-star.on{color:var(--cyan);opacity:1}
+body.chat-ac-off .ac-star{display:none}
 .chat-suggest{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 0 6px}
 .chat-suggest .cs-lab{font-size:12px;color:var(--muted)}
 .chat-suggest .cs-chip{border:1px solid rgba(var(--acc-rgb),.4);background:rgba(var(--acc-rgb),.12);color:var(--text);border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;font-weight:650;cursor:pointer}
@@ -365,7 +377,7 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
   body.printing-chat .cmsg{color:#14181d;background:#fff;border:1px solid #c6ced8;max-width:100%;break-inside:avoid}
   body.printing-chat .cmsg.user{background:#eef4f3}
   body.printing-chat .cmsg .who,body.printing-chat .cmsg .think{color:#5a6675}
-  body.printing-chat .cmsg .copy-btn{display:none}
+  body.printing-chat .cmsg .copy-btn,body.printing-chat .cmsg .ac-star{display:none}
   body.printing-chat .codewrap .code-copy{display:none}
   body.printing-chat .cmsg .think{border-left-color:#c6ced8}
   body.printing-chat .cmsg code{background:#eef1f4;color:#14181d}
@@ -616,6 +628,7 @@ a.menu-item{text-decoration:none}
               <label class="chk gear-chk"><input type="checkbox" id="chatAusf"> <span data-i18n="chat_ausf">Ausführlich</span></label>
               <label class="chk gear-chk"><input type="checkbox" id="chatCjk"> <span data-i18n="chat_cjk">CJK-Filter</span></label>
               <label class="chk gear-chk"><input type="checkbox" id="chatFolge"> <span data-i18n="chat_folge">Folgefragen</span></label>
+              <label class="chk gear-chk"><input type="checkbox" id="chatAcOn"> <span data-i18n="chat_ac">Autocomplete</span></label>
               <label class="chk gear-chk" id="chatRagOnlyRow"><input type="checkbox" id="chatRagOnly"> <span data-i18n="chat_rag_only">Nur aus der Bibliothek antworten</span></label>
               <label class="chk gear-chk" id="chatQuellenRow"><input type="checkbox" id="chatQuellen"> <span data-i18n="chat_quellen">Antworten mit Quellenangabe</span></label>
             </div>
@@ -626,6 +639,7 @@ a.menu-item{text-decoration:none}
                     <button class="btn sm" type="button" id="chatTemp" data-admin="1" data-i18n="chat_temp">Temperatur</button>
                     <button class="btn sm" type="button" id="chatSrc" data-admin="1" data-i18n="chat_src">Quellen</button>
                     <button class="btn sm" type="button" id="chatMemList" data-i18n="chat_mem_list">Memory</button>
+                    <button class="btn sm" type="button" id="chatPromptsList" data-i18n="chat_ac_list">Sammlung</button>
                 </div>
             </details>
             <details class="gear-fold">
@@ -669,10 +683,14 @@ a.menu-item{text-decoration:none}
         <div class="chat-ctx" id="chatCtx" hidden></div>
         <!-- Phone (Topse, 17.12.): Nachrichtefeld und Senden in eine Reihe,
              der Rest (Anhaengen, Mikro, Neu laden, Websuche) darunter -->
-        <div class="chat-input-row">
-          <textarea id="chatInput" rows="1" spellcheck="true" data-i18n-ph="chat_ph" placeholder="Nachricht …" aria-label="Chat"></textarea>
-          <button class="btn btn-cyan" type="button" id="chatSend" data-i18n="chat_send">Senden</button>
-          <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx,.pdf" hidden>
+        <div class="chat-ac-wrap">
+          <!-- Autocomplete (18.12.): das Vorschlagsmenue schwebt ueber diesem Wrap -->
+          <div class="chat-ac" id="chatAc" hidden></div>
+          <div class="chat-input-row">
+            <textarea id="chatInput" rows="1" spellcheck="true" data-i18n-ph="chat_ph" placeholder="Nachricht …" aria-label="Chat"></textarea>
+            <button class="btn btn-cyan" type="button" id="chatSend" data-i18n="chat_send">Senden</button>
+            <input type="file" id="chatFile" accept="image/*,.txt,.md,.docx,.pdf" hidden>
+          </div>
         </div>
         <div class="chat-actions-row">
           <button class="btn sm chat-plus" type="button" id="chatImg" data-i18n-title="chat_attach" title="Foto oder Datei anhängen">+</button>
@@ -792,6 +810,16 @@ a.menu-item{text-decoration:none}
     <div class="cmore-list" id="chatMemListBox"></div>
     <div class="dlg-btns">
       <button class="btn" type="button" id="chatMemListX" data-i18n="chat_more_close">Schließen</button>
+    </div>
+  </div>
+</div>
+<!-- Prompt collection dialog (Autocomplete, 18.12.): all entries with edit + delete -->
+<div class="dlg-wrap" id="chatAcListWrap" hidden>
+  <div class="dlg cmore" role="dialog" aria-modal="true" aria-labelledby="chatAcListT">
+    <h3 id="chatAcListT" data-i18n="chat_ac_list">Sammlung</h3>
+    <div class="cmore-list" id="chatAcListBox"></div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="chatAcListX" data-i18n="chat_more_close">Schließen</button>
     </div>
   </div>
 </div>
@@ -1016,6 +1044,9 @@ const I18N = {
     chat_bg_done:"Antwort im Hintergrund fertig.",chat_bg_err:"Die Hintergrund-Antwort endete mit einem Fehler.",
   chat_mem_title:"Memory",chat_mem_hint:"Prüfen, anpassen, speichern – ein bis zwei Sätze.",chat_sum_hint:"Tippen für die ganze Zusammenfassung",
   chat_img_big:"Bild zu groß (max. 2,5 MB).",chat_img_small:"Bild verkleinert für den Upload.",chat_img_work:"Bild verkleinern …",chat_share_copy:"Als Text kopiert.",chat_gear:"Menü",chat_gear_modes:"Modi",chat_gear_basis:"Basis",chat_gear_manage:"Verwalten",chat_gear_status_prompt:"Prompt gesetzt",chat_suggest_lab:"Meintest du:",chat_folge:"Folgefragen",chat_folge_lab:"Folgefragen:",
+  chat_ac:"Autocomplete",chat_ac_list:"Sammlung",chat_ac_empty_list:"Noch keine Einträge. Eine Frage mit dem Stern an der Frage sammeln oder die Zeile „Neu anlegen“ im Vorschlagsmenü tippen.",
+  chat_ac_new:"Neu anlegen: ",chat_ac_star:"In die Sammlung aufnehmen",chat_ac_star_on:"Schon in der Sammlung",
+  chat_ac_edit:"Eintrag bearbeiten",chat_ac_edited:"Eintrag geändert.",chat_ac_del_q:"Eintrag aus der Sammlung löschen?",
   chat_mem_ph:"Kein Vorschlag – hier selbst 1–2 Sätze schreiben.",chat_mem_save:"Speichern",
   chat_mem_saved:"Im Memory gespeichert.",chat_mem_empty:"Bitte ein bis zwei Sätze schreiben.",
   chat_share_fail:"Teilen nicht möglich – kopiert oder heruntergeladen.",chat_print_empty:"Kein Chat zum Drucken.",
@@ -1142,6 +1173,9 @@ const I18N = {
     chat_bg_done:"Background answer finished.",chat_bg_err:"The background answer ended with an error.",
   chat_mem_title:"Memory",chat_mem_hint:"Check, adjust, save – one or two sentences.",chat_sum_hint:"Tap for the full summary",
   chat_img_big:"Image too large (max. 2.5 MB).",chat_img_small:"Image resized for upload.",chat_img_work:"Resizing image …",chat_share_copy:"Copied as text.",chat_gear:"Menu",chat_gear_modes:"Modes",chat_gear_basis:"Basics",chat_gear_manage:"Manage",chat_gear_status_prompt:"Prompt set",chat_suggest_lab:"Did you mean:",chat_folge:"Follow-ups",chat_folge_lab:"Follow-ups:",
+  chat_ac:"Autocomplete",chat_ac_list:"Collection",chat_ac_empty_list:"No entries yet. Save a question with the star on it, or tap the \"Save new\" row in the suggestion menu.",
+  chat_ac_new:"Save new: ",chat_ac_star:"Add to collection",chat_ac_star_on:"Already in the collection",
+  chat_ac_edit:"Edit entry",chat_ac_edited:"Entry changed.",chat_ac_del_q:"Delete this entry from the collection?",
   chat_mem_ph:"No suggestion – write one or two sentences here.",chat_mem_save:"Save",
   chat_mem_saved:"Saved to memory.",chat_mem_empty:"Please write one or two sentences.",
   chat_share_fail:"Sharing not possible – copied or downloaded instead.",chat_print_empty:"No chat to print.",
@@ -1778,7 +1812,7 @@ function chatModeGet(){
   return s;
 }
 function chatModeSave(){
-  chatLsSet("aib_chat_mode", {rag: $("chatRagOn").checked, recherche: $("chatRecherche").checked, ausf: $("chatAusf").checked, cjk: $("chatCjk").checked, folge: $("chatFolge").checked, ragOnly: $("chatRagOnly").checked, quellen: $("chatQuellen").checked});
+  chatLsSet("aib_chat_mode", {rag: $("chatRagOn").checked, recherche: $("chatRecherche").checked, ausf: $("chatAusf").checked, cjk: $("chatCjk").checked, folge: $("chatFolge").checked, ragOnly: $("chatRagOnly").checked, quellen: $("chatQuellen").checked, ac: $("chatAcOn").checked});
 }
 function chatModeLoad(){
   const s = chatModeGet();
@@ -1789,6 +1823,8 @@ function chatModeLoad(){
   $("chatFolge").checked = s.folge !== false; // Folgefragen defaults to on (18.12.)
   $("chatRagOnly").checked = !!s.ragOnly;   // strict library mode defaults to off (18.12.)
   $("chatQuellen").checked = !!s.quellen;    // source citation defaults to off (18.12.)
+  $("chatAcOn").checked = s.ac !== false;    // Autocomplete defaults to on (18.12.)
+  document.body.classList.toggle("chat-ac-off", !$("chatAcOn").checked);
   chatModeChipsUpd();
 }
 function chatModeChipsUpd(){
@@ -2154,6 +2190,7 @@ const CHAT_FOLD_AT = 12;
 const CHAT_FOLD_KEEP = 6;
 function chatRenderLog(){
   const log = $("chatLog"); while (log.firstChild) log.removeChild(log.firstChild);
+  chatStars = [];   // die Stern-Knoepfe unten haengen an den neuen Blasen (18.12.)
   const msgs = (chatCur && chatCur.messages) || [];
   let foldAt = -1, foldBox = null;
   if (msgs.length > CHAT_FOLD_AT) {
@@ -2184,7 +2221,7 @@ function chatRenderLog(){
       into.appendChild(d); return;
     }
     const d = chatNewBubble(m.role === "user" ? "user" : "assistant", m.role === "user" ? t("chat_you") : t("chat_ai"), m.time);
-    if (m.role === "user") chatAppendUserBubble(d, m);
+    if (m.role === "user") { chatAppendUserBubble(d, m); chatStarPlace(d, chatMsgText(m)); }
     else {
       const body = document.createElement("div"); mdRender(body, chatMsgText(m)); d.appendChild(body);
       if (m.sum_short) {
@@ -2358,7 +2395,10 @@ async function chatSend(userMsg, doc, cont, regen){
   // in the log (admin: stored with the chat, family: shown from the messages)
   let ud = null;
   if (!cont && !regen) {
-    ud = chatNewBubble("user", t("chat_you"), chatTimeNow()); chatAppendUserBubble(ud, userMsg); log.appendChild(ud);
+    ud = chatNewBubble("user", t("chat_you"), chatTimeNow()); chatAppendUserBubble(ud, userMsg);
+    chatStarPlace(ud, typeof userMsg === "string" ? userMsg
+                   : (((userMsg || []).find(p => p && p.type === "text") || {}).text || ""));
+    log.appendChild(ud);
   }
   const ad = chatNewBubble("assistant", t("chat_ai"));
   const prog = document.createElement("div"); prog.className = "cprog"; prog.hidden = true; ad.appendChild(prog);
@@ -2586,6 +2626,7 @@ async function chatFinish(st, stopped){
     chatRenderLog();
     await chatLoadList();   // refresh the tab labels (title/count/updated)
   }
+  chatAcAllLoad();    // Stufe 2 (18.12.): Index nach der Runde neu laden (neue Frage steht schon)
   chatRegenSync();   // ↻ unter der letzten Antwort (Familie rendert nach dem Senden nicht neu)
   chatFolgeMaybe();  // Folgefragen-Chips unter der fertigen Antwort (18.12.)
   chatRegenBack = null; chatRegenFam = null;   // Runde durchlaufen: keine Backups mehr noetig
@@ -2896,6 +2937,261 @@ async function chatMemListOpen(){
   $("chatMemListWrap").hidden = false;
   await chatMemListRender();
 }
+// ---------------- Autocomplete: Prompt-Sammlung (18.12.) ----------------
+// Vorschlaege unter dem Eingabefeld: die eigene Sammlung + eigene alte Fragen aus allen
+// Chats (Stufe 2), nach Nutzungshaeufigkeit geordnet. Admin: die Sammlung liegt in
+// data/prompts.json auf dem Server (alle Admin-Geraete synchronisieren sich darueber);
+// Familie: der localStorage dieses Browsers (aib_prompts) - niemals auf dem Server.
+const CHAT_AC_MAX = 60, CHAT_AC_TEXT_MAX = 300, CHAT_AC_ROWS_MAX = 8, CHAT_AC_ALL_MAX = 200;
+let chatPrompts = [];        // aktuelle Sammlung (beide Rollen)
+let chatAcAllQ = [];         // Stufe 2: eigene Fragen aus ALLEN Chats ({text, count})
+let chatAcRows = [];         // gerade sichtbare Zeilen: {text, id|null, kind}
+let chatAcSel = -1;          // mit den Pfeiltasten gewaehlte Zeile (-1 = keine)
+let chatStars = [];          // Stern-Knoepfe im Protokoll, fuer die Synchronisierung
+let chatAcEditId = null;     // Eintrag, der im "Verwalten"-Dialog vorab bearbeitet wird
+
+function chatAcOnGet(){ return $("chatAcOn").checked; }
+async function chatPromptsLoad(){
+  if (chatFam) {
+    chatPrompts = (chatLsGet("aib_prompts", []) || []).filter(e => e && typeof e.text === "string" && e.text.trim())
+      .map(e => ({id: String(e.id || ""), text: String(e.text).slice(0, CHAT_AC_TEXT_MAX), count: Math.max(0, parseInt(e.count, 10) || 0)}));
+  } else {
+    try { const r = await api("/api/chat/prompts"); chatPrompts = r.ok ? (r.entries || []) : []; }
+    catch(e) { chatPrompts = []; }
+  }
+}
+function chatPromptsSaveLs(){ chatLsSet("aib_prompts", chatPrompts.slice(-CHAT_AC_MAX)); }
+// Stufe 2 (18.12.): eigene Fragen aus ALLEN Chats. Admin: der Server-Index
+// (/api/chat/ac-questions, liest alle Admin-Chats). Familie: nur die eigenen
+// lokalen Chats aus dem localStorage - niemals der Server.
+async function chatAcAllLoad(){
+  if (chatFam) {
+    try {
+      const hist = {};
+      chatFamList().forEach(c => {
+        const chat = chatFamLoad(c.id); if (!chat) return;
+        (chat.messages || []).forEach(m => {
+          if (m && !m.marker && m.role === "user") { const tx = chatMsgText(m).trim(); if (tx) hist[tx] = (hist[tx] || 0) + 1; }
+        });
+      });
+      chatAcAllQ = Object.keys(hist).map(tx => ({text: tx, count: hist[tx]}))
+        .sort((a, b) => b.count - a.count || a.text.localeCompare(b.text)).slice(0, CHAT_AC_ALL_MAX);
+    } catch(e) { chatAcAllQ = []; }
+  } else {
+    try { const r = await api("/api/chat/ac-questions"); chatAcAllQ = r.ok ? (r.items || []) : []; }
+    catch(e) { chatAcAllQ = []; }
+  }
+}
+function chatUid(){ return Math.random().toString(16).slice(2, 10); }
+function chatPromptHas(text){ return chatPrompts.some(e => e.text === text); }
+async function chatPromptAdd(text){
+  text = String(text || "").trim().slice(0, CHAT_AC_TEXT_MAX);
+  if (!text) return null;
+  if (chatFam) {
+    const ex = chatPrompts.find(e => e.text === text);
+    if (ex) ex.count++;
+    else chatPrompts.push({id: chatUid(), text: text, count: 1});
+    chatPromptsSaveLs();
+    return ex || chatPrompts[chatPrompts.length - 1];
+  }
+  try { const r = await api("/api/chat/prompts-save", {text: text}); return r.ok ? r.entry : null; }
+  catch(e) { return null; }
+}
+async function chatPromptUse(id){
+  if (!id) return null;
+  if (chatFam) {
+    const e = chatPrompts.find(x => x.id === id);
+    if (e) { e.count++; chatPromptsSaveLs(); }
+    return e || null;
+  }
+  try { const r = await api("/api/chat/prompts-use", {id: id}); return r.ok ? r.entry : null; }
+  catch(e) { return null; }
+}
+async function chatPromptUpdate(id, text){
+  text = String(text || "").trim().slice(0, CHAT_AC_TEXT_MAX);
+  if (!id || !text) return false;
+  if (chatFam) {
+    const e = chatPrompts.find(x => x.id === id);
+    if (!e) return false;
+    e.text = text; chatPromptsSaveLs(); return true;
+  }
+  try { const r = await api("/api/chat/prompts-update", {id: id, text: text}); return !!r.ok; }
+  catch(e) { return false; }
+}
+async function chatPromptDelete(id){
+  if (!id) return false;
+  if (chatFam) {
+    const i = chatPrompts.findIndex(x => x.id === id);
+    if (i < 0) return false;
+    chatPrompts.splice(i, 1); chatPromptsSaveLs(); return true;
+  }
+  try { const r = await api("/api/chat/prompts-delete", {id: id}); return !!r.ok; }
+  catch(e) { return false; }
+}
+// Stern an der eigenen Frage: Klick = in die Sammlung aufnehmen (Loeschen gibt es nur
+// im "Verwalten"-Dialog, das Protokoll bleibt unangetastet).
+function chatStarBtn(text){
+  text = String(text || "").trim();
+  if (!text) return null;   // sichtbar nur mit Option an (body-Klasse chat-ac-off)
+  const b = document.createElement("button"); b.type = "button"; b.className = "ac-star";
+  const upd = () => {
+    const on = chatPromptHas(text);
+    b.classList.toggle("on", on);
+    b.title = t(on ? "chat_ac_star_on" : "chat_ac_star"); b.setAttribute("aria-label", b.title);
+  };
+  upd(); chatStars.push({b: b, upd: upd});
+  b.addEventListener("click", async () => {
+    if (chatPromptHas(text)) return;
+    const e = await chatPromptAdd(text);
+    if (e) { chatStarSync(); if (!$("chatAc").hidden) chatAcRender(); }
+  });
+  return b;
+}
+function chatStarSync(){
+  chatStars = chatStars.filter(s => { if (s.b.isConnected) { s.upd(); return true; } return false; });
+}
+function chatStarPlace(bubble, text){
+  const st = chatStarBtn(text);
+  if (!st) return;
+  const w = bubble.querySelector(".who");
+  if (w) w.insertBefore(st, w.lastChild);   // Stern links vom Kopieren-Knopf
+}
+// ---- das Vorschlagsmenue unter dem Eingabefeld ----
+function chatAcHide(){
+  const box = $("chatAc"); if (!box) return;
+  box.hidden = true; while (box.firstChild) box.removeChild(box.firstChild);
+  chatAcRows = []; chatAcSel = -1;
+}
+function chatAcCandidates(q){
+  const ql = q.toLowerCase(), out = [], seen = {};
+  // 1) die Sammlung, am haeufigsten benutzt zuerst
+  chatPrompts.slice().sort((a, b) => (b.count || 0) - (a.count || 0)).forEach(e => {
+    if (e.text.toLowerCase().includes(ql) && !seen[e.text]) { seen[e.text] = 1; out.push({text: e.text, id: e.id || null, count: e.count || 0, kind: "prompts"}); }
+  });
+  // 2) eigene alte Fragen aus dem offenen Chat, die noch nicht in der Sammlung stehen
+  //    (Haeufigkeit = wie oft die Frage in diesem Chat vorkommt) - sofort verfuegbar,
+  //    auch bevor der Stufe-2-Index das letzte Mal lief
+  const hist = {};
+  (((chatCur && chatCur.messages) || [])).forEach(m => {
+    if (m.role === "user" && !m.marker) { const tx = chatMsgText(m).trim(); if (tx) hist[tx] = (hist[tx] || 0) + 1; }
+  });
+  Object.keys(hist).forEach(tx => {
+    if (tx.toLowerCase().includes(ql) && !seen[tx]) { seen[tx] = 1; out.push({text: tx, id: null, count: hist[tx], kind: "hist"}); }
+  });
+  // 3) Stufe 2 (18.12.): eigene Fragen aus ALLEN Chats (chatAcAllLoad). Der Index ist
+  //    bereits nach Haeufigkeit geordnet; Duplikate aus Quelle 2 faellt seen[] heraus.
+  chatAcAllQ.forEach(e => {
+    const tx = String(e && e.text || "");
+    if (tx && tx.toLowerCase().includes(ql) && !seen[tx]) { seen[tx] = 1; out.push({text: tx, id: null, count: e.count || 0, kind: "hist"}); }
+  });
+  return out;
+}
+function chatAcRender(){
+  const box = $("chatAc"), ta = $("chatInput");
+  const q = (ta.value || "").trim();
+  while (box.firstChild) box.removeChild(box.firstChild);
+  chatAcRows = []; chatAcSel = -1;
+  if (!q || ta.disabled || !chatAcOnGet()) { chatAcHide(); return; }
+  const addRow = (c, isNew) => {
+    const row = document.createElement("div"); row.className = "ac-row" + (isNew ? " new" : "");
+    const tx = document.createElement("span"); tx.className = "tx";
+    tx.textContent = isNew ? t("chat_ac_new") + q : c.text; tx.title = isNew ? c.text : c.text;
+    row.appendChild(tx);
+    if (!isNew && c.kind === "prompts") {
+      if (c.count > 1) { const ct = document.createElement("span"); ct.className = "ct"; ct.textContent = "×" + c.count; row.appendChild(ct); }
+      const pen = document.createElement("button"); pen.type = "button"; pen.className = "pen"; pen.textContent = "✎";
+      pen.title = t("chat_ac_edit"); pen.setAttribute("aria-label", pen.title);
+      pen.addEventListener("mousedown", e => e.preventDefault());   // Fokus in der Textzone lassen
+      pen.addEventListener("click", e => { e.stopPropagation(); chatAcEditId = c.id; chatAcListOpen(); });
+      row.appendChild(pen);
+    }
+    const ix = chatAcRows.length;
+    chatAcRows.push({text: c.text, id: c.id || null, kind: c.kind});
+    row.addEventListener("mousedown", e => e.preventDefault());
+    row.addEventListener("mouseenter", () => { chatAcSel = ix; chatAcSync(); });
+    row.addEventListener("click", () => { chatAcSel = ix; chatAcPick(); });
+    box.appendChild(row);
+  };
+  chatAcCandidates(q).slice(0, CHAT_AC_ROWS_MAX).forEach(c => addRow(c, false));
+  // "Neu anlegen": der getippte Text ist noch kein Eintrag - ein Tippen speichert ihn,
+  // der Text bleibt im Eingabefeld.
+  if (!chatPrompts.some(e => e.text.toLowerCase() === q.toLowerCase())) {
+    addRow({text: q, id: null, kind: "new"}, true);
+  }
+  box.hidden = false;
+}
+function chatAcSync(){
+  const box = $("chatAc");
+  Array.prototype.forEach.call(box.children, (r, i) => r.classList.toggle("on", i === chatAcSel));
+  const el = box.children[chatAcSel];
+  if (el && el.scrollIntoView) el.scrollIntoView({block: "nearest"});
+}
+function chatAcMove(d){
+  if (!chatAcRows.length) return;
+  if (chatAcSel < 0) chatAcSel = d > 0 ? 0 : chatAcRows.length - 1;
+  else chatAcSel = (chatAcSel + d + chatAcRows.length) % chatAcRows.length;
+  chatAcSync();
+}
+function chatAcPick(){
+  const r = chatAcRows[chatAcSel];
+  if (!r) return;
+  const ta = $("chatInput");
+  ta.value = r.text;
+  chatDraftSave();
+  ta.focus();
+  const n = ta.value.length; ta.setSelectionRange(n, n);
+  chatAcHide();
+  if (r.kind === "new") chatPromptAdd(r.text).then(() => chatStarSync());   // speichern, Text bleibt
+  else if (r.kind === "prompts" && r.id) chatPromptUse(r.id);              // Reihenfolge nach Haeufigkeit
+}
+// ---- "Verwalten"-Dialog (gleiches Muster wie die Memory-Liste) ----
+async function chatAcListRender(){
+  const box = $("chatAcListBox"); while (box.firstChild) box.removeChild(box.firstChild);
+  await chatPromptsLoad();
+  const entries = chatPrompts.slice().sort((a, b) => (b.count || 0) - (a.count || 0));
+  if (!entries.length) {
+    const p = document.createElement("p"); p.className = "dlg-note"; p.textContent = t("chat_ac_empty_list"); box.appendChild(p); return;
+  }
+  entries.forEach(e => {
+    const row = document.createElement("div"); row.className = "mem-item";
+    const acts = document.createElement("div"); acts.className = "acts";
+    if (chatAcEditId === e.id) {
+      const ta = document.createElement("textarea"); ta.className = "chat-mem-ta"; ta.rows = 3; ta.value = e.text; ta.spellcheck = true;
+      const sv = document.createElement("button"); sv.type = "button"; sv.className = "btn sm btn-cyan"; sv.textContent = t("chat_mem_save");
+      sv.addEventListener("click", async () => {
+        const text = ta.value.trim();
+        if (!text) { msg(t("chat_mem_empty"), false); return; }
+        const ok = await chatPromptUpdate(e.id, text);
+        if (!ok) { msg(t("err_conn"), false); return; }
+        chatAcEditId = null; msg(t("chat_ac_edited"), true); await chatAcListRender(); chatStarSync();
+      });
+      const cx = document.createElement("button"); cx.type = "button"; cx.className = "btn sm"; cx.textContent = t("dlg_cancel");
+      cx.addEventListener("click", () => { chatAcEditId = null; chatAcListRender(); });
+      acts.appendChild(sv); acts.appendChild(cx);
+      row.appendChild(ta); row.appendChild(acts);
+    } else {
+      const tx = document.createElement("div"); tx.className = "tx"; tx.textContent = e.text;
+      const eb = document.createElement("button"); eb.type = "button"; eb.className = "btn sm"; eb.textContent = t("chat_mem_edit");
+      eb.addEventListener("click", () => { chatAcEditId = e.id; chatAcListRender(); });
+      const db = document.createElement("button"); db.type = "button"; db.className = "btn sm btn-red"; db.textContent = t("chat_mem_del");
+      db.addEventListener("click", async () => {
+        if (!confirm(t("chat_ac_del_q"))) return;
+        const ok = await chatPromptDelete(e.id);
+        if (!ok) { msg(t("err_conn"), false); return; }
+        chatAcEditId = null; await chatAcListRender(); chatStarSync();
+      });
+      acts.appendChild(eb); acts.appendChild(db);
+      row.appendChild(tx); row.appendChild(acts);
+    }
+    box.appendChild(row);
+  });
+}
+async function chatAcListOpen(){
+  $("chatGearMenu").hidden = true; chatAcHide();
+  $("chatAcListWrap").hidden = false;
+  await chatAcListRender();
+}
+function chatAcListClose(){ $("chatAcListWrap").hidden = true; chatAcEditId = null; }
 // search: mark the matches inside a snippet (DOM only, never innerHTML)
 function chatHl(parent, text, q){
   const tl = text.toLowerCase(), ql = (q || "").toLowerCase();
@@ -3106,6 +3402,8 @@ async function chatInit(){
     $("chatDisabled").hidden = false;
     $("chatInput").disabled = true; $("chatSend").disabled = true; $("chatPrint").disabled = true;
   }
+  await chatPromptsLoad();   // Autocomplete-Sammlung (18.12.): Stern und Menue brauchen sie
+  chatAcAllLoad();           // Stufe 2 (18.12.): eigene Fragen aus allen Chats (laeuft im Hintergrund)
   await chatLoadList();
   if (chatList.length) await chatOpen(chatList[0].id);
   else chatReset();
@@ -3134,15 +3432,21 @@ $("chatRefresh").addEventListener("click", async () => {
   await chatOpen(chatCur ? chatCur.id : null);
 });
 $("chatInput").addEventListener("keydown", e => {
+  // Autocomplete-Menue (18.12.): Pfeiltasten waehlen, Tab/Enter nimmt die gewaelte
+  // Zeile ueber, Escape schliesst (laeuft im globalen Handler unten). Ohne gewaelte
+  // Zeile sendet Enter wie bisher.
+  const acOpen = !$("chatAc").hidden;
+  if (acOpen && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); chatAcMove(e.key === "ArrowDown" ? 1 : -1); return; }
+  if (acOpen && chatAcSel >= 0 && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); chatAcPick(); return; }
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); chatSendFromInput(); }
 });
 $("chatInput").addEventListener("focus", () => {
   setTimeout(() => { const row = $("chatInput").closest(".chat-input-wrap"); if (row) row.scrollIntoView({block: "end", behavior: "smooth"}); }, 250);
 });
-$("chatInput").addEventListener("input", () => { chatSuggestUpdate(); chatDraftSave(); });
-$("chatInput").addEventListener("click", chatSuggestUpdate);
+$("chatInput").addEventListener("input", () => { chatSuggestUpdate(); chatAcRender(); chatDraftSave(); });
+$("chatInput").addEventListener("click", () => { chatSuggestUpdate(); chatAcRender(); });
 $("chatInput").addEventListener("keyup", chatSuggestUpdate);
-$("chatInput").addEventListener("blur", chatSuggestHide);
+$("chatInput").addEventListener("blur", () => { chatSuggestHide(); chatAcHide(); });
 $("chatLog").addEventListener("scroll", () => {
   const log = $("chatLog");
   chatPinned = log.scrollTop + log.clientHeight >= log.scrollHeight - 40;
@@ -3171,10 +3475,13 @@ $("chatFull").addEventListener("click", chatFullToggle);
 document.addEventListener("keydown", e => { if (e.key === "Escape") {
   const overlaysOpen = !$("chatMoreWrap").hidden || !$("chatGearMenu").hidden || !$("chatMemWrap").hidden
     || !$("chatSrcWrap").hidden || !$("chatMemListWrap").hidden || !$("chatSearchWrap").hidden
-    || !$("chatTempWrap").hidden || !$("chatRagWrap").hidden;
+    || !$("chatTempWrap").hidden || !$("chatRagWrap").hidden || !$("chatAcListWrap").hidden
+    || !$("chatAc").hidden;
   if (!$("chatMoreWrap").hidden) chatMoreClose();
   $("chatGearMenu").hidden = true;
   if (!$("chatMemWrap").hidden) chatMemClose();
+  if (!$("chatAcListWrap").hidden) chatAcListClose();
+  chatAcHide();
   $("chatSrcWrap").hidden = true; $("chatMemListWrap").hidden = true; $("chatSearchWrap").hidden = true;
   $("chatTempWrap").hidden = true; $("chatRagWrap").hidden = true;
   // Esc beendet das Vollbild nur, wenn kein Chat-Popup offen war
@@ -3298,6 +3605,16 @@ function chatMemListClose(){ $("chatMemListWrap").hidden = true; chatMemEditId =
 $("chatMemList").addEventListener("click", chatMemListOpen);
 $("chatMemListX").addEventListener("click", chatMemListClose);
 $("chatMemListWrap").addEventListener("click", e => { if (e.target === $("chatMemListWrap")) chatMemListClose(); });
+// Autocomplete (18.12.): Ein/Aus im Zahnrad unter "Basis" + "Verwalten"-Dialog der Sammlung
+$("chatAcOn").addEventListener("change", () => {
+  chatModeSave();
+  // Sterne und Menue folgen der Option; das Protokoll bleibt stehen (kein Scroll-Sprung)
+  document.body.classList.toggle("chat-ac-off", !$("chatAcOn").checked);
+  if (!$("chatAcOn").checked) chatAcHide();
+});
+$("chatPromptsList").addEventListener("click", () => { chatAcEditId = null; chatAcListOpen(); });
+$("chatAcListX").addEventListener("click", chatAcListClose);
+$("chatAcListWrap").addEventListener("click", e => { if (e.target === $("chatAcListWrap")) chatAcListClose(); });
 function chatSearchClose(){ $("chatSearchWrap").hidden = true; }
 $("chatSearch").addEventListener("click", () => {
   $("chatGearMenu").hidden = true;

@@ -22,9 +22,11 @@ versioning: [SemVer](https://semver.org/).
   *Library* entry (admin only) manages collections, uploads, a per-document
   sharing switch and each chat's search scope. Indexing is fully local: its
   own venv (`templates/rag/rag.py`, `pip install fastembed pypdf`) embeds
-  with `multilingual-e5-small` on the CPU — the GPU stays free — into
-  `data/rag.sqlite3`; a one-time model download (~120 MB) is the only
-  internet use. Chat questions search the library automatically and hits
+  with `multilingual-e5-base` on the CPU — the GPU stays free — into
+  `data/rag.sqlite3`; a one-time model download (~1.1 GB) is the only
+  internet use during setup — at runtime the library stays local (the
+  explicit *Fetch link* button below is the exception). Chat questions search
+  the library automatically and hits
   travel with an honest source line (collection/chat folder, document, page)
   into the context. Family devices only see documents released for everyone;
   renaming a chat moves its library folder, deleting a chat removes its
@@ -56,6 +58,11 @@ versioning: [SemVer](https://semver.org/).
   (`.txt`, `.md`, `.docx`, `.pdf`, `.htm`, `.html`) into the library itself.
   Subfolders are kept as folders; symlinks and hidden files are ignored; at
   most 200 files, depth 8, per-file limit as for uploads.
+- **Library: fetch a link (admin only)** (18.12.): a *Link laden* field in
+  the library panel downloads one web page into the library and indexes it
+  like an upload. Public http/https addresses only: the host must resolve to a
+  public address and every redirect target is re-checked (SSRF guard), with a
+  size cap. New endpoint `POST /api/rag/link`.
 - **Status-change log + PWA polish** (18.12.): the action log now records the
   PC's status changes — „PC geht in Standby" when sleep is initiated (written
   before the PC sleeps, when the process can still write), and „PC hochgefahren"
@@ -83,6 +90,32 @@ versioning: [SemVer](https://semver.org/).
   subfolders. Rename changes only the display name in the database — the file
   on disk keeps its name. New endpoints `/api/rag/docs/delete` and
   `/api/rag/docs/rename`.
+- **Chat: Autocomplete with a prompt collection** (18.12.): while typing, a
+  suggestion menu opens above the input field — own saved questions and own
+  older questions from the open chat, ordered by how often they are used.
+  Arrow keys pick, Tab/Enter takes the row over, Escape closes; a „Neu
+  anlegen" row saves the typed text (which stays in the input field). A small
+  star on one's own question adds it to the collection, a pencil on a
+  collection entry in the menu opens it for editing. The *Sammlung* dialog
+  (gear → *Basis*) lists every entry with edit and delete. Storage follows the
+  role: admin entries live in `data/prompts.json` (all admin devices sync
+  through it), family entries stay in the device's browser storage (never on
+  the server). New gear toggle *Autocomplete* under *Modi* (default on, per
+  device); new endpoints `/api/chat/prompts` and
+  `/api/chat/prompts-save|-use|-update|-delete` (admin only).
+- **Chat: Autocomplete stage 2 — suggestions from all chats** (18.12.): the
+  suggestion menu now also draws on the user's own older questions in *every*
+  chat, not just the open one. Admin: a read-only index over all admin chats
+  (new endpoint `/api/chat/ac-questions`, most used first); family: only
+  their own local chats from the device's browser storage. The index loads
+  at start and refreshes after each round.
+- **Library: keyword search next to the vector search** (18.12.): a question
+  now also matches the chunks word-for-word — a safety net for technical
+  terms and error codes the embedding model ranks poorly („Antastzyklus").
+  German and English filler words never count; rare words dominate the ranking. Keyword
+  hits the cosine search missed are appended after the vector hits (at most
+  four), each with the same honest source line. No new dependency: it runs
+  over the chunk rows the vector search already loaded.
 ### Changed
 - **Chat modes are now per device** (17.12.): one set of modes for the whole
   device (Recherche, Ausführlich, CJK-Filter, …) instead of per chat — the
@@ -100,7 +133,7 @@ versioning: [SemVer](https://semver.org/).
   point to the notices from the voice-input section.
 - `THIRD_PARTY_NOTICES.md` also lists the library components: fastembed
   (Apache-2.0), ONNX Runtime (MIT), pypdf (BSD-3-Clause), the
-  multilingual-e5-small model (MIT) and the pulled-in packages numpy
+  multilingual-e5-base model (MIT) and the pulled-in packages numpy
   (BSD-3-Clause), tokenizers and huggingface-hub (Apache-2.0). None are
   redistributed — users install them themselves — and the project's own
   license (AGPL-3.0-only) is unaffected. Both READMEs point to the notices

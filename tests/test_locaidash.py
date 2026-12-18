@@ -2500,6 +2500,67 @@ class Memory(unittest.TestCase):
             L.chat_engine_pick = saved
 
 
+class Prompts(unittest.TestCase):
+    """prompts.json collection (autocomplete, 18.12.; offline - data_dir is the temp dir
+    from the top, like the Memory class above)."""
+
+    def setUp(self):
+        L.PROMPTS_FILE.parent.mkdir(parents=True, exist_ok=True)   # standalone: data dir may not exist
+        try:
+            L.PROMPTS_FILE.unlink()
+        except OSError:
+            pass
+
+    def test_broken_file_is_empty(self):
+        L.PROMPTS_FILE.write_text("{junk", encoding="utf-8")
+        self.assertEqual(L.prompts_load(), [])
+
+    def test_add_load_roundtrip(self):
+        e = L.prompts_add("  Was ist Standby?  ")
+        entries = L.prompts_load()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["text"], "Was ist Standby?")   # trimmed
+        self.assertEqual(entries[0]["count"], 1)
+        self.assertEqual(entries[0]["id"], e["id"])
+        e2 = L.prompts_add("x" * (L.PROMPT_ENTRY_MAX + 100))
+        self.assertEqual(len(e2["text"]), L.PROMPT_ENTRY_MAX)
+
+    def test_add_empty_is_noop(self):
+        self.assertIsNone(L.prompts_add("   "))
+        self.assertEqual(L.prompts_load(), [])
+
+    def test_same_text_bumps_count_not_duplicates(self):
+        L.prompts_add("Wie starte ich Basalt?")
+        e = L.prompts_add("Wie starte ich Basalt?")
+        entries = L.prompts_load()
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(e["count"], 2)
+
+    def test_use_bumps_count(self):
+        e = L.prompts_add("Frage A")
+        self.assertIsNone(L.prompts_use("gib-mir-nicht"))
+        L.prompts_use(e["id"])
+        self.assertEqual(L.prompts_load()[0]["count"], 2)
+
+    def test_update_and_delete(self):
+        e = L.prompts_add("Alt")
+        self.assertIsNone(L.prompts_update("gib-mir-nicht", "X"))
+        self.assertIsNone(L.prompts_update(e["id"], "   "))
+        up = L.prompts_update(e["id"], "  Neu  ")
+        self.assertEqual(up["text"], "Neu")
+        self.assertTrue(L.prompts_delete(e["id"]))
+        self.assertFalse(L.prompts_delete(e["id"]))   # unknown id
+        self.assertEqual(L.prompts_load(), [])
+
+    def test_cap_drops_oldest(self):
+        for i in range(L.PROMPTS_MAX + 5):
+            L.prompts_add("Frage " + str(i))
+        entries = L.prompts_load()
+        self.assertLessEqual(len(entries), L.PROMPTS_MAX)
+        self.assertEqual(entries[-1]["text"], "Frage " + str(L.PROMPTS_MAX + 4))   # newest kept
+        self.assertNotIn("Frage 0", [e["text"] for e in entries])                   # oldest dropped
+
+
 class ChatExtras(unittest.TestCase):
     """Gear-batch: chat settings, memory update/delete, full-text search, document
     extraction (txt/md/docx/pdf) and the web-search source post-filter (offline)."""
@@ -2619,6 +2680,35 @@ class ChatExtras(unittest.TestCase):
                 (L.CHAT_DIR / "test_2026-12-13_08-00").rmdir()
             except OSError:
                 pass
+
+    # ---- autocomplete stage 2: question index over all chats (18.12.) ----
+    def test_chat_ac_index(self):
+        try:
+            self._mk_chat("test_2026-12-13_10-00", "13.12.2026 10:00:00", [
+                {"role": "user", "content": "Was ist Standby?"},
+                {"role": "assistant", "content": "Was ist Standby?"},   # only user questions count
+                {"role": "user", "content": "Was ist Standby?"},
+                {"marker": True, "summary": "Was ist Standby?"},        # marker skipped
+                {"role": "user", "content": "   "},                     # empty skipped
+            ])
+            self._mk_chat("test_2026-12-13_09-00", "13.12.2026 09:00:00", [
+                {"role": "user", "content": "Was ist Standby?"},
+                {"role": "user", "content": "Wie ist das Wetter?"},
+            ])
+            (L.CHAT_DIR / "test_2026-12-13_08-00").mkdir(parents=True, exist_ok=True)
+            (L.CHAT_DIR / "test_2026-12-13_08-00" / "chat.json").write_text("{junk", encoding="utf-8")
+            idx = L.chat_ac_index()
+            # distinct, most used first, ties by text; broken chat skipped
+            self.assertEqual(idx, [{"text": "Was ist Standby?", "count": 3},
+                                   {"text": "Wie ist das Wetter?", "count": 1}])
+            self.assertEqual(L.chat_ac_index(limit=1), [{"text": "Was ist Standby?", "count": 3}])
+        finally:
+            for cid in ("test_2026-12-13_10-00", "test_2026-12-13_09-00", "test_2026-12-13_08-00"):
+                try:
+                    (L.CHAT_DIR / cid).joinpath("chat.json").unlink()
+                    (L.CHAT_DIR / cid).rmdir()
+                except OSError:
+                    pass
 
     # ---- document extraction ----
     def test_doc_txt_md_fallbacks(self):
@@ -4268,6 +4358,71 @@ class Rag(unittest.TestCase):
                                     "collection": "", "shared": False}])
         self.assertEqual(cm.exception.code, "missing")
 
+    # ---- Stichwortsuche (Idee 25, 18.12.): exact words next to the cosine search ----
+
+    def _rag_kw_search(self, question, docs):
+        """rag_search against the fixed fake query vector (1,0,0,0)."""
+        saved_ready, saved_run = L.rag_helper_ready, L.rag_helper_run
+        L.rag_helper_ready = lambda: True
+        L.rag_helper_run = self._rag_query_fake()
+        try:
+            return L.rag_search(question, docs)
+        finally:
+            L.rag_helper_ready, L.rag_helper_run = saved_ready, saved_run
+
+    def test_rag_search_keyword_safety_net(self):
+        # a Fachbegriff whose chunks the cosine search cannot rank (vectors orthogonal
+        # to the query -> below the floor) still arrives via the keyword search
+        self._rag_pipe_setup()
+        self._rag_seed("handbuch.txt", [
+            (None, "Der Antastzyklus beginnt nach dem Tasterdruck.", self._v4(0.0, 1.0, 0.0, 0.0)),
+            (None, "Ein unrelated Text ueber Gartenarbeit.", self._v4(0.0, 0.0, 1.0, 0.0)),
+        ], owner_chat="c1")
+        docs = L.rag_scope_docs("c1", None, "admin")
+        hits = self._rag_kw_search("Was ist ein Antastzyklus?", docs)
+        self.assertEqual(len(hits), 1)   # filler words (was/ist/ein) match nothing
+        self.assertIn("Antastzyklus", hits[0]["text"])
+        self.assertEqual(hits[0]["doc_name"], "handbuch.txt")
+        self.assertEqual(hits[0]["kind"], "chat")
+
+    def test_rag_search_keyword_merge_dedup(self):
+        # vector hits stay first; a chunk that is both a vector and a keyword hit counts
+        # once; keyword-only hits follow with their rarity score
+        self._rag_pipe_setup()
+        a = self._rag_seed("a.txt", [(None, "Antastzyklus Ende.", self._v4(1.0, 0.0, 0.0, 0.0))],
+                           owner_chat="c1")     # cosine 1.0 + keyword
+        b = self._rag_seed("b.txt", [(None, "Antastzyklus Anfang.", self._v4(0.0, 1.0, 0.0, 0.0))],
+                           owner_chat="c1")     # cosine 0.0, keyword only
+        docs = L.rag_scope_docs("c1", None, "admin")
+        hits = self._rag_kw_search("Antastzyklus?", docs)
+        self.assertEqual([h["doc_id"] for h in hits], [a, b])
+        self.assertAlmostEqual(hits[0]["score"], 1.0, places=3)     # cosine wins the slot
+        self.assertAlmostEqual(hits[1]["score"], 0.5, places=3)     # 1 of 2 chunks contain it
+
+    def test_rag_search_keyword_filler_drops(self):
+        # a pure question-word question brings no keyword junk at all (German and English stopwords)
+        self._rag_pipe_setup()
+        self._rag_seed("a.txt", [(None, "Ein Text mit ist und der.", self._v4(0.0, 1.0, 0.0, 0.0))],
+                       owner_chat="c1")
+        self._rag_seed("b.txt", [(None, "Noch ein Text mit sind und das.", self._v4(0.0, 0.0, 1.0, 0.0))],
+                       owner_chat="c1")
+        self._rag_seed("c.txt", [(None, "Some text with the and of.", self._v4(0.0, 0.0, 0.0, 1.0))],
+                       owner_chat="c1")
+        docs = L.rag_scope_docs("c1", None, "admin")
+        self.assertEqual(self._rag_kw_search("Was ist das?", docs), [])
+        self.assertEqual(self._rag_kw_search("What are they?", docs), [])
+
+    def test_rag_search_keyword_cap(self):
+        # many exact matches: at most RAG_KW_MAX keyword-only hits follow the vector hits
+        self._rag_pipe_setup()
+        orth = self._v4(0.0, 1.0, 0.0, 0.0)
+        self._rag_seed("viele.txt", [(None, "Antastzyklus %d." % i, orth)
+                                     for i in range(L.RAG_KW_MAX + 2)], owner_chat="c1")
+        docs = L.rag_scope_docs("c1", None, "admin")
+        hits = self._rag_kw_search("Antastzyklus?", docs)
+        self.assertEqual(len(hits), L.RAG_KW_MAX)
+        self.assertTrue(all("Antastzyklus" in h["text"] for h in hits))
+
     def test_rag_context_block_format(self):
         # source line (collection / chat folder, document, page), honest marker, cap
         hits = [{"text": "Inhalt Alpha.", "page": 7, "doc_name": "Buch.pdf",
@@ -4476,11 +4631,13 @@ class ManageHttp(unittest.TestCase):
         L.devices_save({"devices": []})
         self._tmp = tempfile.mkdtemp(prefix="locaidash-mgmt-", dir=str(TMP))
         self._saved = (L.RAG_DB, L.RAG_DIR, L.CHAT_DIR, L.CHAT_BG_JOB,
-                       L.CHAT_STOP_EVT.is_set(), L.chat_engine_pick, L.chat_title_suggest)
+                       L.CHAT_STOP_EVT.is_set(), L.chat_engine_pick, L.chat_title_suggest,
+                       L.PROMPTS_FILE)
         L.RAG_DB = Path(self._tmp) / "rag.sqlite3"
         L.RAG_DIR = Path(self._tmp) / "rag"
         L.CHAT_DIR = Path(self._tmp) / "chats"
         L.CHAT_DIR.mkdir(parents=True, exist_ok=True)
+        L.PROMPTS_FILE = Path(self._tmp) / "prompts.json"   # Autocomplete: per-test collection
         L.rag_db_init()
         L.CHAT_BG_JOB = None
         L.CHAT_STOP_EVT.clear()
@@ -4496,6 +4653,7 @@ class ManageHttp(unittest.TestCase):
         else:
             L.CHAT_STOP_EVT.clear()
         L.chat_engine_pick, L.chat_title_suggest = self._saved[5], self._saved[6]
+        L.PROMPTS_FILE = self._saved[7]
         shutil.rmtree(self._tmp, ignore_errors=True)
 
     def _dev(self, role, label, ip="192.168.1.20", chat=False):
@@ -4608,6 +4766,81 @@ class ManageHttp(unittest.TestCase):
         st, data = self._post_json("/api/rag/docs/rename", {"doc": 999, "name": "X"},
                                    sess_a, s_a, tok_a)
         self.assertEqual(st, 404, data)
+
+    # ---- Autocomplete: Prompt-Sammlung (18.12.) ----
+
+    def test_prompts_get_admin_ok_family_403(self):
+        L.prompts_add("Was ist Standby?")
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+        st, data = self._req("GET", "/api/chat/prompts", None, self._hdr(sess_a, s_a, tok_a))
+        self.assertEqual(st, 200, data)
+        j = json.loads(data)
+        self.assertTrue(j["ok"])
+        self.assertEqual([e["text"] for e in j["entries"]], ["Was ist Standby?"])
+        st, data = self._req("GET", "/api/chat/prompts", None, self._hdr(sess_f, s_f, tok_f))
+        self.assertEqual(st, 403, data)
+
+    def test_prompts_crud_admin_ok_family_403(self):
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+        # save: admin ok (dedup + count), family 403, empty 400
+        st, data = self._post_json("/api/chat/prompts-save", {"text": "  Frage A  "}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        e = json.loads(data)["entry"]
+        self.assertEqual(e["text"], "Frage A")
+        st, data = self._post_json("/api/chat/prompts-save", {"text": "Frage A"}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertEqual(json.loads(data)["entry"]["count"], 2)   # no duplicate, count bumped
+        st, data = self._post_json("/api/chat/prompts-save", {"text": "Frage A"}, sess_f, s_f, tok_f)
+        self.assertEqual(st, 403, data)
+        st, data = self._post_json("/api/chat/prompts-save", {"text": "   "}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 400, data)
+        self.assertEqual(len(L.prompts_load()), 1)
+        # use: bump the count, unknown id 404
+        st, data = self._post_json("/api/chat/prompts-use", {"id": e["id"]}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertEqual(json.loads(data)["entry"]["count"], 3)
+        st, data = self._post_json("/api/chat/prompts-use", {"id": "ne"}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 404, data)
+        # update: admin ok, unknown id 404
+        st, data = self._post_json("/api/chat/prompts-update", {"id": e["id"], "text": "Neu"},
+                                   sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertEqual(json.loads(data)["entry"]["text"], "Neu")
+        st, data = self._post_json("/api/chat/prompts-update", {"id": "ne", "text": "X"},
+                                   sess_a, s_a, tok_a)
+        self.assertEqual(st, 404, data)
+        # delete: admin ok once, unknown id 404
+        st, data = self._post_json("/api/chat/prompts-delete", {"id": e["id"]}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertEqual(L.prompts_load(), [])
+        st, data = self._post_json("/api/chat/prompts-delete", {"id": e["id"]}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 404, data)
+        # family: every write is 403 (their collection lives in localStorage)
+        st, data = self._post_json("/api/chat/prompts-use", {"id": e["id"]}, sess_f, s_f, tok_f)
+        self.assertEqual(st, 403, data)
+
+    # ---- Autocomplete Stufe 2: Fragen-Index ueber alle Chats (18.12.) ----
+
+    def test_ac_questions_admin_ok_family_403(self):
+        d = L.CHAT_DIR / "test_2026-12-18_20-00"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "chat.json").write_text(json.dumps(
+            {"id": "test_2026-12-18_20-00",
+             "messages": [{"role": "user", "content": "Was ist Standby?"},
+                          {"role": "user", "content": "Was ist Standby?"},
+                          {"role": "assistant", "content": "Was ist Standby?"}]},
+            ensure_ascii=False), encoding="utf-8")
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+        st, data = self._req("GET", "/api/chat/ac-questions", None, self._hdr(sess_a, s_a, tok_a))
+        self.assertEqual(st, 200, data)
+        j = json.loads(data)
+        self.assertTrue(j["ok"])
+        self.assertEqual(j["items"], [{"text": "Was ist Standby?", "count": 2}])
+        st, data = self._req("GET", "/api/chat/ac-questions", None, self._hdr(sess_f, s_f, tok_f))
+        self.assertEqual(st, 403, data)
 
     # ---- Punkt 1: Hintergrund-Antworten ----
 

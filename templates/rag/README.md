@@ -5,7 +5,7 @@ durchsucht werden — **komplett lokal**. Nie Cloud — das Dokument verlässt d
 nicht. Die Einbettung läuft auf der **CPU** (die GPU bleibt frei).
 
 Voraussetzungen: Python 3.10–3.12 (z. B. `py -3.12`) und Internet **nur** für den
-einmaligen Modell-Download (~120 MB, `multilingual-e5-small`, MIT). Das Dashboard
+einmaligen Modell-Download (~1.1 GB, `multilingual-e5-base`, MIT). Das Dashboard
 selbst bleibt paketfrei.
 
 ## Einrichtung (einmalig, PowerShell)
@@ -19,7 +19,7 @@ C:\rag\.venv\Scripts\python.exe -m pip install fastembed pypdf
 C:\rag\.venv\Scripts\python.exe <pfad>\templates\rag\rag.py check --model-dir C:\rag\models
 ```
 
-Erwartet beim Smoke-Test: eine Zeile `{"ok": true, "count": 1, "dim": 384}`.
+Erwartet beim Smoke-Test: eine Zeile `{"ok": true, "count": 1, "dim": 768}`.
 
 ## config.json
 
@@ -61,7 +61,7 @@ Die E5-Modell-Konvention verlangt die Präfixe `"passage: "` (Dokumente) und
 
 - `fastembed`: Apache-2.0 · `ONNX Runtime` (zieht fastembed): MIT
 - `pypdf`: BSD-3-Clause
-- `multilingual-e5-small` (intfloat, Hugging Face): MIT — wird einmalig nach
+- `multilingual-e5-base` (intfloat, Hugging Face): MIT — wird einmalig nach
   `model_dir` geladen, liegt nicht im Repository
 
 Der Haupt-Lizenz-Eintrag kommt in `THIRD_PARTY_NOTICES.md` (Schnitt 8 des Plans).

@@ -1105,6 +1105,38 @@ RAG_TOP_K = 6            # hits that go into the "Wissens-Treffer" context block
 # 17.12.: the helper switched to multilingual-e5-base (768 dim); the floor stays.
 RAG_MIN_SCORE = 0.35
 RAG_BLOCK_MAX = 6000     # hard cap (chars) for the whole context block
+# Stichwortsuche (Idee 25, 18.12.): exact-word safety net next to the cosine search.
+# A token is a word of at least RAG_KW_TOKEN_MIN characters (casefolded); German and
+# English filler words (_RAG_KW_STOP) never count. A chunk scores the sum of
+# 1/(chunks containing the token) over its matched tokens, so rare terms ("Antastzyklus",
+# error codes) dominate and ubiquitous words rank low on their own.
+RAG_KW_TOKEN_MIN = 3     # shortest token that counts as a keyword
+RAG_KW_MAX = 4           # keyword-only hits added after the vector hits
+_RAG_KW_STOP = frozenset("""
+aber alle allem allen aller alles als also am an auch auf aus bei bin bist da damit
+dann das dem den der des denn deren dessen die dies diese doch du durch ein eine
+einem einen einer eines er es euch euer eure für gab gibt hab habe haben hat hatte
+hier hin ich ihr ihre ihrem ihren ihrer ihres im in immer ist ja jede jedem jeden
+jeder jedes jener jenes jetzt kann kein keine keinem keinen keiner man mehr mein
+meine meinem meinen meiner meines mich mir dich dir muss musste nach noch nur ob
+oder sein sind seine seinem seinen seiner seines selbst schon so seid sonsten um
+und uns unser unsere unserem unseren unserer unseres unter vom von vor war waren
+warst wann was wen wer welche welchen welcher welches werde werden wie will wir
+wird wo woher wohin warum wozu zu zum zur zwar über
+about above after again against all almost also although always among another any
+anybody anyone anything are around away back became because been before being below
+between both call came can cannot come could did does doing down due during each
+either else enough even ever every everything find first for found further get give
+go going gone got had has have her here hers herself him himself his how however if
+into its itself just keep kept know known last later least let like long look made
+make might more most much must my myself need never new nor nothing now off often
+only or other out over own part per perhaps put quite rather really right said say
+second see seem seen she should since some something still such sure take tell than
+their them themselves there therefore these they thing think those through thus
+together too toward turn under upon use used using very want was were what whatever
+when whenever where whether which while who whom whose why will with within without
+would yes yet your yours yourself
+""".split())
 
 
 def rag_scope_norm(v) -> dict:
@@ -1169,12 +1201,45 @@ def rag_scope_docs(cid: str, rag_scope, role: str) -> list[dict]:
     return out
 
 
+def _rag_kw_hits(question: str, rows) -> list[dict]:
+    """Keyword safety net (Idee 25, 18.12.): exact-word match over the SAME chunk rows
+    the vector search already loaded - no second database pass, no new dependency.
+    Tokens: casefolded words of at least RAG_KW_TOKEN_MIN characters; German and
+    English filler words (_RAG_KW_STOP) never count. A chunk scores the sum of 1/(chunks containing
+    the token) over its matched tokens, so rare terms ("Antastzyklus", error codes)
+    dominate and ubiquitous words rank low on their own. Returns up to RAG_KW_MAX
+    (score, row) pairs, rarest match first, deterministic tie-break."""
+    toks = sorted(set(re.findall(r"\w{%d,}" % RAG_KW_TOKEN_MIN, str(question or "").casefold())))
+    toks = [t for t in toks if t not in _RAG_KW_STOP]
+    if not toks or not rows:
+        return []
+    low = [str(r["text"]).casefold() for r in rows]
+    docfreq = {t: 0 for t in toks}
+    for tx in low:
+        for t in toks:
+            if t in tx:
+                docfreq[t] += 1
+    out = []
+    for r, tx in zip(rows, low):
+        score = 0.0
+        for t in toks:
+            if t in tx:
+                score += 1.0 / docfreq[t]
+        if score > 0:
+            out.append((score, r))
+    out.sort(key=lambda p: (-p[0], p[1]["doc_id"], p[1]["ordinal"]))
+    return out[:RAG_KW_MAX]
+
+
 def rag_search(question: str, docs: list[dict]) -> list[dict]:
     """One search (plan T5): the question goes through the helper script's `query`
     (prefix "query: ", same float32 binary as embed, count=1). Cosine against every
     chunk of the candidate documents - the vectors are normalized, so the cosine is
     the plain dot product over float32-LE bytes (array module). Hits below
-    RAG_MIN_SCORE drop out, the best RAG_TOP_K remain. Every hit carries its source
+    RAG_MIN_SCORE drop out, the best RAG_TOP_K remain. Stichwortsuche (Idee 25,
+    18.12.): on the same rows, an exact-word match (_rag_kw_hits) follows as a safety
+    net for technical terms and error codes - its hits that the cosine search missed
+    are appended (up to RAG_KW_MAX). Every hit carries its source
     (collection / chat folder, document, page) for the context block. Raises
     RagHelperError when the helper is not ready or fails; the caller decides what a
     search failure means (chat_send stays silent, the index worker reports)."""
@@ -1219,10 +1284,23 @@ def rag_search(question: str, docs: list[dict]) -> list[dict]:
             if score >= RAG_MIN_SCORE:
                 scored.append((score, r["doc_id"], r["ordinal"], r))
         scored.sort(key=lambda t: (-t[0], t[1], t[2]))   # deterministic tie-break
-        return [{"text": r["text"], "page": r["page"], "score": round(score, 4),
-                 "doc_id": doc_id, "doc_name": src[doc_id]["name"],
-                 "collection": src[doc_id]["collection"], "kind": src[doc_id]["kind"]}
-                for score, doc_id, _ord, r in scored[:RAG_TOP_K]]
+        top = scored[:RAG_TOP_K]
+        out = [{"text": r["text"], "page": r["page"], "score": round(score, 4),
+                "doc_id": doc_id, "doc_name": src[doc_id]["name"],
+                "collection": src[doc_id]["collection"], "kind": src[doc_id]["kind"]}
+               for score, doc_id, _ord, r in top]
+        # Stichwortsuche (Idee 25, 18.12.): exact-word hits the cosine search missed
+        # follow the vector hits - the safety net for Fachbegriffe and error codes.
+        seen = {(doc_id, _ord) for _s, doc_id, _ord, _r in top}
+        for score, r in _rag_kw_hits(q, rows):
+            if (r["doc_id"], r["ordinal"]) in seen:
+                continue
+            seen.add((r["doc_id"], r["ordinal"]))
+            d = src[r["doc_id"]]
+            out.append({"text": r["text"], "page": r["page"], "score": round(score, 4),
+                        "doc_id": r["doc_id"], "doc_name": d["name"],
+                        "collection": d["collection"], "kind": d["kind"]})
+        return out
     finally:
         try:
             qbin.unlink(missing_ok=True)
@@ -3288,6 +3366,12 @@ MEMORY_FILE = DATA_DIR / "memory.json"
 MEMORY_MAX_ENTRIES = 40           # storage cap: the oldest entries are dropped
 MEMORY_ENTRY_MAX = 400            # characters per entry (one or two sentences)
 MEMORY_BLOCK_MAX = 4000           # character budget of the injected block
+# Prompt-Sammlung (Autocomplete, 18.12.): Fragen, die das Chat-Eingabefeld beim Tippen
+# vorschlaegt. Admin: data/prompts.json, alle Admin-Geraete synchronisieren sich darueber;
+# Familien-Geraete fuehren ihre Sammlung im Browser-localStorage (nie auf dem Server).
+PROMPTS_FILE = DATA_DIR / "prompts.json"
+PROMPTS_MAX = 60                  # storage cap: the oldest entries are dropped
+PROMPT_ENTRY_MAX = 300            # characters per entry (one question)
 # gear-menu chat settings (personal, stored in data/chat-settings.json - not config.json):
 # personal standard prompt for new chats + web-search source lists.
 CHAT_SETTINGS_FILE = DATA_DIR / "chat-settings.json"
@@ -3350,6 +3434,8 @@ _CHAT_IMG_EXT_BY_MIME = {"jpeg": "jpg", "png": "png", "gif": "gif",
 CHAT_SEARCH_MAX = 40              # total matches returned
 CHAT_SEARCH_PER_CHAT = 3          # matches shown per chat
 CHAT_SEARCH_SNIPPET = 140         # characters of context around the match
+# autocomplete stage 2 (18.12.): index of the user's own questions over ALL admin chats
+CHAT_AC_MAX = 200                 # distinct questions returned (most used first)
 
 
 def chat_slug(text: str) -> str:
@@ -3576,6 +3662,35 @@ def chats_search(q: str, limit: int = CHAT_SEARCH_MAX) -> list[dict]:
                         "role": "user" if m.get("role") == "user" else "assistant",
                         "snippet": snip})
     return out
+
+
+def chat_ac_index(limit: int = CHAT_AC_MAX) -> list[dict]:
+    """Autocomplete stage 2 (18.12.): the user's own questions across ALL stored admin
+    chats - what the suggestion menu offered from the open chat in stage 1, now drawn from
+    every chat. Distinct texts only, most used first (count = how often the exact question
+    occurs). Read-only, plain substring source - no embedding/RAG."""
+    counts: dict[str, int] = {}
+    try:
+        entries = list(CHAT_DIR.iterdir())
+    except OSError:
+        return []
+    for d in entries:
+        try:
+            if not d.is_dir() or not chat_id_ok(d.name):
+                continue
+            c = json.loads((d / "chat.json").read_text(encoding="utf-8"))
+            if not isinstance(c, dict):
+                continue
+            for m in (c.get("messages") or []):
+                if not isinstance(m, dict) or m.get("marker") or m.get("role") != "user":
+                    continue
+                tx = _chat_msg_text(m).strip()
+                if tx:
+                    counts[tx] = counts.get(tx, 0) + 1
+        except Exception:
+            continue
+    return [{"text": tx, "count": n}
+            for tx, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]]
 
 
 def chat_load(cid: str) -> dict | None:
@@ -4583,6 +4698,92 @@ def chat_memory_suggest(text: str) -> str | None:
     if not out or out.upper().startswith("KEIN_EINTRAG"):
         return None
     return out[:MEMORY_ENTRY_MAX]
+
+
+# ---------------------------------------------------------------- prompt collection (autocomplete)
+def prompts_load() -> list[dict]:
+    """Collection entries from data/prompts.json (admin side only, never leaves the PC).
+    A broken or missing file simply means an empty collection."""
+    try:
+        d = json.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+    out = []
+    if isinstance(d, dict):
+        for e in (d.get("entries") or [])[-PROMPTS_MAX:]:
+            if not isinstance(e, dict):
+                continue
+            t = str(e.get("text") or "").strip()[:PROMPT_ENTRY_MAX]
+            if not t:
+                continue
+            try:
+                count = max(0, int(e.get("count") or 0))
+            except (TypeError, ValueError):
+                count = 0
+            out.append({"id": str(e.get("id") or "")[:16], "text": t, "count": count})
+    return out
+
+
+def prompts_save(entries: list[dict]) -> None:
+    try:
+        PROMPTS_FILE.parent.mkdir(parents=True, exist_ok=True)   # data dir may not exist yet (tests)
+        PROMPTS_FILE.write_text(json.dumps({"entries": entries[-PROMPTS_MAX:]},
+                                          ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def prompts_add(text: str) -> dict | None:
+    """One new prompt (the star on a question or the "new" row in the dropdown). The same
+    text is never stored twice: an identical entry only gets its use count bumped."""
+    text = str(text).strip()[:PROMPT_ENTRY_MAX]
+    if not text:
+        return None
+    entries = prompts_load()
+    for e in entries:
+        if e["text"] == text:
+            e["count"] += 1
+            prompts_save(entries)
+            return e
+    e = {"id": secrets.token_hex(4), "text": text, "count": 1}
+    entries.append(e)
+    prompts_save(entries)
+    return e
+
+
+def prompts_use(entry_id: str) -> dict | None:
+    """One pick from the dropdown: bump the use count (the order follows frequency)."""
+    entries = prompts_load()
+    for e in entries:
+        if e.get("id") == entry_id:
+            e["count"] += 1
+            prompts_save(entries)
+            return e
+    return None
+
+
+def prompts_update(entry_id: str, text: str) -> dict | None:
+    """Edit one prompt by id. None when the id is unknown or the text empty."""
+    text = str(text).strip()[:PROMPT_ENTRY_MAX]
+    if not entry_id or not text:
+        return None
+    entries = prompts_load()
+    for e in entries:
+        if e.get("id") == entry_id:
+            e["text"] = text
+            prompts_save(entries)
+            return e
+    return None
+
+
+def prompts_delete(entry_id: str) -> bool:
+    """Remove one prompt by id. False when the id is unknown."""
+    entries = prompts_load()
+    kept = [e for e in entries if e.get("id") != entry_id]
+    if len(kept) == len(entries):
+        return False
+    prompts_save(kept)
+    return True
 
 
 # ---------------------------------------------------------------- chat gear settings + documents
@@ -6561,6 +6762,10 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Nur der Admin kann Memory aendern\.", "Only the admin can edit memory."),
     (r"Nur der Admin kann Memory loeschen\.", "Only the admin can delete memory."),
     (r"Memory-Eintrag nicht gefunden\.", "Memory entry not found."),
+    # Prompt-Sammlung (Autocomplete, 18.12.)
+    (r"Leerer Sammlungs-Text\.", "Empty collection text."),
+    (r"Nur der Admin kann die Sammlung aendern\.", "Only the admin can edit the collection."),
+    (r"Sammlungs-Eintrag nicht gefunden\.", "Collection entry not found."),
     (r"Nur der Admin kann SearXNG starten\.", "Only the admin can start SearXNG."),
     (r"SearXNG-Startskript nicht gefunden\.", "SearXNG start script not found."),
     (r"SearXNG startet im Hintergrund\.", "SearXNG is starting in the background."),
@@ -8903,6 +9108,68 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.send_json(200, {"ok": True})
 
+    def chat_prompts_save_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/prompts-save (admin only): one prompt into data/prompts.json.
+        Family devices keep their collection in localStorage and never call this."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann die Sammlung aendern.", lang)})
+            return
+        text = str(body.get("text") or "").strip()[:PROMPT_ENTRY_MAX]
+        if not text:
+            self.send_json(400, {"ok": False, "message": tr("Leerer Sammlungs-Text.", lang)})
+            return
+        e = prompts_add(text)
+        self.send_json(200, {"ok": True, "entry": e})
+
+    def chat_prompts_use_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/prompts-use (admin only): bump one entry's use count (the
+        dropdown's order follows frequency)."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann die Sammlung aendern.", lang)})
+            return
+        e = prompts_use(str(body.get("id") or ""))
+        if not e:
+            self.send_json(404, {"ok": False, "message": tr("Sammlungs-Eintrag nicht gefunden.", lang)})
+            return
+        self.send_json(200, {"ok": True, "entry": e})
+
+    def chat_prompts_update_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/prompts-update (admin only): edit one prompt in data/prompts.json."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann die Sammlung aendern.", lang)})
+            return
+        entry = prompts_update(str(body.get("id") or ""), str(body.get("text") or ""))
+        if entry is None:
+            self.send_json(404, {"ok": False, "message": tr("Sammlungs-Eintrag nicht gefunden.", lang)})
+            return
+        self.send_json(200, {"ok": True, "entry": entry})
+
+    def chat_prompts_delete_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/prompts-delete (admin only): remove one prompt from data/prompts.json."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann die Sammlung aendern.", lang)})
+            return
+        if not prompts_delete(str(body.get("id") or "")):
+            self.send_json(404, {"ok": False, "message": tr("Sammlungs-Eintrag nicht gefunden.", lang)})
+            return
+        self.send_json(200, {"ok": True})
+
     def chat_searxng_ep(self, body: dict, ctx: dict, lang: str, ensure: bool = False) -> None:
         """GET /api/chat/searxng: is the local SearXNG up (drives the chat tab's web-search
         hint). POST /api/chat/searxng-ensure (admin only): start it in the background when
@@ -9148,6 +9415,18 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(403, {"ok": False, "message": "admin_only"})
                 return
             self.send_json(200, {"ok": True, "entries": memory_load()})
+        elif path == "/api/chat/prompts":
+            # prompt collection (admin only; family entries live in the device's localStorage)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": "admin_only"})
+                return
+            self.send_json(200, {"ok": True, "entries": prompts_load()})
+        elif path == "/api/chat/ac-questions":
+            # autocomplete stage 2: the user's own questions across all admin chats (read-only)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": "admin_only"})
+                return
+            self.send_json(200, {"ok": True, "items": chat_ac_index()})
         elif path == "/api/chat/settings":
             # gear chat settings (admin only; personal standard prompt + source lists)
             if ctx_role(ctx) != "admin":
@@ -9464,6 +9743,42 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 body = {}
             self.chat_mem_delete_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/prompts-save":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_prompts_save_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/prompts-use":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_prompts_use_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/prompts-update":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_prompts_update_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/prompts-delete":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_prompts_delete_ep(body, ctx, lang)
             return
         if path == "/api/chat/settings":
             try:
