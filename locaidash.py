@@ -437,8 +437,10 @@ def rag_db_init() -> None:
     """Create the RAG database if needed. Idempotent: the schema uses IF NOT EXISTS, and
     an older database gets the columns that newer releases expect added afterwards
     (Idee 23, 17.12.: 'folder'; Weg B, 18.12.: 'source'/'source_mtime' for the library
-    scan). Older leftover columns (e.g. 'mtime') stay untouched - SQLite keeps them."""
+    scan). Older leftover columns (e.g. 'mtime') stay untouched - SQLite keeps them.
+    Weg B (19.12.): ausserdem liegt der Bibliotheks-Ordner ab jetzt bereit."""
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    RAG_LIB_DIR.mkdir(parents=True, exist_ok=True)
     conn = rag_db_conn()
     try:
         conn.executescript(RAG_DB_SCHEMA)
@@ -10148,6 +10150,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    RAG_LIB_DIR.mkdir(parents=True, exist_ok=True)   # Weg B (19.12.): data/rag/bibliothek gibt es ab dem ersten Start
     if not PW_FILE.exists() or len(read_password()) < 16:
         print("ERROR: password file missing or shorter than 16 characters.")
         sys.exit(1)

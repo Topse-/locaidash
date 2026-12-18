@@ -3880,6 +3880,23 @@ class Rag(unittest.TestCase):
         (L.RAG_LIB_DIR / "notiz.txt").write_text("x", encoding="utf-8")
         self.assertEqual(L.rag_topics_list(), ["alpha", "Zota"])
 
+    def test_rag_library_folder_ready(self):
+        # 19.12.: die Bibliothek liegt ab dem ersten Start bereit (im Explorer war
+        # data/rag/bibliothek fehl, weil sie erst beim Import entstand). main() legt
+        # den Ordner beim Start an; rag_db_init() stellt ihn fuer alle Zugriffe her.
+        src = (Path(__file__).resolve().parents[1] / "locaidash.py").read_text(encoding="utf-8")
+        self.assertEqual(src.count("RAG_LIB_DIR.mkdir(parents=True, exist_ok=True)"), 2)
+        tmpdir = tempfile.mkdtemp(prefix="locaidash-rag-libdir-", dir=str(TMP))
+        self.addCleanup(shutil.rmtree, tmpdir, ignore_errors=True)
+        self.addCleanup(setattr, L, "RAG_DB", L.RAG_DB)
+        self.addCleanup(setattr, L, "RAG_LIB_DIR", L.RAG_LIB_DIR)
+        L.RAG_DB = Path(tmpdir) / "rag.sqlite3"
+        L.RAG_LIB_DIR = Path(tmpdir) / "rag" / "bibliothek"
+        self.assertFalse(L.RAG_LIB_DIR.exists())
+        L.rag_db_init()
+        self.assertTrue(L.RAG_LIB_DIR.is_dir())
+        self.assertEqual(L.rag_topics_list(), [])          # leer, aber vorhanden
+
     def test_rag_folder_migration(self):
         # Idee 23: eine aeltere Datenbank (ohne 'folder'-Spalte) bekommt die Spalte
         # automatisch nachgetragen - bestehende Zeilen bleiben mit '' brauchbar.

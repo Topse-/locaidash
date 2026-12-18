@@ -194,7 +194,9 @@ versioning: [SemVer](https://semver.org/).
   search scope (`rag_scope`) is dropped silently when a chat is saved; the
   `collections` table stays in the schema for old data. The RAG on/off switch
   moved from the action row into the gear's *Modi*, and library management
-  moved into a dedicated *RAG* fold in the gear menu.
+  moved into a dedicated *RAG* fold in the gear menu. From the first start
+  onward the library folder exists (19.12.: before, it only appeared with
+  the first import).
 
 ## [0.5.2] - 2026-12-16
 ### Added
