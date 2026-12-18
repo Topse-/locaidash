@@ -117,8 +117,8 @@ replacement, and keep the file valid JSON. Set at least:
 - `paths`: only the entries the user has; remove the example values that do not apply,
 - `tls.extra_san`: the PC name and any extra DNS names (optional).
 
-The example file also contains sample entries for `engines`, `tiles`, `vram_estimates_mib`, `backup`,
-`router` and `links`. **Remove or empty the ones the user does not use** (do not leave `YOUR_USER`
+The example file also contains sample entries for `engines`, `tiles`, `vram_estimates_mib`, `backup`
+and `links`. **Remove or empty the ones the user does not use** (do not leave `YOUR_USER`
 placeholders or example IPs in place). Check the result:
 
 ```powershell

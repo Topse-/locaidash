@@ -7,8 +7,8 @@
 > [!WARNING]
 > locAIdash is built and tested for **Basalt and Strata**. The additional
 > engine types (Ollama, llama.cpp / llama-swap, LM Studio, OpenAI-compatible),
-> custom status tiles, the switchable one-engine lock and the router button
-> are **experimental and not yet sufficiently tested**.
+> custom status tiles and the switchable one-engine lock are
+> **experimental and not yet sufficiently tested**.
 
 <p align="center">
   <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-banner.svg" alt="Support me on Ko-fi" width="223"></a>
@@ -49,7 +49,7 @@ and desktop, with a dark UI, in German and English.
 - **No telemetry, no tracking.** No analytics, usage statistics or crash reports. The app sends
   nothing to the developer or any third party. Its only outgoing HTTP requests go to local
   services on `127.0.0.1` (your AI engines and tools); the page loads no fonts, scripts or
-  images from the internet. Links in the UI (for example to Open WebUI or your router) are
+  images from the internet. Links in the UI (for example to Open WebUI) are
   only followed when you tap them.
 - **LAN/VPN only.** Reachable only from the networks you allow in `config.json`.
 - **Your data stays on your PC.** Device pairings, logs, settings, the metrics history and
@@ -119,31 +119,35 @@ On the phone (the phone and device images use placeholder names and addresses):
 
 ## Features
 
-The dashboard opens with a **hero area** that stays visible on every tab: the
-performance rings, the active model and AI Full Stop. Below it, **six tabs**
-organize the rest — **Overview · Engines · Services · Chat · History · Logs**
-(tab layout new in 0.4.0, the Chat tab is new). One area at a time, usable at
-any window size and with more engines;
-the last used tab is remembered. Areas can be hidden individually via
-`config.json` (key `ui.hide`, managed on the *Sources* page, card *Areas*).
-Each group below shows the matching tab.
+The dashboard opens with a **header** that stays visible on every tab: the
+performance rings, GPU temperature and power draw, the active model and engine
+shown large, a strip of the running services and AI Full Stop. Its ⚙ button
+opens *Display and account* — colour (Ember/Neon) and shape (angular/rounded),
+remembered per device. Below it, **four tabs** organize the rest —
+**Engines · Services · Chat · History + Logs**. One area at a time, usable at
+any window size and with more engines; the last used tab is remembered. Areas
+can be hidden individually via `config.json` (key `ui.hide`, managed on the
+*Sources* page in the ⚙ account menu, card *Areas*). Each group below shows
+the matching tab.
 
 ### Live values and overview
 
 - **Live performance** (`nvidia-smi`): dual rings for VRAM + RAM and GPU + CPU
-  load, GPU temperature and power draw, plus a small GPU-load sparkline.
-- **Active model** with context size and a built-in **speed test** (tok/s)
-  against the active engine's OpenAI-compatible `/v1` endpoint. The last 50
-  results are stored locally in `data/speedtests.json` and shown as a history
-  on the *History* tab.
-- **Status card** (*Overview* tab): read-only state of WSL, Odysseus, WSL
-  SearXNG and WSL Ollama, plus free disk space and uptime. The WSL rows only
-  appear when the optional **WSL module** is enabled (new in 0.4.0, off by
-  default); locAIdash never starts WSL itself.
+  load, GPU temperature and power draw in the header; the GPU-load sparkline
+  and the history graphs live on the *History* tab.
+- **Active model** shown large in the header (name and engine), with a built-in
+  **speed test** (tok/s) against the active engine's OpenAI-compatible `/v1`
+  endpoint on the *History* tab. The last 50 results are stored locally in
+  `data/speedtests.json` and shown as a history there. A tok/s value the
+  engine could not measure exactly is labelled „· estimated".
+- **Service strip** (header): a compact status of Basalt, Strata, Open WebUI,
+  SearXNG and OpenCode (Phone, Desktop, Terminal); the „+n" button reveals the
+  rest. The WSL rows (WSL, Odysseus, WSL SearXNG, WSL Ollama) only appear when
+  the optional **WSL module** is enabled (new in 0.4.0, off by default);
+  locAIdash never starts WSL itself.
 - **Custom status tiles (experimental, new in 0.3.0)**: show the state of your
   own local services with a traffic light and response time (display only).
   See [Custom status tiles](#custom-status-tiles-experimental).
-- **Last action** and **quick links** (admin only).
 
 ### Engines
 
@@ -238,17 +242,9 @@ Each group below shows the matching tab.
   part of the dialog. Afterwards the dashboard warns if VRAM is still in use.
 - **Power**: sleep, restart and shutdown (30 second delay, cancellable), each
   with confirmation.
-- **Wake-on-LAN hint and router button** (new in 0.3.0, router-neutral):
-  locAIdash runs on the PC it controls, so it cannot wake that PC; use your
-  router's Wake-on-LAN function. Label and address of the router button are
-  set on the *Sources* page, only directly on the PC (`127.0.0.1`), with a
-  `config.json` backup (key `router`, for example
-  `{"label": "Fritzbox", "url": "http://fritz.box"}`). Only `http(s)` to a
-  private LAN address is accepted: RFC 1918 IPv4 (10.x, 172.16–31.x,
-  192.168.x), `fritz.box`, `speedport.ip`, single-label names and `*.lan`,
-  `*.home`, `*.local`, `*.home.arpa`, `*.internal`. If nothing is set, only
-  the generic hint is shown, without a link. An existing `links.fritzbox`
-  entry is taken over as "Fritzbox".
+- **Wake-on-LAN hint**: locAIdash runs on the PC it controls, so it cannot
+  wake that PC; the dashboard shows a hint to use your router's Wake-on-LAN
+  function.
 
 ### Chat
 
@@ -297,17 +293,21 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
 - **Context hint**: a small line above the input shows the open chat's rough
   context size (≈ characters/4 tokens + message count) — a guideline, not an
   exact measure.
-- **Gear menu (⚙)**: the per-chat prompt (admin only), the chat folder, the web
-  search *sources*, the memory list, the temperature slider, *Pin* (keeps a
-  chat at the front tab row with a 📌) and a full-text search over the saved
-  chats; print and share sit at the end of the same menu.
+- **Gear menu (⚙)**: redesigned (17.12.) — the *modes* row at the top (see
+  below), then a collapsed *Basic* section (the per-chat prompt, the
+  temperature slider and the web search *sources*, admin only, plus the memory
+  list) and *Manage* (the chat folder, *Pin* — keeps a chat at the front tab
+  row with a 📌 — the library and a full-text search over the saved chats);
+  print and share sit at the end of the same menu.
   Prompts follow a priority: per-chat prompt > personal default (set in the
   gear, stored in `data/chat-settings.json`) > bundled default.
 - **Temperature** (gear): a slider from 0.0 to 1.5. With no value set the model
   keeps its own default (for Qwen4's thinking mode that is 1.0 — the officially
   recommended setting).
-- **Per-chat modes (gear)**: three toggles, remembered per chat and shown as
-  small chips above the input while active:
+- **Modes (gear)**: toggles remembered **per device** (17.12.: one set for the
+  whole device instead of per chat — the last used state wins; the old per-chat
+  values are migrated once) and shown as small chips above the input while
+  active:
   - *Research* digs deeper in the web search: more search rounds, more hits as
     context and sub-questions instead of a single query;
   - *Detailed* asks the model for a long, structured answer instead of the
@@ -316,6 +316,18 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
     (Basalt ≥ 0.7.2, per-request `script_filter: ban-cjk`; older engines ignore
     it). It only applies to German-like questions — a genuine Chinese question
     keeps its Chinese answer.
+  - *Follow-ups* (18.12., default on): after an answer the model suggests two
+    or three follow-up questions as tappable chips under it (admin and family
+    chats both);
+  - *Answer only from the library* (18.12., default off, only with a library
+    enabled): strict mode — every question searches the library, even when the
+    quick RAG toggle is off;
+  - *Cite sources* (18.12., default off): the answer names the documents and
+    pages it used.
+- **Timestamps & regenerate** (17.12.): every message shows its time
+  (TT.MM.JJJJ HH:MM:SS); a small ↻ *Regenerate* under the last answer re-sends
+  the same question — the question stands (with its timestamp), only the
+  answer is written anew.
 - **Admin chats** are stored on the PC in `data/chats/<id>/chat.json`: a tab row
   for the last five chats plus a *More ...* dialog for the rest, readable folder
   names (the first prompt becomes the title), an optional per-chat system prompt,
@@ -374,6 +386,25 @@ WebUI needed. Everything stays on your PC and inside your LAN/VPN.
   re-sent), and an honest marker line tells the model exactly what it sees.
   Admin chats only — family chats stay in the browser and nothing is stored
   server-side.
+- **Library** (admin only, optional): documents over the 2.5 MB attachment
+  cap (`.txt`, `.md`, `.docx`, `.pdf`, `.htm`, `.html`) are no longer rejected
+  when the library is enabled — they upload to it instead, with progress and a
+  status chip (waiting → indexing → ready; default limit 100 MB per document).
+  A *From PC path* button (admin only) imports a whole folder instead of
+  uploading: type a folder on the PC, the server walks it and copies the
+  allowed documents itself — subfolders are kept, symlinks and hidden files
+  are ignored, at most 200 files per import. The gear menu's *Library* entry
+  (admin only) manages collections, uploads, a
+  per-document sharing switch and what each chat searches. Indexing is fully
+  local — own venv, embedding model on the CPU (the GPU stays free), stored
+  in `data/rag.sqlite3` — and chat questions search the library
+  automatically; every hit travels into the context with an honest source
+  line (collection or chat folder, document, page). Family devices only see
+  documents explicitly released for everyone. Setup once:
+  `templates/rag/README.md` (own venv + one-time model download, then
+  `chat.rag` in `config.json`; off by default). All components are installed
+  separately by the user under permissive licenses (MIT / Apache / BSD);
+  nothing is bundled — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Umlaut chips**: on an English keyboard type `ae`, `oe` or `ue` inside a word
   and tap the suggested chip to get ä/ö/ü — in the chat input, the prompt field
   and the memory text area. Nothing is replaced automatically.
@@ -849,7 +880,6 @@ See `config.example.json` for a complete template. Important keys:
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
 | `paths.opencode_desktop` | Path to the OpenCode desktop app `OpenCode.exe` (default: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
-| `router` | Router button: `label` and `url` (private LAN address only); empty = generic Wake-on-LAN hint. Replaces `links.fritzbox` |
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |
 | `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |

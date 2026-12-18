@@ -28,6 +28,17 @@ environment, the model file is downloaded by the user, and no audio ever
 leaves the machine. The project's own license (AGPL-3.0-only) is unaffected —
 these permissive licenses may be combined with it.
 
+The optional library feature (`templates/rag/`) indexes large documents with
+fastembed (Apache-2.0) using the multilingual-e5-small embedding model (MIT);
+it pulls in ONNX Runtime (MIT), tokenizers (Apache-2.0), huggingface-hub
+(Apache-2.0) and numpy (BSD-3-Clause, whose wheels also carry small
+components under MIT/BSD-0/Zlib/CC0), and PDF text extraction uses pypdf
+(BSD-3-Clause). None of these are redistributed by this project: users
+install them themselves into a local virtual environment, the model file is
+downloaded by the user, embedding runs on the CPU, and no document ever
+leaves the machine. The project's own license (AGPL-3.0-only) is unaffected —
+these permissive licenses may be combined with it.
+
 All product names are trademarks of their respective owners. This project is
 not affiliated with or endorsed by them.
 

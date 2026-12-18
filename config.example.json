@@ -20,10 +20,6 @@
   "links": {
     "openwebui": "http://{host}:3000"
   },
-  "router": {
-    "label": "Router",
-    "url": "http://192.168.1.1"
-  },
   "paths": {
     "tools_dir": "C:\\Users\\YOUR_USER\\Tools",
     "basalt_root": "C:\\basalt",
@@ -62,6 +58,13 @@
       "model_dir": "C:\\whisper\\models",
       "model_size": "small",
       "language": ""
+    },
+    "rag": {
+      "enabled": false,
+      "python_exe": "C:\\rag\\.venv\\Scripts\\python.exe",
+      "model_dir": "C:\\rag\\models",
+      "max_upload_mb": 100,
+      "timeout_s": 1800
     },
     "family": {
       "system_prompt": "Du bist ein hilfsbereiter Assistent fuer die Familie. Antworte kurz und in einfacher Sprache.",
@@ -109,6 +112,7 @@
     "hide": []
   },
   "searxng_resume_task": "",
+  "searxng_autostart": true,
   "engine_exclusive": true,
   "engines": [],
   "tiles": []

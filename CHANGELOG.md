@@ -14,12 +14,70 @@ versioning: [SemVer](https://semver.org/).
   is extracted with standard-library code (Flate and plain streams, Tj/TJ/' operators). Scanned
   PDFs without a text layer get a clear message — attach the scan as a photo instead, the
   vision model can read images.
+- **Library (large documents, local RAG)** (16.12., admin only, off by
+  default): documents over the 2.5 MB attachment cap (`.txt`, `.md`, `.docx`,
+  `.pdf`, `.htm`, `.html`) are no longer rejected when the library is enabled — they upload to
+  it instead (progress + status chip: waiting → indexing → ready; default
+  limit 100 MB per document, `chat.rag.max_upload_mb`). The gear menu's
+  *Library* entry (admin only) manages collections, uploads, a per-document
+  sharing switch and each chat's search scope. Indexing is fully local: its
+  own venv (`templates/rag/rag.py`, `pip install fastembed pypdf`) embeds
+  with `multilingual-e5-small` on the CPU — the GPU stays free — into
+  `data/rag.sqlite3`; a one-time model download (~120 MB) is the only
+  internet use. Chat questions search the library automatically and hits
+  travel with an honest source line (collection/chat folder, document, page)
+  into the context. Family devices only see documents released for everyone;
+  renaming a chat moves its library folder, deleting a chat removes its
+  documents and index rows. New config block `chat.rag` (`enabled`,
+  `python_exe`, `model_dir`, `max_upload_mb`, `timeout_s`).
+- **Chat interface overhaul** (16./17.12.): the header keeps the performance
+  rings, GPU temperature and power draw, the large active model and engine, a
+  strip of the running services and AI Full Stop visible on every tab; its ⚙
+  button opens *Darstellung und Konto* (palette Ember/Neon, shape Eckig/Rund —
+  remembered per device). The tab row shrank to **four tabs**: Engines,
+  Services, Chat, History + Protokoll. The router button and the router tile
+  are removed.
+- **Chat: timestamps and „Neu generieren"** (17.12.): every message shows its
+  time (TT.MM.JJJJ HH:MM:SS); a small ↻ under the last answer re-sends the
+  same question — the question stands (with its timestamp), only the answer
+  is written anew.
+- **Chat: follow-up chips** (18.12.): after an answer the model suggests
+  follow-up questions as tappable chips under it (a local endpoint — no new
+  service); admin and family chats both. Gear toggle *Folgefragen* (default
+  on, per device).
+- **Chat: library toggles** (18.12.): two new gear switches — *Nur aus der
+  Bibliothek antworten* (strict mode: forces the library search even when the
+  quick RAG toggle is off; hidden when the library is off) and *Antworten mit
+  Quellenangabe* (the answer names the documents and pages it used). Both
+  default off, remembered per device.
+- **Library: import from a PC path (admin only)** (18.12.): the *Vom PC-Pfad*
+  button in the library panel and in each collection — the admin types a
+  folder on the PC, the server walks it and copies the allowed documents
+  (`.txt`, `.md`, `.docx`, `.pdf`, `.htm`, `.html`) into the library itself.
+  Subfolders are kept as folders; symlinks and hidden files are ignored; at
+  most 200 files, depth 8, per-file limit as for uploads.
 ### Changed
+- **Chat modes are now per device** (17.12.): one set of modes for the whole
+  device (Recherche, Ausführlich, CJK-Filter, …) instead of per chat — the
+  last used state wins; old per-chat values are migrated once. The chat gear
+  menu was redesigned around it: a modes row at the top, then collapsible
+  *Basis* (Prompt, Temperatur, Quellen, Memory) and *Verwalten* (Chat-Ordner,
+  Anheften, Bibliothek, Suchen); Drucken/Teilen stay at the end.
+- **Tok/s values are labelled honestly**: when the token count is not exact
+  (the engine sent no usage figure), the speed test and the per-answer stats
+  append „· geschätzt" / „· estimated".
 - `THIRD_PARTY_NOTICES.md` now lists the optional voice-input components: the OpenAI Whisper
   model, faster-whisper and CTranslate2 (all MIT), PyAV (BSD-3-Clause, whose binary wheels
   bundle FFmpeg libraries, mostly LGPL). None are redistributed — users install them
   themselves — and the project's own license (AGPL-3.0-only) is unaffected. Both READMEs
   point to the notices from the voice-input section.
+- `THIRD_PARTY_NOTICES.md` also lists the library components: fastembed
+  (Apache-2.0), ONNX Runtime (MIT), pypdf (BSD-3-Clause), the
+  multilingual-e5-small model (MIT) and the pulled-in packages numpy
+  (BSD-3-Clause), tokenizers and huggingface-hub (Apache-2.0). None are
+  redistributed — users install them themselves — and the project's own
+  license (AGPL-3.0-only) is unaffected. Both READMEs point to the notices
+  from the library section.
 
 ## [0.5.2] - 2026-12-16
 ### Added
@@ -350,11 +408,6 @@ versioning: [SemVer](https://semver.org/).
 - AI Full Stop button: muted dark rose background and softer text, no glow or
   gradient (easier on HDR displays). Contrast meets WCAG AA. There is no light
   theme.
-- Router button is router-neutral: label and URL (`router`) are set on the *Sources*
-  page at the PC only, with a `config.json` backup; only `http(s)` to private LAN
-  addresses (RFC 1918, `fritz.box`, `*.lan`, `*.home`, `*.local`, …). Without a
-  setting only a generic Wake-on-LAN hint is shown (also on the offline page). An
-  existing `links.fritzbox` is migrated as "Fritzbox".
 - Only one engine holds a model across **all** engines (Basalt, Strata and added
   engines): locAIdash asks first, then unloads or stops the others through their
   official mechanisms. Engines that cannot be unloaded from here block the load.

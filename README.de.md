@@ -7,8 +7,8 @@
 > [!WARNING]
 > locAIdash ist für **Basalt und Strata** gebaut und getestet. Die zusätzlichen
 > Engine-Typen (Ollama, llama.cpp / llama-swap, LM Studio, OpenAI-kompatibel),
-> eigene Status-Kacheln, die abschaltbare Sperre „nur eine Engine“ und der
-> Router-Knopf sind **experimentell und noch nicht ausreichend getestet**.
+> eigene Status-Kacheln und die abschaltbare Sperre „nur eine Engine“ sind
+> **experimentell und noch nicht ausreichend getestet**.
 
 <p align="center">
   <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-banner.svg" alt="Spendiere Topse einen Kaffee auf Ko-fi" width="223"></a>
@@ -50,8 +50,8 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 - **Keine Telemetrie, kein Tracking.** Keine Analyse-, Nutzungs- oder Absturzdaten. Die App sendet
   nichts an den Entwickler oder an Dritte. Ihre einzigen ausgehenden HTTP-Anfragen gehen an lokale
   Dienste auf `127.0.0.1` (deine KI-Engines und Tools); die Seite lädt keine Schriften, Skripte
-  oder Bilder aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI oder zum
-  Router) werden nur geöffnet, wenn du sie antippst.
+  oder Bilder aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI) werden
+  nur geöffnet, wenn du sie antippst.
 - **Nur LAN/VPN.** Erreichbar nur aus den Netzen, die du in `config.json` erlaubst.
 - **Deine Daten bleiben auf deinem PC.** Gerätekopplungen, Protokolle, Einstellungen, der Messwert-Verlauf und
   Speed-Test-Ergebnisse liegen in
@@ -121,31 +121,36 @@ Auf dem Phone (die Phone- und Geräte-Bilder verwenden Platzhalter-Namen und -Ad
 
 ## Funktionen
 
-Das Dashboard startet mit einem **Hero-Bereich**, der auf jedem Tab sichtbar
-bleibt: die Leistungs-Ringe, das aktuelle Modell und AI Full Stop. Darunter
-organisieren **sechs Tabs** den Rest — **Übersicht · Engines · Dienste · Chat ·
-Verlauf · Protokoll** (Tab-Layout neu in 0.4.0, der Chat-Tab ist neu). Ein
-Bereich nach dem anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar;
-der zuletzt benutzte Tab bleibt gemerkt. Bereiche lassen sich einzeln per `config.json` ausblenden (Schlüssel
-`ui.hide`, verwaltet auf der Seite *Quellen*, Karte *Bereiche*).
-Die folgende Gruppe zeigt jeweils den passenden Tab.
+Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
+bleibt: die Leistungs-Ringe, GPU-Temperatur und Aufnahme, das große aktuelle
+Modell samt Engine, eine Leiste der laufenden Dienste und AI Full Stop. Sein
+⚙-Knopf öffnet *Darstellung und Konto* — Farbe (Ember/Neon) und Form
+(eckig/rund), pro Gerät gemerkt. Darunter organisieren **vier Tabs** den Rest
+— **Engines · Dienste · Chat · Verlauf + Protokoll**. Ein Bereich nach dem
+anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar; der zuletzt
+benutzte Tab bleibt gemerkt. Bereiche lassen sich einzeln per `config.json`
+ausblenden (Schlüssel `ui.hide`, verwaltet auf der Seite *Quellen* im ⚙-Konto-
+Menü, Karte *Bereiche*). Die folgende Gruppe zeigt jeweils den passenden Tab.
 
 ### Live-Werte und Übersicht
 
 - **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM und GPU- +
-  CPU-Last, GPU-Temperatur und Aufnahme, dazu ein kleiner GPU-Last-Sparkline.
-- **Aktuelles Modell** mit Kontextgröße und eingebautem **Speed-Test** (tok/s)
-  gegen den OpenAI-kompatiblen `/v1`-Endpunkt der aktiven Engine. Die letzten
-  50 Ergebnisse werden lokal in `data/speedtests.json` gespeichert und als
-  Verlauf im Tab *Verlauf* angezeigt.
-- **Status-Karte** (Tab *Übersicht*): nur lesender Zustand von WSL, Odysseus,
-  WSL SearXNG und WSL Ollama, dazu freier Speicher und Laufzeit. Die WSL-Zeilen
+  CPU-Last, GPU-Temperatur und Aufnahme im Kopfbereich; die GPU-Last-Sparkline
+  und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
+- **Aktuelles Modell** groß im Kopfbereich (Name und Engine), dazu der
+  eingebaut **Speed-Test** (tok/s) gegen den OpenAI-kompatiblen `/v1`-Endpunkt
+  der aktiven Engine im Tab *Verlauf*. Die letzten 50 Ergebnisse werden lokal
+  in `data/speedtests.json` gespeichert und dort als Verlauf angezeigt. Ein
+  tok/s-Wert, den die Engine nicht exakt gemessen hat, bekommt den Zusatz
+  „· geschätzt".
+- **Dienstleiste** (Kopfbereich): kompakter Zustand von Basalt, Strata,
+  Open WebUI, SearXNG und OpenCode (Phone, Desktop, Terminal); der „+n"-Knopf
+  zeigt den Rest. Die WSL-Zeilen (WSL, Odysseus, WSL SearXNG, WSL Ollama)
   erscheinen nur, wenn das optionale **WSL-Modul** aktiviert ist (neu in
   0.4.0, standardmäßig aus); locAIdash startet WSL niemals selbst.
 - **Eigene Status-Kacheln (experimentell, neu in 0.3.0)**: zeigen den Zustand
   eigener lokaler Dienste mit Ampel und Antwortzeit (nur Anzeige). Siehe
   [Eigene Status-Kacheln](#eigene-status-kacheln-experimentell).
-- **Letzte Aktion** und **Schnell-Links** (nur Admin).
 
 ### Engines
 
@@ -244,17 +249,9 @@ Die folgende Gruppe zeigt jeweils den passenden Tab.
   VRAM belegt ist.
 - **Energie**: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
   abbrechbar), jeweils mit Bestätigung.
-- Hinweis zu Wake-on-LAN und **Router-Knopf** (neu in 0.3.0, für jeden Router):
-  locAIdash läuft auf dem PC, den es steuert, und kann ihn daher nicht aufwecken;
-  nutze dafür die Wake-on-LAN-Funktion deines Routers. Name und Adresse des
-  Router-Knopfs legst du auf der Seite *Quellen* fest, nur direkt am PC
-  (`127.0.0.1`), mit Sicherung von `config.json` (Schlüssel `router`, z. B.
-  `{"label": "Fritzbox", "url": "http://fritz.box"}`). Erlaubt ist nur `http(s)`
-  zu einer privaten LAN-Adresse: RFC-1918-IPv4 (10.x, 172.16–31.x, 192.168.x),
-  `fritz.box`, `speedport.ip`, einteilige Namen sowie `*.lan`, `*.home`, `*.local`,
-  `*.home.arpa`, `*.internal`. Ist nichts eingetragen, erscheint nur der
-  allgemeine Hinweis ohne Link. Ein vorhandener Eintrag `links.fritzbox` wird
-  als „Fritzbox“ übernommen.
+- Hinweis zu Wake-on-LAN: locAIdash läuft auf dem PC, den es steuert, und kann ihn
+  daher nicht aufwecken; das Dashboard zeigt einen Hinweis, die
+  Wake-on-LAN-Funktion deines Routers zu nutzen.
 
 ### Chat
 
@@ -306,16 +303,21 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
 - **Kontext-Hinweis**: eine kleine Zeile über dem Eingabefeld zeigt die grobe
   Kontextgröße des offenen Chats (≈ Zeichen/4 Tokens + Nachrichtenzahl) — ein
   Richtwert, keine Messung.
-- **Zahnrad-Menü (⚙)**: Prompt pro Chat (nur Admin), Chat-Ordner, die Web-Such-
-  „Quellen", die Memory-Liste, der Temperatur-Regler, das Anheften (hält den
-  Chat mit 📌 vorne in der Reiter-Zeile) und eine Volltext-Suche über alle
-  gespeicherten Chats; Drucken und Teilen hängen am Ende desselben Menüs. Prompts haben eine Priorität: Chat-Prompt > persönlicher Standard (im
+- **Zahnrad-Menü (⚙)**: neu aufgebaut (17.12.) — oben die Zeile *Modi* (siehe
+  unten), dann die zugeklappten Gruppen *Basis* (Prompt pro Chat und der
+  Temperatur-Regler, nur Admin, dazu die Web-Such-„Quellen" und die
+  Memory-Liste) und *Verwalten* (Chat-Ordner, Anheften — hält den Chat mit 📌
+  vorne in der Reiter-Zeile —, Bibliothek und eine Volltext-Suche über alle
+  gespeicherten Chats); Drucken und Teilen hängen am Ende desselben Menüs.
+  Prompts haben eine Priorität: Chat-Prompt > persönlicher Standard (im
   Zahnrad gesetzt, liegt in `data/chat-settings.json`) > mitgelieferter Standard.
 - **Temperatur** (Zahnrad): Regler von 0,0 bis 1,5. Ohne eigenen Wert gilt der
   Standard des Modells (bei Qwen4 im Thinking-Modell 1,0 — die offiziell
   empfohlene Einstellung).
-- **Modi pro Chat (Zahnrad)**: drei Schalter, die pro Chat gemerkt werden und
-  als kleine Chips über dem Eingabefeld erscheinen, solange sie aktiv sind:
+- **Modi (Zahnrad)**: Schalter, die **pro Gerät** gemerkt werden (17.12.: ein
+  Satz für das ganze Gerät statt pro Chat — zuletzt benutzt gewinnt; alte
+  Werte pro Chat werden einmal migriert) und als kleine Chips über dem
+  Eingabefeld erscheinen, solange sie aktiv sind:
   - „Recherche" gräbt in der Websuche tiefer: mehr Suchrunden, mehr Treffer als
     Kontext und Teilfragen statt einer einzelnen Suche;
   - „Ausführlich" erbittet eine lange, strukturierte Antwort statt der
@@ -324,6 +326,18 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
     Antwort (Basalt ≥ 0.7.2, pro Anfrage `script_filter: ban-cjk`; ältere
     Engines ignorieren das Feld). Er wirkt nur bei deutschsprachigen Fragen —
     eine echte chinesische Frage behält ihre chinesische Antwort.
+  - „Folgefragen" (18.12., standardmäßig an): Nach einer Antwort schlägt das
+    Modell zwei bis drei Folgefragen als antippbare Chips unter die Antwort
+    (Admin- und Familien-Chats gleich).
+  - „Nur aus der Bibliothek antworten" (18.12., standardmäßig aus, nur mit
+    Bibliothek): strenger Modus — jede Frage durchsucht die Bibliothek, auch
+    wenn der RAG-Schnell-Schalter aus ist.
+  - „Antworten mit Quellenangabe" (18.12., standardmäßig aus): die Antwort
+    nennt die benutzten Dokumente und Seiten.
+- **Zeitstempel & Neu generieren** (17.12.): Jede Nachricht zeigt ihre Uhrzeit
+  (TT.MM.JJJJ HH:MM:SS); ein kleines ↻ unter der letzten Antwort schickt die
+  gleiche Frage noch einmal raus — die Frage bleibt stehen (mit ihrem
+  Zeitstempel), nur die Antwort wird neu geschrieben.
 - **Admin-Chats** liegen auf dem PC in `data/chats/<id>/chat.json`: eine Reiter-
   Zeile für die letzten fünf Chats plus Dialog „Mehr …" für den Rest, lesbare
   Ordnernamen (der erste Prompt wird Titel), optionaler System-Prompt pro Chat,
@@ -386,6 +400,26 @@ Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN.
   genannt (ihre Daten nie erneut gesendet), und eine ehrliche Marker-Zeile sagt
   dem Modell genau, was es sieht. Nur Admin-Chats — Familien-Chats bleiben im
   Browser, es wird nichts serverseitig gespeichert.
+- **Bibliothek** (nur Admin, optional): Dokumente über dem Anhang-Limit von
+  2,5 MB (`.txt`, `.md`, `.docx`, `.pdf`, `.htm`, `.html`) werden nicht mehr
+  abgelehnt, wenn die Bibliothek aktiv ist — sie landen stattdessen dort, mit
+  Fortschritt und Status-Chip (wartet → wird indexiert → bereit;
+  Standard-Limit 100 MB pro Dokument). Ein Knopf „Vom PC-Pfad" (nur Admin)
+  importiert einen ganzen Ordner statt hochzuladen: Pfad eintippen, der Server
+  durchläuft ihn und kopiert die erlaubten Dokumente selbst — Unterordner
+  bleiben erhalten, symlinks und versteckte Dateien werden ignoriert, höchstens
+  200 Dateien pro Import. Der Eintrag „Bibliothek" im Zahnrad-Menü (nur Admin)
+  verwaltet Sammlungen, Uploads, die Freigabe pro Dokument und was jeder Chat
+  durchsucht. Indexiert wird alles lokal — eigene venv, Einbettungs-Modell
+  auf der CPU (die GPU bleibt frei), abgelegt in `data/rag.sqlite3` — und
+  Fragen im Chat durchsuchen die Bibliothek automatisch; jeder Treffer zieht
+  eine ehrliche Quellen-Zeile (Sammlung oder Chat-Ordner, Dokument, Seite)
+  in den Kontext mit. Familien-Geräte sehen nur Dokumente, die ausdrücklich
+  für alle freigegeben sind. Einmalig einrichten: `templates/rag/README.md`
+  (eigene venv + einmaliger Modell-Download, dann `chat.rag` in `config.json`;
+  standardmäßig aus). Alle Bausteine werden getrennt vom Nutzer installiert
+  und stehen unter laxen Lizenzen (MIT / Apache / BSD); nichts wird
+  mitgeliefert — siehe [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - **Umlaut-Chips**: Auf englischer Tastatur `ae`, `oe` oder `ue` im Wort tippen
   und den vorgeschlagenen Chip antippen für ä/ö/ü — im Chat-Eingabefeld, im
   Prompt-Feld und im Memory-Textfeld. Ersetzt wird nie automatisch.
@@ -888,7 +922,6 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
 | `paths.opencode_desktop` | Pfad zur OpenCode-Desktop-App `OpenCode.exe` (Standard: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
-| `router` | Router-Knopf: `label` und `url` (nur private LAN-Adresse); leer = allgemeiner Wake-on-LAN-Hinweis. Ersetzt `links.fritzbox` |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |

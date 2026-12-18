@@ -12,6 +12,7 @@ License: AGPL-3.0-only (see LICENSE).
 """
 from __future__ import annotations
 
+import array
 import base64
 import ctypes
 import hashlib
@@ -21,11 +22,14 @@ import ipaddress
 import io
 import json
 import os
+import queue
 import re
 import secrets
 import ssl
 import shutil
 import socket
+import sqlite3
+import struct
 import subprocess
 import sys
 import tempfile
@@ -40,7 +44,7 @@ from html.parser import HTMLParser
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = Path(os.environ.get("LOCAIDASH_CONFIG") or (APP_DIR / "config.json"))
@@ -126,54 +130,6 @@ PORTS.update({k: int(v) for k, v in (CFG.get("ports") or {}).items() if k in POR
 ALLOWED_NETS = [ipaddress.ip_network(n) for n in CFG.get("allowed_networks", ["127.0.0.0/8", "::1/128"])]
 ALLOWED_HOSTS = {h.lower() for h in CFG.get("allowed_hosts", [])}
 LINKS = CFG.get("links", {})
-# Router button (Wake-on-LAN hint): neutral label + URL to a private LAN address. Older configs with
-# links.fritzbox are migrated to {"label": "Fritzbox", "url": <that URL>}. Nothing set = generic hint only.
-_ROUTER_URL_RE = re.compile(r"^(https?)://([A-Za-z0-9.-]{1,253})(?::(\d{1,5}))?(/[A-Za-z0-9._~%/?=&+-]*)?$")
-_ROUTER_HOSTS = ("fritz.box", "speedport.ip")
-_ROUTER_SUFFIXES = (".fritz.box", ".lan", ".home", ".local", ".home.arpa", ".internal", ".localdomain")
-_RFC1918 = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
-
-
-def validate_router_url(url: str) -> tuple[str | None, str | None]:
-    """http(s) to a private LAN address or LAN host name only (RFC 1918 IPv4, fritz.box, *.lan, *.home, ...)."""
-    v = str(url or "").strip()
-    err = "Router-Adresse muss http(s):// mit privater LAN-Adresse sein (z. B. 192.168.1.1, fritz.box, router.lan)."
-    m = _ROUTER_URL_RE.match(v)
-    if not m or len(v) > 200 or ".." in v:
-        return None, err
-    host = m.group(2).lower().rstrip(".")
-    if m.group(3) and not 1 <= int(m.group(3)) <= 65535:
-        return None, err
-    try:
-        ip = ipaddress.ip_address(host)
-        if not any(ip in n for n in _RFC1918):
-            return None, err
-    except ValueError:
-        if host.replace(".", "").isdigit():
-            return None, err
-        labels = host.split(".")
-        if any(not re.match(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", x) or re.match(r"^(0x[0-9a-f]*|\d+)$", x)
-               for x in labels) or host == "localhost":   # no numeric/hex forms (browsers read 0x7f000001 as an IP)
-            return None, err
-        if not (host in _ROUTER_HOSTS or host.endswith(_ROUTER_SUFFIXES) or len(labels) == 1):
-            return None, err
-    return v, None
-
-
-def _router_from_cfg(cfg: dict) -> dict | None:
-    r = cfg.get("router")
-    if isinstance(r, dict):
-        url, err = validate_router_url(r.get("url") or "")
-        if err:
-            return None
-        label = str(r.get("label") or "").strip()[:40] or "Router"
-        return {"label": label if not re.search(r'[\x00-\x1f<>"&]', label) else "Router", "url": url}
-    old = (cfg.get("links") or {}).get("fritzbox")
-    url, err = validate_router_url(old or "")
-    return {"label": "Fritzbox", "url": url} if old and not err else None
-
-
-ROUTER = _router_from_cfg(CFG)
 CFG_WSL_DISTRO = str((CFG.get("wsl") or {}).get("distro_preferred", "Ubuntu-24.04"))
 CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odysseus"))
 # WSL is an optional module (off by default): without wsl.enabled there are no wsl.exe/docker calls,
@@ -181,9 +137,12 @@ CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odyss
 WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
 # Dashboard areas (home tabs) that can be hidden via "ui": {"hide": [...]} in config.json.
 # Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
-UI_TABS = ("overview", "engines", "services", "chat", "history", "logs")
+UI_TABS = ("engines", "services", "chat", "history")
 UI_HIDE = [t for t in UI_TABS if t in set((CFG.get("ui") or {}).get("hide") or [])]
 SEARXNG_RESUME_TASK = str(CFG.get("searxng_resume_task", "") or "").strip()
+# SearXNG starts by itself when locAIdash starts (decision 16.12.): chat web search and tiles
+# expect it to run. The chat tab's ensure and the standby resume task stay as they are.
+SEARXNG_AUTOSTART = bool(CFG.get("searxng_autostart", True))
 VRAM_WARN_MIB = int(CFG.get("vram_warn_mib", 2048))
 _TLS = CFG.get("tls") or {}
 TLS_ENABLED = bool(_TLS.get("enabled", False))
@@ -254,6 +213,996 @@ def whisper_ready() -> bool:
     (is_file: a misconfigured directory must not pass as "ready")."""
     return (WHISPER_ON and bool(str(_WH.get("python_exe") or "").strip())
             and WHISPER_PY.is_file() and WHISPER_SCRIPT.is_file())
+
+
+# RAG / "Bibliothek" (16.12.): large documents (> the small-attachment limit) are indexed
+# completely locally: text -> chunks -> embeddings (multilingual-e5-base on the CPU, in its
+# own venv via templates/rag/rag.py) -> one shared sqlite file. Nothing leaves the PC and the
+# GPU stays untouched. Off until configured. The database is a system file in data/ (NOT in the
+# RAG folder) and can always be rebuilt from the files in the RAG folder.
+_RAG = CHAT_CFG.get("rag") or {}
+
+
+def _rag_max_upload_mb(v) -> int:
+    """Large-file limit: default 100 MB, clamped to 1..500 MB (plan contract, Topse 16.12.)."""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        n = 100
+    return max(1, min(500, n))
+
+
+def _rag_timeout_s(v) -> int:
+    """Helper timeout: default 1800 s, floor 60 s; a broken config value falls back to
+    the default instead of crashing the whole start-up (same rule as max_upload_mb)."""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        n = 1800
+    return max(60, n)
+
+
+RAG_ON = bool(_RAG.get("enabled", False))
+_rag_py = str(_RAG.get("python_exe") or "").strip()
+RAG_PY = _x(_rag_py) if _rag_py else Path("")
+_rag_models = str(_RAG.get("model_dir") or "").strip()
+RAG_MODELS = _x(_rag_models) if _rag_models else Path("")
+RAG_SCRIPT = APP_DIR / "templates" / "rag" / "rag.py"
+RAG_MAX_UPLOAD_MB = _rag_max_upload_mb(_RAG.get("max_upload_mb"))
+RAG_TIMEOUT = _rag_timeout_s(_RAG.get("timeout_s"))
+# Link-Abruf fuer die Bibliothek (Idee 24c, 17.12.): feste Grenzen, keine Config-Schrauben
+RAG_LINK_TIMEOUT = 20          # Sekunden pro Netzwerk-Schritt (Verbindung + Lesen)
+RAG_LINK_MAX_MB = 10           #hoechstens eine Seite pro Link
+RAG_LINK_MAX_REDIRECT = 3      #Weiterleitungen werden selbst verfolgt und neu geprueft
+# Pfad-Import fuer die Bibliothek (Weg B / Idee 23b, 18.12.): feste Grenzen wie bei den Links.
+# Der Admin gibt einen Ordnerpfad vom PC ein; der Server durchlaeuft ihn selbst, es wird
+# nichts hochgeladen. Pro Datei zaehlt das upload-Limit (max_upload_mb), dazu diese Grenzen.
+RAG_IMPORT_MAX_FILES = 200     #hoechstens so viele Dokumente pro Import
+RAG_IMPORT_MAX_DEPTH = 8       #Unterordner-Tiefe unter dem gewaehlten Wurzelordner
+RAG_DIR = DATA_DIR / "rag"
+RAG_DB = DATA_DIR / "rag.sqlite3"
+
+RAG_DB_SCHEMA = """
+CREATE TABLE IF NOT EXISTS collections (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    name    TEXT NOT NULL UNIQUE,
+    created TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS documents (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT NOT NULL,
+    path          TEXT NOT NULL,
+    kind          TEXT NOT NULL DEFAULT 'chat',      -- 'chat' | 'collection'
+    owner_chat    TEXT NOT NULL DEFAULT '',          -- internal chat id (the key stays the chat id)
+    collection_id INTEGER REFERENCES collections(id) ON DELETE SET NULL,
+    folder        TEXT NOT NULL DEFAULT '',          -- relativer Unterordner im Zielordner (Idee 23, 17.12.)
+    size          INTEGER NOT NULL DEFAULT 0,
+    shared        INTEGER NOT NULL DEFAULT 0,        -- 1 = released for everyone (family may search it)
+    status        TEXT NOT NULL DEFAULT 'queued',    -- queued | indexing | ready | error
+    error         TEXT NOT NULL DEFAULT '',
+    created       TEXT NOT NULL DEFAULT (datetime('now')),
+    indexed       TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS chunks (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id  INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    page    INTEGER,                                 -- NULL = no page info (docx/txt/md)
+    ordinal INTEGER NOT NULL,                        -- order inside the document
+    text    TEXT NOT NULL,
+    vec     BLOB NOT NULL                            -- normalized float32, little endian
+);
+CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(doc_id);
+CREATE INDEX IF NOT EXISTS idx_docs_chat ON documents(owner_chat);
+CREATE INDEX IF NOT EXISTS idx_docs_collection ON documents(collection_id);
+"""
+
+
+def rag_db_conn():
+    """One connection per operation (plan decision 7); foreign keys must be on for the cascade."""
+    conn = sqlite3.connect(str(RAG_DB), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def rag_db_init() -> None:
+    """Create the RAG database if needed. Idempotent: the schema uses IF NOT EXISTS, and
+    an older database gets the columns that newer releases expect added afterwards
+    (Idee 23, 17.12.: 'folder' for whole-folder imports)."""
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    conn = rag_db_conn()
+    try:
+        conn.executescript(RAG_DB_SCHEMA)
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(documents)")}
+        if "folder" not in cols:
+            conn.execute("ALTER TABLE documents ADD COLUMN folder TEXT NOT NULL DEFAULT ''")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# --- RAG endpoints (plan slice T3, 16.12.): upload targets, collections, docs, sharing --------
+RAG_DOC_EXTS = (".pdf", ".txt", ".md", ".docx", ".htm", ".html")    # htm/html: sichtbarer Text wie txt (Idee 24, 17.12.)
+
+
+def rag_doc_safe_name(name: str) -> str:
+    """Filesystem-safe document name: basename only (no path parts), stripped, max 120 chars."""
+    n = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return n[:120]
+
+
+def rag_doc_ext_ok(name: str) -> bool:
+    return name.lower().endswith(RAG_DOC_EXTS)
+
+
+def _rag_safe_relpath(rel: str) -> str:
+    """Sanitize a relative subfolder for whole-folder imports (Idee 23, 17.12.): any number
+    of path segments, never '..' (cannot climb out of the target folder), no absolute parts,
+    every segment filesystem-safe. '' when nothing usable is left. Depth is capped at 8
+    segments, each segment at 60 chars, the whole path at 200."""
+    out: list[str] = []
+    for p in str(rel or "").replace("\\", "/").split("/"):
+        p = p.strip()
+        if not p or p == ".":
+            continue
+        if p == "..":
+            continue                              # springt nie aus dem Zielordner heraus
+        p = re.sub(r"[^\w.-]+", "_", p).strip("._")[:60]
+        if p:
+            out.append(p)
+    return "/".join(out[:8])[:200]
+
+
+def rag_import_scan(root: Path, max_bytes: int, max_files: int = RAG_IMPORT_MAX_FILES):
+    """Weg B folder scan (Idee 23b, 18.12.): laeuft einen Ordner vom Server-PC durch und
+    sammelt die Dokumente, die in die Bibliothek duerfen. Regeln: nur erlaubte Endungen
+    (rag_doc_ext_ok), versteckte Dateien/Ordner werden uebersprungen, symlinks werden nie
+    gefolgt, Dateien groesser als max_bytes oder tiefer als RAG_IMPORT_MAX_DEPTH zaehlen
+    als uebersprungen. Der Unterordner unter root wird zum relativen 'folder'-Pfad der
+    Datei (gleiche Form wie beim Weg-A-Ordner-Upload). Deterministische Reihenfolge
+    (sortiert nach Pfad); mehr als max_files Treffer: die ersten max_files (sortiert)
+    bleiben, der Rest zaehlt als uebersprungen. Gibt (files, skipped) zurueck, files ist
+    eine Liste aus (Path, rel_folder)."""
+    root = Path(root)
+    files: list[tuple[Path, str]] = []
+    skipped = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames.sort()
+        dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+        try:
+            depth = len(Path(dirpath).relative_to(root).parts)
+        except ValueError:
+            continue
+        for fn in sorted(filenames):
+            if fn.startswith("."):
+                continue
+            p = Path(dirpath) / fn
+            if not rag_doc_ext_ok(fn):
+                skipped += 1
+                continue
+            if depth > RAG_IMPORT_MAX_DEPTH:
+                skipped += 1
+                continue
+            try:
+                if p.is_symlink() or not p.is_file() or p.stat().st_size > max_bytes:
+                    skipped += 1
+                    continue
+            except OSError:
+                skipped += 1
+                continue
+            rel = _rag_safe_relpath(str(Path(dirpath).relative_to(root)))
+            files.append((p, rel))
+    files.sort(key=lambda t: str(t[0]).lower())
+    if len(files) > max_files:
+        skipped += len(files) - max_files
+        files = files[:max_files]
+    return files, skipped
+
+
+def _rag_top_folder(doc_path: str, base: Path) -> Path | None:
+    """The direct child of base that holds the document (Idee 23: documents may sit in
+    subfolders below the chat/collection folder). None when the file sits directly in base
+    or outside it."""
+    p = Path(doc_path).parent
+    try:
+        rel = p.relative_to(base)
+    except ValueError:
+        return None
+    if not rel.parts:
+        return None
+    return base / rel.parts[0]
+
+
+# --- RAG link fetch (Idee 24c, 17.12.): eine oeffentliche Seite -> .html-Dokument ----------------
+_RAG_URL_ERRORS = {
+    "empty":   "Bitte einen Link eingeben.",
+    "scheme":  "Nur http- oder https-Links sind erlaubt.",
+    "private": "Interne oder lokale Adressen sind hier blockiert.",
+    "resolve": "Diese Adresse liess sich nicht erreichen.",
+}
+
+
+def _rag_ip_public(ip) -> bool:
+    return not (ip.is_private or ip.is_loopback or ip.is_link_local
+                or ip.is_unspecified or ip.is_multicast or ip.is_reserved)
+
+
+def rag_url_check(url: str):
+    """Validate a library link: http/https only, real host, and the host must not point to a
+    private/loopback/link-local address (SSRF guard - the dashboard fetches public pages only,
+    never the router, the PC itself or the home network). Returns (url, "") on success or
+    ("", code); code is a key of _RAG_URL_ERRORS. Hostnames are resolved and EVERY answer is
+    checked (localhost lands on 127.0.0.1); runs again on every redirect target."""
+    u = str(url or "").strip()
+    if not u:
+        return "", "empty"
+    try:
+        parts = urlsplit(u)
+        scheme = parts.scheme.lower()
+        host = (parts.hostname or "").strip("[]")
+        if scheme not in ("http", "https") or not host:
+            return "", "scheme"
+        try:
+            if not _rag_ip_public(ipaddress.ip_address(host)):
+                return "", "private"
+            return u, ""
+        except ValueError:
+            pass                                    # hostname: resolve below
+        port = parts.port or (443 if scheme == "https" else 80)
+        try:
+            infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        except (OSError, socket.gaierror):
+            return "", "resolve"
+        for info in infos:
+            try:
+                ip = ipaddress.ip_address(info[4][0])
+            except ValueError:
+                continue
+            if not _rag_ip_public(ip):
+                return "", "private"
+        return u, ""
+    except ValueError:
+        return "", "scheme"
+
+
+def rag_url_name(url: str) -> str:
+    """Document name from a link: last path segment (de-urlencoded), else the host, else
+    'link'; filesystem-safe and always ending in .html (the extractor reads .htm/.html)."""
+    parts = urlsplit(url)
+    segs = [p for p in parts.path.split("/") if p]
+    base = unquote(segs[-1]) if segs else ""
+    stem = base[:base.rfind(".")] if base.lower().endswith((".htm", ".html")) else base
+    stem = re.sub(r"[^\w.-]+", "_", stem).strip("._-")[:100]
+    return (stem or parts.hostname or "link") + ".html"
+
+
+class _RagRedirect(Exception):
+    """A 3xx answer while fetching a link; rag_url_fetch follows it itself (re-checks)."""
+
+    def __init__(self, location: str, code: int):
+        super().__init__(f"{code} -> {location}")
+        self.location = location
+        self.code = code
+
+
+class _RagNoRedirect(urllib.request.HTTPRedirectHandler):
+    """Turn 3xx into _RagRedirect so every redirect target passes rag_url_check again."""
+
+    def http_error_301(self, req, fp, code, msg, headers):
+        raise _RagRedirect(headers.get("Location") or "", code)
+
+    http_error_302 = http_error_303 = http_error_307 = http_error_301
+    if hasattr(urllib.request.HTTPRedirectHandler, "http_error_308"):
+        http_error_308 = http_error_301
+
+
+def rag_url_fetch(url: str) -> bytes:
+    """Download one page for the library (Idee 24c). Every hop (start + redirects, at most
+    RAG_LINK_MAX_REDIRECT) passes rag_url_check; the body is capped at RAG_LINK_MAX_MB.
+    Raises RagHelperError with code 'bad_url' (detail = check code), 'too_large' or
+    'unreadable'. The raw bytes are stored as .html; rag.py decodes and extracts them."""
+    cur = url
+    opener = urllib.request.build_opener(_RagNoRedirect())
+    for _hop in range(RAG_LINK_MAX_REDIRECT + 1):
+        clean, err = rag_url_check(cur)
+        if err:
+            raise RagHelperError("bad_url", err)
+        req = urllib.request.Request(clean, headers={"User-Agent": "locaidash-rag/1.0"})
+        try:
+            with opener.open(req, timeout=RAG_LINK_TIMEOUT) as resp:
+                ctype = (resp.headers.get("Content-Type") or "").lower()
+                if ctype and not any(k in ctype for k in ("html", "xml", "plain", "text")):
+                    raise RagHelperError("unreadable", "Content-Type: " + ctype[:60])
+                buf = io.BytesIO()
+                limit = RAG_LINK_MAX_MB * 1024 * 1024
+                while True:
+                    chunk = resp.read(65536)
+                    if not chunk:
+                        break
+                    buf.write(chunk)
+                    if buf.tell() > limit:
+                        raise RagHelperError("too_large", f"> {RAG_LINK_MAX_MB} MB")
+        except _RagRedirect as r:
+            if not r.location:
+                raise RagHelperError("unreadable", "Weiterleitung ohne Ziel")
+            cur = urljoin(cur, r.location)
+            continue
+        except urllib.error.HTTPError as e:
+            raise RagHelperError("unreadable", f"HTTP {e.code}")
+        except (urllib.error.URLError, OSError) as e:
+            raise RagHelperError("unreadable", str(getattr(e, "reason", e))[:120])
+        return buf.getvalue()
+    raise RagHelperError("unreadable", f"mehr als {RAG_LINK_MAX_REDIRECT} Weiterleitungen")
+
+
+def rag_chat_folder(chat: dict) -> Path:
+    """Storage folder of a chat's large documents: data/rag/chats/<slug of the title>.
+    The folder this chat already uses wins (stable across uploads; slice T6 moves it on
+    rename). A same-named folder that belongs to another chat is occupied -> time suffix
+    (plan: Kollision -> Zeit-Anhang)."""
+    base = RAG_DIR / "chats"
+    cid = str(chat.get("id") or "")
+    conn = rag_db_conn()
+    try:
+        row = conn.execute("SELECT path FROM documents WHERE owner_chat=? AND path<>'' "
+                           "ORDER BY id LIMIT 1", (cid,)).fetchone()
+    finally:
+        conn.close()
+    if row:
+        p = _rag_top_folder(str(row["path"]), base)
+        if p is not None:
+            return p
+    slug = chat_slug(str(chat.get("title") or cid or "chat"))
+    cand = base / slug
+    if cand.exists():
+        try:
+            occupied = any(cand.iterdir())
+        except OSError:
+            occupied = True
+        if occupied:
+            cand = base / (slug + "_" + datetime.now().strftime("%Y-%m-%d_%H-%M"))
+    return cand
+
+
+def rag_collection_folder(name: str) -> Path:
+    """Storage folder of a collection: data/rag/sammlungen/<slug of the name>."""
+    return RAG_DIR / "sammlungen" / chat_slug(str(name or "sammlung"))
+
+
+def _rag_free_path(folder: Path, name: str) -> Path:
+    """First free file name inside the folder: 'd.pdf' -> 'd.pdf', then 'd_1.pdf', 'd_2.pdf', ...
+    The name is claimed with O_EXCL, so two uploads racing for the same name cannot both
+    write to one file. The claim leaves an empty file behind; the caller overwrites it
+    immediately (and a failed write must never be indexed as a document)."""
+    stem, dot, ext = name.rpartition(".")
+    n = 0
+    while True:
+        if n == 0:
+            cand = folder / name
+        elif dot:
+            cand = folder / (stem + "_" + str(n) + "." + ext)
+        else:
+            cand = folder / (name + "_" + str(n))
+        try:
+            fd = os.open(cand, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            n += 1
+            continue
+        os.close(fd)
+        return cand
+
+
+def _rag_move_chat_folder(cid: str, new_title: str) -> None:
+    """Move the chat's RAG folder to the new title's slug after a rename (plan T6):
+    the DB paths follow; a folder name that already exists gets a time suffix (the same
+    rule as rag_chat_folder). Best effort: a storage problem must never break the rename."""
+    try:
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            rows = conn.execute("SELECT id, path FROM documents WHERE owner_chat=? AND path<>''",
+                                (cid,)).fetchall()
+        finally:
+            conn.close()
+        if not rows:
+            return
+        base = RAG_DIR / "chats"
+        src = _rag_top_folder(str(rows[0]["path"]), base)   # Idee 23: may sit in a subfolder
+        if src is None or not src.is_dir():
+            return
+        dst = base / chat_slug(new_title)
+        if dst == src:
+            return                              # the folder already carries the new slug
+        if dst.exists():
+            dst = base / (dst.name + "_" + datetime.now().strftime("%Y-%m-%d_%H-%M"))
+            while dst.exists():
+                dst = base / (dst.name + "_" + secrets.token_hex(2))
+        base.mkdir(parents=True, exist_ok=True)
+        src.rename(dst)                         # the whole tree moves, subfolders included
+        conn = rag_db_conn()
+        try:
+            for r in rows:
+                try:
+                    rel = Path(str(r["path"])).relative_to(src)
+                except ValueError:
+                    continue                    # another top folder: leave it alone
+                conn.execute("UPDATE documents SET path=? WHERE id=?",
+                             (str(dst / rel), int(r["id"])))
+            conn.commit()
+        finally:
+            conn.close()
+    except Exception:
+        pass        # the rename itself already happened; the folder keeps its old name
+
+
+def rag_chat_delete(cid: str) -> None:
+    """Delete one chat's library entries with the chat (plan T6): the document rows
+    (their chunks cascade via foreign keys) and the files in the chat's RAG folders.
+    Best effort: never raises, the chat delete must not depend on the library."""
+    try:
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            rows = conn.execute("SELECT path FROM documents WHERE owner_chat=? AND path<>''",
+                                (cid,)).fetchall()
+            conn.execute("DELETE FROM documents WHERE owner_chat=?", (cid,))
+            conn.commit()
+        finally:
+            conn.close()
+        base = (RAG_DIR / "chats").resolve()
+        tops: set = set()
+        for r in rows:
+            # Idee 23: the document may sit in a subfolder - remove the chat's top
+            # folder once, with its whole tree
+            f = _rag_top_folder(str(r["path"]), base)
+            if f is not None:
+                tops.add(f)
+        for f in tops:
+            try:
+                if f.is_dir():
+                    shutil.rmtree(f, ignore_errors=True)
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+
+def _rag_doc_dict(r) -> dict:
+    return {"id": r["id"], "name": r["name"], "path": r["path"], "kind": r["kind"],
+            "owner_chat": r["owner_chat"], "collection_id": r["collection_id"],
+            "folder": r["folder"] if "folder" in r.keys() else "",   # Idee 23
+            "size": r["size"], "shared": bool(r["shared"]), "status": r["status"],
+            "error": r["error"], "created": r["created"], "indexed": r["indexed"]}
+
+
+def rag_doc_status(doc_id: int) -> dict | None:
+    """One document row as a dict, None when missing (GET /api/rag/status)."""
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        r = conn.execute("SELECT * FROM documents WHERE id=?", (int(doc_id),)).fetchone()
+        return _rag_doc_dict(r) if r else None
+    finally:
+        conn.close()
+
+
+def rag_collections_list() -> list[dict]:
+    """All collections with their document count (GET /api/rag/collections)."""
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        rows = conn.execute(
+            "SELECT c.id, c.name, c.created, "
+            "(SELECT COUNT(*) FROM documents d WHERE d.collection_id=c.id) AS docs "
+            "FROM collections c ORDER BY c.name COLLATE NOCASE").fetchall()
+        return [{"id": r["id"], "name": r["name"], "created": r["created"], "docs": r["docs"]}
+                for r in rows]
+    finally:
+        conn.close()
+
+
+def rag_docs_list(chat_id: str = "", collection_id: int | None = None) -> list[dict]:
+    """Document rows with optional filters (GET /api/rag/docs); no filter -> everything."""
+    rag_db_init()
+    q = "SELECT * FROM documents"
+    w: list[str] = []
+    a: list = []
+    if chat_id:
+        w.append("owner_chat=?")
+        a.append(chat_id)
+    if collection_id is not None:
+        w.append("collection_id=?")
+        a.append(int(collection_id))
+    if w:
+        q += " WHERE " + " AND ".join(w)
+    q += " ORDER BY id"
+    conn = rag_db_conn()
+    try:
+        return [_rag_doc_dict(r) for r in conn.execute(q, a).fetchall()]
+    finally:
+        conn.close()
+
+
+def rag_collection_save(name, col_id=None) -> dict:
+    """Create (col_id None) or rename a collection. Duplicate names are blocked
+    (case-insensitive, after strip - the same rule as chat titles). German messages,
+    the endpoint translates them."""
+    name = str(name or "").strip()[:80]
+    if not name:
+        return {"ok": False, "code": "empty_name", "message": "Leerer Sammlungs-Name."}
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        q = "SELECT id FROM collections WHERE lower(trim(name))=lower(trim(?))"
+        a: list = [name]
+        if col_id is not None:
+            q += " AND id<>?"
+            a.append(int(col_id))
+        if conn.execute(q, a).fetchone():
+            return {"ok": False, "code": "duplicate", "message": "Name bereits vorhanden."}
+        if col_id is None:
+            cur = conn.execute("INSERT INTO collections (name) VALUES (?)", (name,))
+            conn.commit()
+            cid = cur.lastrowid
+        else:
+            cid = int(col_id)
+            if not conn.execute("SELECT id FROM collections WHERE id=?", (cid,)).fetchone():
+                return {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
+            conn.execute("UPDATE collections SET name=? WHERE id=?", (name, cid))
+            conn.commit()
+        r = conn.execute(
+            "SELECT c.id, c.name, c.created, "
+            "(SELECT COUNT(*) FROM documents d WHERE d.collection_id=c.id) AS docs "
+            "FROM collections c WHERE c.id=?", (cid,)).fetchone()
+        return {"ok": True, "collection": {"id": r["id"], "name": r["name"],
+                                           "created": r["created"], "docs": r["docs"]}}
+    finally:
+        conn.close()
+
+
+def rag_collection_delete(col_id: int) -> dict:
+    """Delete a collection. Its documents stay (files and rows; collection_id becomes
+    NULL via ON DELETE SET NULL)."""
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        if not conn.execute("SELECT id FROM collections WHERE id=?", (int(col_id),)).fetchone():
+            return {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
+        conn.execute("DELETE FROM collections WHERE id=?", (int(col_id),))
+        conn.commit()
+        return {"ok": True}
+    finally:
+        conn.close()
+
+
+def rag_doc_set_shared(doc_id: int, shared: bool) -> dict:
+    """Release toggle (plan option B): shared documents may be searched by family devices."""
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        if not conn.execute("SELECT id FROM documents WHERE id=?", (int(doc_id),)).fetchone():
+            return {"ok": False, "code": "not_found", "message": "Dokument nicht gefunden."}
+        conn.execute("UPDATE documents SET shared=? WHERE id=?", (1 if shared else 0, int(doc_id)))
+        conn.commit()
+        return {"ok": True, "shared": bool(shared)}
+    finally:
+        conn.close()
+
+
+def rag_index_enqueue(doc_id: int) -> None:
+    """Queue a document for indexing. Starts the daemon worker on first use (plan T4):
+    one job = one document; the worker calls rag_index_run, which owns all error
+    handling. Tests monkeypatch rag_helper_run and/or call rag_index_run directly."""
+    global _RAG_QUEUE, _RAG_WORKER
+    with _RAG_WORKER_LOCK:
+        if _RAG_QUEUE is None or _RAG_WORKER is None or not _RAG_WORKER.is_alive():
+            _RAG_QUEUE = queue.Queue()
+            _RAG_WORKER = threading.Thread(target=_rag_worker_loop, args=(_RAG_QUEUE,),
+                                           name="rag-index", daemon=True)
+            _RAG_WORKER.start()
+        _RAG_QUEUE.put(int(doc_id))
+
+
+# --- RAG index pipeline (plan slice T4, 16.12.): extract -> chunk -> embed -> store ------------
+RAG_CHUNK_SIZE = 1200       # max chars per chunk (e5-base: 512 tokens; German ~4 chars/token)
+RAG_CHUNK_OVERLAP = 150     # chars carried into the next chunk of the same page
+_RAG_CUT_WINDOW = 200       # how far back a chunk boundary may move to find a clean cut
+_RAG_QUEUE: "queue.Queue | None" = None
+_RAG_WORKER_LOCK = threading.Lock()
+_RAG_WORKER: threading.Thread | None = None
+
+
+class RagHelperError(RuntimeError):
+    """The helper script failed or is not ready. .code is one of: missing | timeout |
+    bad_ext | too_large | unreadable | no_text | failed | bad_output | bad_url."""
+
+    def __init__(self, code: str, detail: str = ""):
+        super().__init__(detail or code)
+        self.code = code
+        self.detail = detail
+
+
+def rag_helper_ready() -> bool:
+    """venv python + helper script present (config: chat.rag.python_exe)."""
+    return bool(str(RAG_PY)) and RAG_PY.is_file() and RAG_SCRIPT.is_file()
+
+
+def rag_helper_run(args: list) -> dict:
+    """Run the helper script (templates/rag/rag.py) with the configured venv python and
+    return its single JSON line from stdout. The seam tests monkeypatch (fixed vectors)."""
+    if not RAG_SCRIPT.is_file():
+        raise RagHelperError("missing", f"Hilfescript fehlt: {RAG_SCRIPT}")
+    if not str(RAG_PY) or not RAG_PY.is_file():
+        raise RagHelperError("missing", f"venv-python fehlt: {RAG_PY}")
+    cmd = [str(RAG_PY), str(RAG_SCRIPT)] + [str(a) for a in args]
+    try:
+        # NO_WINDOW: locAIdash laeuft kopflos (pythonw); ohne das Flag blendet jeder
+        # Aufruf ein Konsolenfenster auf (17.12.: 39 Dokumente = 78 Fenster).
+        p = subprocess.run(cmd, capture_output=True, timeout=RAG_TIMEOUT, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        raise RagHelperError("timeout", f"Hilfescript lief laenger als {RAG_TIMEOUT}s")
+    except OSError as e:
+        raise RagHelperError("failed", f"Hilfescript nicht startbar: {e}")
+    line = ""
+    for ln in reversed((p.stdout or b"").decode("utf-8", "replace").splitlines()):
+        if ln.strip().startswith("{"):
+            line = ln
+            break
+    if not line:
+        raise RagHelperError("bad_output", f"Keine JSON-Antwort (Exit {p.returncode})")
+    try:
+        res = json.loads(line)
+    except ValueError:
+        raise RagHelperError("bad_output", "Antwort war kein JSON")
+    if not isinstance(res, dict):
+        raise RagHelperError("bad_output", "Antwort war kein Objekt")
+    return res
+
+
+def rag_read_vecs(path) -> tuple[int, list[bytes]]:
+    """Read the helper's float32-LE binary (header struct '<ii' = count, dim) into one
+    bytes object per vector — the exact bytes that go into chunks.vec."""
+    raw = Path(path).read_bytes()
+    if len(raw) < 8:
+        raise RagHelperError("bad_output", "Vektor-Datei zu kurz")
+    count, dim = struct.unpack("<ii", raw[:8])
+    if count < 0 or dim <= 0 or len(raw) < 8 + count * dim * 4:
+        raise RagHelperError("bad_output", "Vektor-Datei unvollstaendig")
+    return dim, [raw[8 + i * dim * 4: 8 + (i + 1) * dim * 4] for i in range(count)]
+
+
+def _rag_cut(text: str, end: int) -> int:
+    """Best chunk boundary at or before `end` (within _RAG_CUT_WINDOW chars back):
+    paragraph break > sentence end > whitespace; otherwise a hard cut at `end`."""
+    lo = max(0, end - _RAG_CUT_WINDOW)
+    seg = text[lo:end]
+    for sep in ("\n\n", ". ", "! ", "? ", "; ", "\n", " "):
+        i = seg.rfind(sep)
+        if i >= 0:
+            return lo + i + len(sep)
+    return end
+
+
+def rag_chunk(pages, size: int = RAG_CHUNK_SIZE, overlap: int = RAG_CHUNK_OVERLAP) -> list[dict]:
+    """Pure function: extracted pages -> chunks for embedding.
+    Input: [{"page": int|None, "text": str}, ...] (the helper script's extract format).
+    Output: [{"text": str, "page": int|None}, ...] in document order. Chunks are at most
+    `size` chars; boundaries prefer paragraph/sentence ends; `overlap` chars carry into
+    the next chunk of the same page. page=None (txt/md/docx) stays None: the search
+    (T5) then cites without a page number."""
+    size = max(64, int(size))
+    overlap = max(0, min(int(overlap), size - 1))
+    out: list[dict] = []
+    for p in pages or []:
+        if not isinstance(p, dict):
+            continue
+        text = str(p.get("text") or "").strip()
+        page = p.get("page")
+        try:
+            page = int(page) if page is not None else None
+        except (TypeError, ValueError):
+            page = None
+        n = len(text)
+        start = 0
+        while start < n:
+            end = min(start + size, n)
+            cut = _rag_cut(text, end) if end < n else end
+            if cut <= start:
+                cut = end                     # never make no progress
+            piece = text[start:cut].strip()
+            if piece:
+                out.append({"text": piece, "page": page})
+            if cut >= n:
+                break
+            start = max(cut - overlap, start + 1)
+    return out
+
+
+_RAG_ERROR_TEXTS = {
+    "missing": "RAG-Hilfescript ist nicht bereit. Bitte templates/rag/README.md folgen "
+               "(Python-venv einrichten und den Pfad in config.json pruefen).",
+    "no_text": "Das Dokument enthaelt keinen Text (z. B. ein Scan ohne Textlayer). "
+               "Ohne OCR kann locAIdash das nicht lesen.",
+    "unreadable": "Die Datei konnte nicht gelesen werden.",
+    "too_large": "Die Datei ist grosser als das Limit.",
+    "bad_ext": "Der Datei-Typ wird nicht unterstuetzt.",
+    "failed": "Indexierung fehlgeschlagen.",
+    "bad_output": "Unerwartete Antwort vom Hilfescript.",
+}
+
+
+def _rag_error_text(e: RagHelperError) -> str:
+    if e.code == "timeout":
+        return f"Die Indexierung hat laenger als {RAG_TIMEOUT} Sekunden gedauert und wurde abgebrochen."
+    base = _RAG_ERROR_TEXTS.get(e.code, "Indexierung fehlgeschlagen.")
+    detail = (e.detail or "").strip()
+    if detail and e.code in ("unreadable", "failed", "bad_output"):
+        return f"{base} ({detail[:200]})"
+    return base
+
+
+def _rag_set_status(doc_id: int, status: str, error: str = "") -> None:
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        conn.execute("UPDATE documents SET status=?, error=? WHERE id=?",
+                     (status, error, int(doc_id)))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def rag_index_run(doc_id: int) -> dict:
+    """Index ONE document: extract -> chunk -> embed -> store (plan T4). Runs in the
+    daemon worker, but is a plain function so tests can call it synchronously with a
+    monkeypatched rag_helper_run. Owns the status lifecycle: indexing -> ready | error.
+    Re-indexing replaces the old chunks (DELETE first)."""
+    doc = rag_doc_status(doc_id)
+    if doc is None:
+        return {"ok": False, "code": "not_found", "message": "Dokument nicht gefunden."}
+    rag_db_init()
+    tmp = RAG_DIR / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    src = Path(str(doc["path"]))
+    pages_json = tmp / f"doc-{doc_id}-pages.json"
+    chunks_json = tmp / f"doc-{doc_id}-chunks.json"
+    vec_bin = tmp / f"doc-{doc_id}-vec.bin"
+    _rag_set_status(doc_id, "indexing")
+    try:
+        if not src.is_file():
+            raise RagHelperError("unreadable", "Die Datei fehlt im RAG-Ordner.")
+        # 1) extract (helper script; RAG_TIMEOUT applies per call)
+        res = rag_helper_run(["extract", "--in", str(src), "--out", str(pages_json),
+                              "--max-bytes", RAG_MAX_UPLOAD_MB * 1024 * 1024])
+        if not res.get("ok"):
+            raise RagHelperError(str(res.get("error") or "failed"), str(res.get("detail") or ""))
+        pages = json.loads(pages_json.read_text(encoding="utf-8")).get("pages") or []
+        # 2) chunk (pure function)
+        chunks = rag_chunk(pages)
+        if not chunks:
+            raise RagHelperError("no_text", "Im Dokument war nach dem Chunken kein Text mehr.")
+        # 3) embed (helper script; model dir optional -> helper uses its default cache)
+        chunks_json.write_text(json.dumps({"chunks": [{"text": c["text"]} for c in chunks]},
+                                          ensure_ascii=False), encoding="utf-8")
+        embed_args = ["embed", "--in", str(chunks_json), "--out", str(vec_bin)]
+        if str(RAG_MODELS):
+            embed_args += ["--model-dir", str(RAG_MODELS)]
+        res = rag_helper_run(embed_args)
+        if not res.get("ok"):
+            raise RagHelperError(str(res.get("error") or "failed"), str(res.get("detail") or ""))
+        dim, vecs = rag_read_vecs(vec_bin)
+        if len(vecs) != len(chunks):
+            raise RagHelperError("bad_output",
+                                 f"Vektor-Anzahl {len(vecs)} passt nicht zu {len(chunks)} Chunks.")
+        # 4) store: replace old chunks (re-index), mark the row ready
+        conn = rag_db_conn()
+        try:
+            conn.execute("DELETE FROM chunks WHERE doc_id=?", (doc_id,))
+            for i, (c, v) in enumerate(zip(chunks, vecs)):
+                conn.execute("INSERT INTO chunks (doc_id, page, ordinal, text, vec)"
+                             " VALUES (?,?,?,?,?)", (doc_id, c["page"], i, c["text"], v))
+            conn.execute("UPDATE documents SET status='ready', error='', indexed=? WHERE id=?",
+                         (now_str(), doc_id))
+            conn.commit()
+        finally:
+            conn.close()
+        log_action(f"rag_index: {doc['name']} bereit ({len(chunks)} Chunks, {dim} Dim)")
+        return {"ok": True, "chunks": len(chunks), "dim": dim}
+    except RagHelperError as e:
+        msg = _rag_error_text(e)
+        _rag_set_status(doc_id, "error", msg)
+        log_action(f"rag_index: {doc['name']} Fehler ({e.code})")
+        return {"ok": False, "code": e.code, "message": msg}
+    except Exception as e:
+        msg = "Unerwarteter Fehler bei der Indexierung."
+        _rag_set_status(doc_id, "error", msg)
+        log_action(f"rag_index: {doc['name']} unerwarteter Fehler: {e}")
+        return {"ok": False, "code": "failed", "message": msg}
+    finally:
+        for f in (pages_json, chunks_json, vec_bin):
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _rag_worker_loop(q: "queue.Queue") -> None:
+    while True:
+        doc_id = q.get()
+        try:
+            rag_index_run(doc_id)
+        except Exception as e:
+            # Safety net only: rag_index_run owns its errors. This catches failures before
+            # or outside that handling (e.g. a broken database), so a document never stays
+            # "queued"/"indexing" forever. The worker itself must stay alive.
+            try:
+                d = rag_doc_status(doc_id)
+                if d is not None and d.get("status") in ("queued", "indexing"):
+                    _rag_set_status(doc_id, "error", "Unerwarteter Fehler bei der Indexierung.")
+                log_action(f"rag_index: unerwarteter Fehler (doc {doc_id}): {e}")
+            except Exception:
+                pass
+        finally:
+            q.task_done()
+
+
+# --- RAG search (plan slice T5, 16.12.): question -> vector -> cosine -> top-k --------------
+RAG_TOP_K = 6            # hits that go into the "Wissens-Treffer" context block
+# Baseline (measured 16.12. with e5-small, live probe): unrelated short German texts
+# already score ~0.7, relevant ones ~0.86-0.95. A high absolute floor would silently
+# drop real paraphrases, so the floor only filters junk; ranking + top-k do the rest,
+# and the context block's honest source lines let the model weigh the hits.
+# 17.12.: the helper switched to multilingual-e5-base (768 dim); the floor stays.
+RAG_MIN_SCORE = 0.35
+RAG_BLOCK_MAX = 6000     # hard cap (chars) for the whole context block
+
+
+def rag_scope_norm(v) -> dict:
+    """Per-chat narrowing (gear "Bibliothek", stored as chat.rag_scope):
+    {"collections": [id...], "docs": [id...]}. Junk/unknown keys are dropped, ids are
+    unique positive ints. Empty result = {} = default scope (everything visible)."""
+    out: dict = {}
+    if isinstance(v, dict):
+        for key in ("collections", "docs"):
+            ids: list[int] = []
+            for x in (v.get(key) or [])[:500]:
+                try:
+                    n = int(x)
+                except (TypeError, ValueError):
+                    continue
+                if n > 0 and n not in ids:
+                    ids.append(n)
+            if ids:
+                out[key] = ids
+    return out
+
+
+def rag_scope_docs(cid: str, rag_scope, role: str) -> list[dict]:
+    """Candidate documents for one search (plan T5 scope builder), all status='ready':
+    - admin: the chat's own documents (always) + collection documents; chat.rag_scope
+      narrows which collections/docs count (empty scope = all collections visible).
+      Documents of OTHER chats never count.
+    - family: only documents released for everyone (shared=1); family chats have no
+      server-side binding, so the scope is the whole shared set.
+    The plan's "kein Leck in beide Richtungen": family never sees unshared docs, and a
+    chat never sees another chat's documents."""
+    rag_db_init()
+    conn = rag_db_conn()
+    try:
+        rows = conn.execute(
+            "SELECT d.id, d.name, d.kind, d.owner_chat, d.collection_id, d.shared,"
+            "       c.name AS collection"
+            " FROM documents d LEFT JOIN collections c ON c.id = d.collection_id"
+            " WHERE d.status='ready' ORDER BY d.id").fetchall()
+    finally:
+        conn.close()
+    scope = rag_scope_norm(rag_scope)
+    cols = set(scope.get("collections") or ())
+    docs = set(scope.get("docs") or ())
+    out: list[dict] = []
+    for r in rows:
+        d = {"id": r["id"], "name": r["name"], "kind": r["kind"],
+             "owner_chat": r["owner_chat"], "collection": str(r["collection"] or ""),
+             "shared": bool(r["shared"])}
+        if role != "admin":
+            if d["shared"]:
+                out.append(d)
+            continue
+        if cid and d["owner_chat"] == cid:
+            out.append(d)                          # own chat documents always count
+        elif cols or docs:
+            if ((r["kind"] == "collection" and r["collection_id"] in cols)
+                    or d["id"] in docs):
+                out.append(d)
+        elif r["kind"] == "collection":
+            out.append(d)                          # default: all collections visible
+    return out
+
+
+def rag_search(question: str, docs: list[dict]) -> list[dict]:
+    """One search (plan T5): the question goes through the helper script's `query`
+    (prefix "query: ", same float32 binary as embed, count=1). Cosine against every
+    chunk of the candidate documents - the vectors are normalized, so the cosine is
+    the plain dot product over float32-LE bytes (array module). Hits below
+    RAG_MIN_SCORE drop out, the best RAG_TOP_K remain. Every hit carries its source
+    (collection / chat folder, document, page) for the context block. Raises
+    RagHelperError when the helper is not ready or fails; the caller decides what a
+    search failure means (chat_send stays silent, the index worker reports)."""
+    q = str(question or "").strip()
+    if not q or not docs:
+        return []
+    if not rag_helper_ready():
+        raise RagHelperError("missing", "venv-python oder Hilfescript fehlt")
+    tmp = RAG_DIR / "tmp"
+    tmp.mkdir(parents=True, exist_ok=True)
+    qbin = tmp / ("qvec-" + secrets.token_hex(8) + ".bin")
+    try:
+        args = ["query", "--question", q[:2000], "--out", str(qbin)]
+        if str(RAG_MODELS):
+            args += ["--model-dir", str(RAG_MODELS)]
+        res = rag_helper_run(args)
+        if not res.get("ok"):
+            raise RagHelperError(str(res.get("error") or "failed"),
+                                 str(res.get("detail") or ""))
+        _dim, vecs = rag_read_vecs(qbin)
+        if len(vecs) != 1:
+            raise RagHelperError("bad_output", "Query-Vektor fehlt")
+        qv = array.array("f")
+        qv.frombytes(vecs[0])
+        ids = [int(d["id"]) for d in docs]
+        src = {int(d["id"]): d for d in docs}
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            rows = conn.execute(
+                "SELECT doc_id, page, ordinal, text, vec FROM chunks"
+                " WHERE doc_id IN (%s)" % ",".join("?" * len(ids)), ids).fetchall()
+        finally:
+            conn.close()
+        scored = []
+        for r in rows:
+            cv = array.array("f")
+            cv.frombytes(bytes(r["vec"]))
+            if len(cv) != len(qv):
+                continue                            # defensive: dimension mismatch
+            score = sum(x * y for x, y in zip(qv, cv))
+            if score >= RAG_MIN_SCORE:
+                scored.append((score, r["doc_id"], r["ordinal"], r))
+        scored.sort(key=lambda t: (-t[0], t[1], t[2]))   # deterministic tie-break
+        return [{"text": r["text"], "page": r["page"], "score": round(score, 4),
+                 "doc_id": doc_id, "doc_name": src[doc_id]["name"],
+                 "collection": src[doc_id]["collection"], "kind": src[doc_id]["kind"]}
+                for score, doc_id, _ord, r in scored[:RAG_TOP_K]]
+    finally:
+        try:
+            qbin.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _rag_source_label(d: dict) -> str:
+    """Honest source line for a hit: which collection (or chat folder) it came from."""
+    if d.get("collection"):
+        return "Sammlung: " + str(d["collection"])
+    return "Chat-Ordner" if d.get("kind") == "chat" else "Bibliothek"
+
+
+def _rag_context_block(question: str, hits: list[dict]) -> str:
+    """The "Wissens-Treffer" context block (plan T5): numbered hits, each with a source
+    line (collection / chat folder, document, page) and the chunk text, plus an honest
+    marker that only these excerpts are in the context. Capped at RAG_BLOCK_MAX."""
+    lines = ["Wissens-Treffer aus der lokalen Bibliothek zur Frage: "
+             + str(question or "")[:200]]
+    for i, h in enumerate(hits, 1):
+        loc = str(h.get("doc_name") or "")
+        if h.get("page"):
+            loc += ", Seite %d" % int(h["page"])
+        lines.append("%d. [%s] %s:" % (i, _rag_source_label(h), loc))
+        lines.append(str(h.get("text") or ""))
+    lines.append("[Nur diese Auszuege stehen im Kontext; der Rest der Dokumente liegt nicht vor.]")
+    return "\n".join(lines)[:RAG_BLOCK_MAX]
+
+
 # history graphs: nvidia-smi + RAM sampled into a ring buffer (persisted in data/)
 HIST_CFG = CFG.get("history") or {}
 HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
@@ -1297,8 +2246,10 @@ def run_action_ex(name: str, body: dict, client: str) -> dict:
         STATE["stop_all_at"] = time.time()
         with _MET_LOCK:
             _MET["t"] = 0.0
-    elif name in ("power_restart", "power_shutdown") and res.get("ok"):
+    elif name in ("power_restart", "power_shutdown") and res.get("ok") and not res.get("dry_run"):
         STATE["power"] = {"kind": name.split("_")[1], "until": time.time() + 30}
+    elif name == "power_standby" and res.get("ok") and not res.get("dry_run"):
+        STATE["power"] = {"kind": "standby", "until": time.time() + STANDBY_DELAY}
     elif name == "power_cancel" and res.get("ok"):
         STATE["power"] = None
     status_invalidate()
@@ -2169,6 +3120,18 @@ CHAT_TITLE_PROMPT = ("Schlage einen kurzen Titel fuer dieses Chat-Thema vor: 3 b
 CHAT_TITLE_MAX_IN = 2000          # characters of the first question sent for titling
 CHAT_TITLE_MAX_OUT = 128          # headroom like the judge: reasoning models think first
 CHAT_TITLE_TIMEOUT = 20
+# Folgefragen-Chips (18.12.): after a finished answer the model suggests 2-3 short follow-up
+# questions; the client shows them as clickable chips under the answer (gear-menu toggle).
+# Named CHAT_CHIP_* on purpose: CHAT_FOLLOWUP_* already belongs to the web-search judge.
+CHAT_CHIP_PROMPT = ("Schlage nach der letzten Assistenten-Antwort 2 bis 3 kurze Folgefragen vor, "
+                    "die der Nutzer als naechstes stellen koennte. Eine Frage pro Zeile, ohne "
+                    "Nummerierung, ohne Aufzaehlungszeichen, ohne Anfuehrungszeichen, in der "
+                    "Sprache des Gespraechs. Antworte nur mit den Fragen, keine Einleitung.")
+CHAT_CHIP_MAX_IN = 6000           # characters of recent history sent for the questions
+CHAT_CHIP_OUT = 200               # tokens for 2-3 short questions
+CHAT_CHIP_TIMEOUT = 60
+CHAT_CHIP_MAX = 3                 # chips shown at most
+CHAT_CHIP_CHARS = 120             # hard cap per chip
 # "Weiter" (13.12.): a long answer cut mid-sentence (finish_reason=length) can be continued;
 # the model gets this hidden instruction instead of a user message.
 CHAT_CONTINUE_PROMPT = ("Deine letzte Antwort wurde mitten im Text abgeschnitten. Setze sie nahtlos "
@@ -2210,6 +3173,20 @@ CHAT_VERBOSE_PROMPT = ("The user switched on 'detailed mode' for this answer. Th
                        "use clear sections or lists when that helps. Stay factual and never "
                        "pad with empty filler sentences.")
 CHAT_FAMILY_VERBOSE_TOKENS = 1500
+# RAG-Einstellungen (18.12., Topse): two more gear toggles in the modes row.
+# "Nur aus der Bibliothek antworten" (Idee 27) is the strict mode for manual/work
+# questions; "Antworten mit Quellenangabe" makes the model cite document + page.
+# Both are instructions only: they ride along as system messages, the honest
+# source lines already sit in the Wissens-Treffer block itself.
+CHAT_RAG_ONLY_PROMPT = ("Strenger Bibliotheks-Modus: Antworte auf diese Frage nur auf Basis "
+                        "der 'Wissens-Treffer' im Kontext. Kein Weltwissen, kein Raten. "
+                        "Wenn die Treffer die Frage nicht beantworten oder keine Treffer da "
+                        "sind, sag ehrlich, dass die lokale Bibliothek keine passende "
+                        "Information hat.")
+CHAT_QUELLEN_PROMPT = ("Quellenangabe: Belege wichtige Fakten mit den Kontext-Auszuegen "
+                       "(Wissens-Treffer, Websuche). Haenge die Treffer-Nummer in eckige "
+                       "Klammern an die Aussage (z. B. [2]); bei Bibliothekstreffern nenne "
+                       "zusaetzlich das Dokument und die Seite. Erfinde keine Quellen.")
 CHAT_FOLLOWUP_MAX_OUT = 200        # tokens for the follow-up decision (reasoning headroom)
 CHAT_FOLLOWUP_TIMEOUT = 20
 CHAT_ARTICLE_TOP = 3               # hits whose full text is read after the search
@@ -2426,6 +3403,9 @@ def _chat_clean_messages(msgs, cap=CHAT_MSG_MAX_CHARS) -> list:
         else:
             continue
         cleaned = {"role": role, "content": content}
+        tm = m.get("time")
+        if isinstance(tm, str) and tm:
+            cleaned["time"] = tm[:40]      # message timestamp (17.12.), display only
         if role == "assistant":
             src = _chat_clean_sources(m.get("sources"))
             if src:
@@ -2667,6 +3647,43 @@ def chat_new(title: str = "", first: str = "") -> dict:
     return c
 
 
+class ChatTitleTaken(Exception):
+    """Another chat already carries the requested title (plan T6: rename blocks it)."""
+
+
+def chat_title_taken(title: str, cid: str) -> bool:
+    """True when ANOTHER chat already carries this title: case-insensitive, exact after
+    strip (plan T6). The chat's own title never counts - keeping or re-confirming its
+    name is not a conflict."""
+    t = str(title or "").strip().casefold()
+    if not t:
+        return False
+    try:
+        entries = list(CHAT_DIR.iterdir())
+    except OSError:
+        return False
+    for d in entries:
+        try:
+            if not d.is_dir() or not chat_id_ok(d.name) or d.name == cid:
+                continue
+            c = json.loads((d / "chat.json").read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if isinstance(c, dict) and str(c.get("title") or "").strip().casefold() == t:
+            return True
+    return False
+
+
+def chat_auto_title(cid: str, question: str, suggested) -> str:
+    """Title for a chat the model just answered for the first time (plan T6): the model's
+    suggestion, else the truncated question, else "Chat". When another chat already owns
+    the title a time is appended - auto titles never block, they only stay unique."""
+    t = (str(suggested or "").strip() or str(question or "").strip()[:60] or "Chat")[:80]
+    if chat_title_taken(t, cid):
+        t = (t + " " + datetime.now().strftime("%d.%m.%Y %H:%M"))[:80]
+    return t
+
+
 def chat_delete(cid: str) -> bool:
     if not chat_id_ok(cid) or not _chat_path(cid).exists():
         return False
@@ -2675,21 +3692,29 @@ def chat_delete(cid: str) -> bool:
         shutil.rmtree(CHAT_DIR / cid)   # the folder also holds chat.txt (and possibly a .tmp)
     except OSError:
         return False
+    # plan T6 (Topse: chat delete -> ask, then the library folder goes too): the chat's
+    # RAG rows + files go with it. rag_chat_delete is best effort and never fails this.
+    rag_chat_delete(cid)
     return True
 
 
 def chat_rename(cid: str, title) -> dict | None:
     """Rename an admin chat (Topse 13.12.: pencil at the top). Title only — the id and
     the folder name stay, they are storage keys. None when the chat is missing or the
-    title is empty. The auto LLM title only ever fills an empty title (chat_send), so a
-    manually chosen name can never be overwritten afterwards."""
+    title is empty; raises ChatTitleTaken when another chat already carries the title
+    (plan T6: duplicates blocked right here, case-insensitive after strip). The RAG
+    folder follows the new title's slug. The auto LLM title only ever fills an empty
+    title (chat_send), so a manually chosen name can never be overwritten afterwards."""
     c = chat_load(cid)
     title = str(title or "").strip()[:80]
     if c is None or not title:
         return None
+    if chat_title_taken(title, cid):
+        raise ChatTitleTaken(title)
     c["title"] = title
     c["updated"] = now_str()
     chat_save(c)
+    _rag_move_chat_folder(cid, title)    # best effort; never breaks the rename
     return c
 
 
@@ -2768,6 +3793,36 @@ def _chat_window(msgs: list, max_messages: int = CHAT_MAX_MESSAGES, max_chars: i
 def chat_has_old(msgs: list) -> bool:
     """True when there are more than CHAT_KEEP_RECENT real messages (something to summarize)."""
     return sum(1 for m in msgs if not m.get("marker")) > CHAT_KEEP_RECENT
+
+
+def _chat_regen_pair(chat):
+    """"Neu generieren" (17.12., Punkt 2): Index der letzten nicht-leeren Assistant-
+    Antwort und der Frage davor — oder (None, None), wenn es nichts zu regenerieren
+    gibt. Frage und Antwort muessen paarweise da sein: eine einsame Frage ohne
+    Antwort laesst nichts neu werden."""
+    ml = (chat or {}).get("messages") or []
+    aidx = qidx = None
+    for i in range(len(ml) - 1, -1, -1):
+        if ml[i].get("role") == "assistant" and str(ml[i].get("content") or "").strip():
+            aidx = i
+            break
+    if aidx is not None:
+        for i in range(aidx - 1, -1, -1):
+            if ml[i].get("role") == "user":
+                qidx = i
+                break
+    return aidx, qidx
+
+
+def _chat_speed(tokens, start, last):
+    """tok/s for a finished chat round (17.12.): numerator and denominator cover the
+    SAME tokens - the whole completion (thinking chunks included, the way Basalt
+    counts them in completion_tokens) over the whole generation window (first
+    generated chunk .. last answer chunk). Same convention as the engine's own
+    eval rate. None when there is nothing measurable."""
+    if not tokens or tokens <= 1 or start is None or last is None:
+        return None
+    return round((tokens - 1) / max(last - start, 1e-3), 1)
 
 
 # News-intent hints for chat_websearch: when the question contains one of these
@@ -3267,6 +4322,55 @@ def chat_sum_short(text: str) -> str | None:
                            [sys_msg, {"role": "user", "content": text[:CHAT_SUMMARY_MAX_IN]}],
                            CHAT_SUMMARY_SHORT_OUT)
     return out[:1000] if out else None
+
+
+def _chat_followups_parse(out: str | None) -> list[str]:
+    """Clean the model output into question chips: one question per line, strip bullets,
+    numbering and surrounding quotes, drop empties and duplicates (case-insensitive),
+    cap the count and the length of each chip."""
+    qs = []
+    for ln in (out or "").splitlines():
+        s = ln.strip()
+        s = re.sub(r"^(?:[-*•]|\d+[.)])\s*", "", s).strip()
+        s = s.strip("\"'“”„‟‘’").strip()
+        if s:
+            qs.append(s[:CHAT_CHIP_CHARS])
+    seen: set[str] = set()
+    uniq: list[str] = []
+    for s in qs:
+        k = s.casefold()
+        if k not in seen:
+            seen.add(k)
+            uniq.append(s)
+    return uniq[:CHAT_CHIP_MAX]
+
+
+def chat_followups(msgs: list) -> list[str]:
+    """2-3 follow-up question suggestions for the recent chat (chips under the finished
+    answer, 18.12.). The last few real messages are the context. [] when no engine is
+    loaded, the model fails or nothing parses - the chips are sugar, never an error."""
+    engine, base, model, headers = chat_engine_pick()
+    if not base or not model:
+        return []
+    parts: list[str] = []
+    total = 0
+    for m in reversed([m for m in msgs if not m.get("marker")][-8:]):
+        t = _chat_msg_text(m).strip()[:1500]
+        if not t:
+            continue
+        line = ("Nutzer: " if m.get("role") == "user" else "Assistent: ") + t
+        if total + len(line) + 2 > CHAT_CHIP_MAX_IN and parts:
+            break                       # budget: the newest messages win
+        parts.append(line)
+        total += len(line) + 2
+    if not parts:
+        return []
+    parts.reverse()
+    out = _chat_model_call(base, model, headers,
+                           [{"role": "system", "content": CHAT_CHIP_PROMPT},
+                            {"role": "user", "content": "\n\n".join(parts)}],
+                           CHAT_CHIP_OUT, timeout=CHAT_CHIP_TIMEOUT)
+    return _chat_followups_parse(out)
 
 
 def chat_title_suggest(text: str, base: str, model: str, headers: dict) -> str | None:
@@ -4426,6 +5530,8 @@ def act_owui(kind: str) -> dict:
         return {"ok": True, "message": "Open WebUI laeuft bereits."}
     if not OWUI_START.is_file():            # check first: never stop a running Open WebUI that we cannot start again
         return {"ok": False, "message": OWUI_MISSING_START}
+    if not _oc_pc_model():                  # Open WebUI needs a running model (decision 16.12.)
+        return {"ok": False, "message": "Kein Modell laeuft - bitte zuerst ein Modell starten."}
     if kind == "restart" and 3000 in lis:
         if not OWUI_STOP.is_file():
             return {"ok": False, "message": OWUI_MISSING_STOP}
@@ -4569,8 +5675,8 @@ def _oc_pc_model() -> dict | None:
     """Fresh check (no 8 s cache) whether a model runs anywhere, same order as the status card:
     Basalt health model, Strata instance model, Basalt loading, first configured engine with a
     loaded model. Returns {"engine": <engine id>, "name": <model name or None>}, None if nothing
-    runs. The OpenCode-PC button only checks this - starting engines/models stays with the
-    engine rows."""
+    runs. Shared by the model-requiring services (OpenCode PC/Phone, Open WebUI, OpenCode
+    Desktop): they only check this - starting engines/models stays with the engine rows."""
     sv = service_status()
     if sv["basalt"].get("model"):
         return {"engine": "basalt", "name": sv["basalt"]["model"]}
@@ -4730,6 +5836,8 @@ def act_opencode_desktop(kind: str, project: str | None = None) -> dict:
         return {"ok": True, "message": "OpenCode-Desktop laeuft bereits."}
     if not OC_DESKTOP.is_file():
         return {"ok": False, "message": f"Nicht gefunden: {OC_DESKTOP}"}
+    if not _oc_pc_model():                  # the desktop app needs a running model (decision 16.12.)
+        return {"ok": False, "message": "Kein Modell laeuft - bitte zuerst ein Modell starten."}
     args: list[str] = []
     projects = oc_pc_projects()
     if projects:
@@ -4810,19 +5918,89 @@ def chat_searxng_ensure() -> dict:
     return {"ok": True, "starting": True, **st}
 
 
-def act_power(kind: str) -> dict:
-    if kind == "standby":
-        # S3-Standby (Ruhezustand ist auf diesem PC deaktiviert)
+def _searxng_autostart() -> None:
+    """Background start of SearXNG when locAIdash starts (decision 16.12.). Never blocks the
+    server; a missing script or a failed start only goes to the action log."""
+    try:
+        if PORTS["searxng"] in listeners():
+            return
+        res = act_searxng("start")
+        if not res.get("ok"):
+            log_action("SearXNG-Autostart: " + " ".join(str(res.get("message") or "fehlgeschlagen").split())[:300])
+    except Exception as e:
+        log_action(f"SearXNG-Autostart fehlgeschlagen: {e}")
+
+
+# Standby mit Vorlaufzeit (Topse, 17.12.): Ein Standby direkt vom Phone reisst den PC
+# sofort wieder hoch, weil das Phone-Dashboard weiter fragt. Deshalb: 30 s Vorlauf -
+# in dieser Zeit kann das Dashboard geschlossen werden, "Abbrechen" stoppt den
+# geplanten Standby. Lock + Zähler (Review 17.12.): zwei schnelle Klicks starten
+# niemals einen zweiten Timer, und ein ueberholter Thread verwirft sich selbst.
+STANDBY_DELAY = 30
+_standby_lock = threading.Lock()
+_standby_cancel = threading.Event()
+_standby_timer: threading.Thread | None = None
+_standby_gen = 0
+
+
+def _standby_pending() -> bool:
+    with _standby_lock:
+        return _standby_timer is not None and _standby_timer.is_alive() and not _standby_cancel.is_set()
+
+
+def _standby_abort() -> None:
+    """Cancel a pending standby (Abbrechen, Neustart, Herunterfahren): ein geplanter
+    Standby darf nach einer anderen Power-Aktion niemals noch ausfuehren."""
+    with _standby_lock:
+        _standby_cancel.set()
+
+
+def _standby_run(gen: int) -> None:
+    if _standby_cancel.wait(STANDBY_DELAY):
+        log_action("Standby abgebrochen (Vorlaufzeit).")
+        return
+    with _standby_lock:
+        if gen != _standby_gen or _standby_cancel.is_set():
+            return                      # eine neuere Power-Aktion hat uebernommen
+    # S3-Standby (Ruhezustand ist auf diesem PC deaktiviert)
+    try:
         subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], creationflags=NO_WINDOW)
-        return {"ok": True, "message": "Standby wird ausgefuehrt."}
+    except Exception as e:
+        log_action(f"Standby fehlgeschlagen: {e}")
+        return
+    log_action(f"Standby ausgefuehrt (nach {STANDBY_DELAY} s Vorlauf).")
+
+
+def act_power(kind: str) -> dict:
+    global _standby_timer, _standby_gen
+    if kind == "standby":
+        with _standby_lock:
+            if _standby_timer is not None and _standby_timer.is_alive() and not _standby_cancel.is_set():
+                return {"ok": False, "message": "Standby ist bereits geplant."}
+            _standby_cancel.clear()
+            _standby_gen += 1
+            gen = _standby_gen
+            _standby_timer = threading.Thread(target=_standby_run, args=(gen,), daemon=True)
+            _standby_timer.start()
+        return {"ok": True, "message": f"Standby in {STANDBY_DELAY} Sekunden. Dashboard schliessen oder 'Abbrechen' tippen."}
     if kind == "restart":
+        _standby_abort()                # ein geplanter Standby darf nach dem Neustart nicht mehr feuern
         code, out = run(["shutdown.exe", "/r", "/t", "30", "/c", "Dashboard: Neustart in 30 Sekunden"], timeout=15)
-        return {"ok": code == 0, "message": "Neustart in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
+        if code != 0:
+            return {"ok": False, "message": "Neustart fehlgeschlagen (shutdown.exe)."}
+        return {"ok": True, "message": "Neustart in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
     if kind == "shutdown":
+        _standby_abort()
         code, out = run(["shutdown.exe", "/s", "/t", "30", "/c", "Dashboard: Herunterfahren in 30 Sekunden"], timeout=15)
-        return {"ok": code == 0, "message": "Herunterfahren in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
+        if code != 0:
+            return {"ok": False, "message": "Herunterfahren fehlgeschlagen (shutdown.exe)."}
+        return {"ok": True, "message": "Herunterfahren in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
     if kind == "cancel":
+        had_standby = _standby_pending()
+        _standby_abort()
         code, out = run(["shutdown.exe", "/a"], timeout=15)
+        if had_standby:
+            return {"ok": True, "message": "Geplanter Standby abgebrochen."}
         return {"ok": code == 0, "message": "Geplanter Neustart/Herunterfahren abgebrochen." if code == 0
                 else "Nichts abzubrechen."}
     return {"ok": False, "message": "Unbekannte Aktion."}
@@ -5010,7 +6188,8 @@ def dry_plan(name: str, body: dict | None = None) -> list[str]:
         "searxng_stop": [_ps_cmd(SEARX_STOP)],
         "searxng_restart": [_ps_cmd(SEARX_STOP), _ps_cmd(SEARX_START)],
         "strata_stop": [_ps_cmd(STRATA_STOP)],
-        "power_standby": ["rundll32.exe powrprof.dll,SetSuspendState 0,1,0"],
+        "power_standby": [f"Standby in {STANDBY_DELAY} s (Vorlauf, abbrechbar)",
+                          "rundll32.exe powrprof.dll,SetSuspendState 0,1,0"],
         "power_restart": ["shutdown.exe /r /t 30"],
         "power_shutdown": ["shutdown.exe /s /t 30"],
         "power_cancel": ["shutdown.exe /a"],
@@ -5164,11 +6343,17 @@ MSG_EN: list[tuple[str, str]] = [
     (r"SearXNG lauscht noch auf Port 8888\.", "SearXNG is still listening on port 8888."),
     (r"SearXNG neu gestartet\.", "SearXNG restarted."),
     (r"SearXNG antwortet nach 90 s nicht auf Port 8888\.", "SearXNG does not answer on port 8888 after 90 s."),
-    (r"Standby wird ausgefuehrt\.", "Going to sleep."),
+    (r"Standby in (\d+) Sekunden\. Dashboard schliessen oder 'Abbrechen' tippen\.",
+      r"Sleep in \1 seconds. Close the dashboard or tap 'Cancel'."),
+    (r"Standby ist bereits geplant\.", "Sleep is already scheduled."),
+    (r"Geplanter Standby abgebrochen\.", "Scheduled sleep cancelled."),
     (r"Neustart in 30 Sekunden\. Abbrechen mit 'Abbrechen \(shutdown /a\)'\.", "Restart in 30 seconds. Cancel with 'Cancel (shutdown /a)'."),
     (r"Herunterfahren in 30 Sekunden\. Abbrechen mit 'Abbrechen \(shutdown /a\)'\.", "Shutdown in 30 seconds. Cancel with 'Cancel (shutdown /a)'."),
     (r"Geplanter Neustart/Herunterfahren abgebrochen\.", "Scheduled restart/shutdown cancelled."),
     (r"Nichts abzubrechen\.", "Nothing to cancel."),
+    (r"Neustart fehlgeschlagen \(shutdown\.exe\)\.", "Restart failed (shutdown.exe)."),
+    (r"Herunterfahren fehlgeschlagen \(shutdown\.exe\)\.", "Shutdown failed (shutdown.exe)."),
+    (r"Standby fehlgeschlagen: ", "Sleep failed: "),
     (r": Stopp fehlgeschlagen\. ", ": stop failed. "),
     (r": war bereits aus", ": was already off"),
     (r"WSL: Stopp unvollstaendig \(noch aktiv: (.*?)\)", r"WSL: stop incomplete (still active: \1)"),
@@ -5218,8 +6403,6 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Unbekannte Engine\.", "Unknown engine."),
     (r"Unbekannter Engine-Typ\.", "Unknown engine type."),
     (r"Unbekannter Kachel-Typ\.", "Unknown tile type."),
-    (r"Router-Adresse muss http\(s\):// mit privater LAN-Adresse sein \(z\. B\. 192\.168\.1\.1, fritz\.box, router\.lan\)\.",
-     "Router address must be http(s):// with a private LAN address (e.g. 192.168.1.1, fritz.box, router.lan)."),
     (r"Unbekannte Kachel\.", "Unknown tile."),
     (r"Zu viele Kacheln\.", "Too many tiles."),
     (r"Adresse muss http://127\.0\.0\.1:<Port>/Pfad oder http://localhost:<Port>/Pfad sein\.", "Address must be http://127.0.0.1:<port>/path or http://localhost:<port>/path."),
@@ -5241,6 +6424,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Belegt: erst die laufende Antwort abwarten oder stoppen\.", "Busy: wait for or stop the running answer first."),
     (r"Kein Modell geladen\.", "No model loaded."),
     (r"Leere Nachricht\.", "Empty message."),
+    (r"Es gibt keine Antwort fortzusetzen\.", "There is no answer to continue."),
+    (r"Es gibt keine Antwort zum Neu-generieren\.", "There is no answer to regenerate."),
     (r"Nichts zusammenzufassen\.", "Nothing to summarize."),
     (r"Nachricht nicht gefunden\.", "Message not found."),
     (r"Zusammenfassung fehlgeschlagen\.", "Summarizing failed."),
@@ -5259,6 +6444,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Umschreiben fehlgeschlagen\.", "Transcription failed."),
     (r"Umschreiben hat zu gedauert\.", "Transcription took too long."),
     (r"Pruefe Frage", "Checking question"),
+    (r"Bibliothek durchsucht", "Searching the library"),
+    (r"Diesen Titel hat bereits ein anderer Chat\.", "Another chat already uses this title."),
     (r"Suche im Web", "Searching the web"),
     (r"Artikel lesen", "Reading articles"),
     (r"Dokument wird zusammengefasst", "Summarizing the document"),
@@ -5268,6 +6455,27 @@ MSG_EN: list[tuple[str, str]] = [
      "The PDF contains no text (maybe a scan). Please attach it as a photo - the model can read images."),
     (r"Dokument zu gross \(max\. 2,5 MB\)\.", "Document too large (max. 2.5 MB)."),
     (r"Dokument konnte nicht gelesen werden\.", "The document could not be read."),
+    # Bibliothek/RAG (16.12.): Panelsprache + Upload-Meldungen (die Endpunkte wrappen tr())
+    (r"Leerer Sammlungs-Name\.", "Empty collection name."),
+    (r"Name bereits vorhanden\.", "Name already exists."),
+    (r"Sammlung nicht gefunden\.", "Collection not found."),
+    (r"Dokument nicht gefunden\.", "Document not found."),
+    (r"Die Bibliothek ist nicht eingerichtet \(config: chat\.rag\)\.", "The library is not set up (config: chat.rag)."),
+    (r"Ziel fehlt: genau eines von chat oder collection\.", "Missing target: exactly one of chat or collection."),
+    (r"Leerer Upload\.", "Empty upload."),
+    (r"Datei liess sich nicht speichern\.", "The file could not be saved."),
+    # zweite Variante der Typ-Meldung: die Upload-Endpunkte listen die Endungen in
+    # RAG_DOC_EXTS-Reihenfolge (pdf zuerst), der kleine Anhang txt zuerst
+    (r"Dokument-Typ nicht unterstuetzt \(erlaubt: pdf, txt, md, docx, htm, html\)\.", "Unsupported document type (allowed: pdf, txt, md, docx, htm, html)."),
+    # Link-Abruf fuer die Bibliothek (Idee 24c, 17.12.)
+    (r"Bitte einen Link eingeben\.", "Please enter a link."),
+    (r"Nur http- oder https-Links sind erlaubt\.", "Only http or https links are allowed."),
+    (r"Interne oder lokale Adressen sind hier blockiert\.", "Internal or local addresses are blocked here."),
+    (r"Diese Adresse liess sich nicht erreichen\.", "This address could not be reached."),
+    (r"Seite liess sich nicht laden\.", "The page could not be loaded."),
+    (r"Seite zu gross \(max\. (\d+) MB\)\.", r"Page too large (max. \1 MB)."),
+    # grosses Dokument (Bibliothek): max. {RAG_MAX_UPLOAD_MB} MB ist dynamisch -> Ziffer halten
+    (r"Dokument zu gross \(max\. (\d+) MB\)\.", r"Document too large (max. \1 MB)."),
     (r"Nur der Admin kann die Chat-Einstellungen aendern\.", "Only the admin can change the chat settings."),
     (r"Nur der Admin kann Memory aendern\.", "Only the admin can edit memory."),
     (r"Nur der Admin kann Memory loeschen\.", "Only the admin can delete memory."),
@@ -5385,7 +6593,7 @@ def sources_payload(local: bool) -> dict:
             item["field_kinds"] = st["fields"]
         out.append(item)
     res = {"sources": out, "local": local, "restart_needed": bool(_SRC_RESTART["needed"]), "exclusive": ENGINE_EXCLUSIVE,
-           "router": ROUTER, "ui_hide": list(UI_HIDE)}
+           "ui_hide": list(UI_HIDE)}
     if local:
         res["engine_types"] = [{"type": k, "name": v["name"], "default_port": v["default_port"],
                                 "can_load": v["can_load"]} for k, v in ENGINE_TYPES.items()]
@@ -5497,30 +6705,6 @@ def sources_tile(body: dict) -> dict:
     tid = new["id"] if op != "delete" else cur["id"]
     log_action(f"Kachel {op}: {tid}")
     return {"ok": True, "id": tid, "message": f"Gespeichert. Sicherung: {bak}"}
-
-
-def sources_router(body: dict) -> dict:
-    """Localhost only: label and URL of the router button. Empty URL = generic Wake-on-LAN hint, no link."""
-    global ROUTER
-    label = str(body.get("label") or "").strip()
-    url = str(body.get("url") or "").strip()
-    if url:
-        url, err = validate_router_url(url)
-        if err:
-            return {"ok": False, "message": err}
-        if not label:
-            label = "Router"
-        if not _NAME_RE.match(label):
-            return {"ok": False, "message": "Ungueltiger Name."}
-    else:
-        label = ""
-
-    def mut(d):
-        d["router"] = {"label": label, "url": url}
-    bak = config_write(mut)
-    ROUTER = {"label": label, "url": url} if url else None
-    log_action("Router-Knopf geaendert")
-    return {"ok": True, "router": ROUTER, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
 def sources_exclusive(body: dict, who: str = "") -> dict:
@@ -5978,15 +7162,13 @@ T = {
         "set_key": "API-Key-Datei (optional, absoluter Pfad)", "set_add": "Hinzufügen", "set_del": "Entfernen", "set_del_c": "Engine „{n}“ entfernen?",
         "set_sugg": "Automatisch gefunden:", "set_take": "Übernehmen", "set_eng_edit": "Name, Adresse, Key-Datei (nur am PC)", "set_engine": "KI-Engine",
         "set_reach": "erreichbar", "set_unreach": "nicht erreichbar", "set_noload": "nur Status, Modell und Geschwindigkeitstest",
-        "set_rt_t": "Router-Knopf (Wake-on-LAN)", "set_rt_label": "Name (z. B. Fritzbox)", "set_rt_url": "Adresse (z. B. http://192.168.1.1)",
-        "set_rt_hint": "Nur private LAN-Adressen (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Leer = nur allgemeiner Wake-on-LAN-Hinweis ohne Link. Ändern nur direkt am PC.",
         "set_ex_t": "Nur eine Engine hält ein Modell", "set_ex_on": "Sperre an (empfohlen)",
         "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Phone umschalten.",
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
-        "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Das Hero mit Leistung, aktuellem Modell und AI Full Stop sowie Meldungen bleiben immer sichtbar.",
-        "set_hide_overview": "Übersicht", "set_hide_engines": "Engines", "set_hide_services": "Dienste", "set_hide_chat": "Chat",
-        "set_hide_history": "Verlauf", "set_hide_logs": "Protokoll",
+        "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Der Kopf mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
+        "set_hide_engines": "Engines", "set_hide_services": "Dienste", "set_hide_chat": "Chat",
+        "set_hide_history": "Verlauf + Protokoll",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
         "qr_nohost": "Für den QR-Code fehlt ein Hostname: pair_host oder allowed_hosts in der Konfiguration setzen.",
@@ -6028,15 +7210,13 @@ T = {
         "set_key": "API key file (optional, absolute path)", "set_add": "Add", "set_del": "Remove", "set_del_c": "Remove engine “{n}”?",
         "set_sugg": "Detected automatically:", "set_take": "Use", "set_eng_edit": "Name, address, key file (PC only)", "set_engine": "AI engine",
         "set_reach": "reachable", "set_unreach": "not reachable", "set_noload": "status, model and speed test only",
-        "set_rt_t": "Router button (Wake-on-LAN)", "set_rt_label": "Name (e.g. Fritzbox)", "set_rt_url": "Address (e.g. http://192.168.1.1)",
-        "set_rt_hint": "Private LAN addresses only (192.168.x.x, 10.x.x.x, 172.16–31.x.x, fritz.box, *.lan, *.home, *.local). Empty = generic Wake-on-LAN hint without a link. Can only be changed directly at the PC.",
         "set_ex_t": "Only one engine holds a model", "set_ex_on": "Lock on (recommended)",
         "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Admins can also switch the lock on the home screen and from a phone.",
         "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
-        "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The hero with performance, active model and AI Full Stop, and messages, always stay visible.",
-        "set_hide_overview": "Overview", "set_hide_engines": "Engines", "set_hide_services": "Services", "set_hide_chat": "Chat",
-        "set_hide_history": "History", "set_hide_logs": "Logs",
+        "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The header with model, speed and AI Full Stop, and the messages, always stay visible.",
+        "set_hide_engines": "Engines", "set_hide_services": "Services", "set_hide_chat": "Chat",
+        "set_hide_history": "History + Logs",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
         "qr_nohost": "The QR code needs a host name: set pair_host or allowed_hosts in the config.",
@@ -6248,8 +7428,8 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
-            "set_hide_t", "set_hide_hint", "set_hide_overview", "set_hide_engines", "set_hide_services",
-            "set_hide_chat", "set_hide_history", "set_hide_logs", "tt_http", "tt_tcp", "tt_service", "tt_process")
+            "set_hide_t", "set_hide_hint", "set_hide_engines", "set_hide_services",
+            "set_hide_chat", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
             f'<p id="exp" style="border:1px solid #b98a1e;border-radius:10px;padding:8px 10px;color:#f0c35a">⚠ {t["set_exp"]}</p>'
@@ -6259,10 +7439,6 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
                f'<form class="edit" id="addf"></form></div>'
                f'<div class="card"><h2 style="margin-top:0">{t["set_tile_t"]}</h2><p>{t["set_tile_hint"]}</p>'
                f'<form class="edit" id="tilef"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
-            + f'<div class="card"><h2 style="margin-top:0">{t["set_rt_t"]}</h2><form class="edit" id="rtf">'
-            + f'<label>{t["set_rt_label"]}<input name="label" id="rtl" maxlength="40"' + ('' if local else ' disabled') + '></label>'
-            + f'<label>{t["set_rt_url"]}<input name="url" id="rtu" maxlength="200" placeholder="http://192.168.1.1"' + ('' if local else ' disabled') + '></label>'
-            + (f'<button class="green" type="submit">{t["set_save"]}</button>' if local else '') + f'</form><p>{t["set_rt_hint"]}</p></div>'
             + f'<div class="card"><h2 style="margin-top:0">{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl">'
             + f' {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
             + f'<div class="card"><h2 style="margin-top:0">{t["set_hide_t"]}</h2><p>{t["set_hide_hint"]}</p><div id="hidebox"></div></div>'
@@ -6273,13 +7449,11 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';}"
               "async function post(u,b){var r=await fetch(u,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
               "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();document.getElementById('excl').checked=j.exclusive!==false;"
-              "var R=j.router||{};document.getElementById('rtl').value=R.label||'';document.getElementById('rtu').value=R.url||'';renderHide(j.ui_hide||[]);return j;});}"
-              "document.getElementById('rtf').addEventListener('submit',async function(ev){ev.preventDefault();"
-              "try{var j=await post('/api/sources/router',{label:document.getElementById('rtl').value,url:document.getElementById('rtu').value});msg(j.message,j.ok);}catch(e){msg('error');}});"
+              "renderHide(j.ui_hide||[]);return j;});}"
               "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
               "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
               "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
-              "var HT=[['overview','set_hide_overview'],['engines','set_hide_engines'],['services','set_hide_services'],['chat','set_hide_chat'],['history','set_hide_history'],['logs','set_hide_logs']];"
+              "var HT=[['engines','set_hide_engines'],['services','set_hide_services'],['chat','set_hide_chat'],['history','set_hide_history']];"
               "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
               "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
               "cb.addEventListener('change',async function(){var hs=[];Array.prototype.forEach.call(HB.querySelectorAll('input'),function(x){if(x.checked)hs.push(x.dataset.tab);});"
@@ -6363,12 +7537,15 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
     allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
-            "links": {"openwebui": LINKS.get("openwebui", "")}, "router": ROUTER, "wsl": WSL_ENABLED,
+            "links": {"openwebui": LINKS.get("openwebui", "")}, "wsl": WSL_ENABLED,
             "ui_hide": list(UI_HIDE), "ocpc_projects": oc_pc_projects(), "ocpc_project": oc_pc_default(),
             # chat tab config (plan T5): only non-sensitive limits/prompts, no keys
             "chat": {"enabled": chat_on, "vision_models": CHAT_VISION,
                      # voice input (16.12.): the mic button only shows for a ready local setup
                      "whisper": whisper_ready() and role == "admin",
+                     # knowledge library (plan T7): upload + "Bibliothek" panel are admin-only;
+                     # family keeps the old "too large" rejection for big documents
+                     "rag": RAG_ON and role == "admin",
                      "family": {k: CHAT_FAMILY[k] for k in ("max_answer_tokens", "max_message_chars", "context_messages")},
                      # row visibility follows the source being enabled; the web-search hint
                      # uses the live /api/chat/searxng status (including script_missing)
@@ -6511,6 +7688,11 @@ class Handler(BaseHTTPRequestHandler):
         # (finish_reason=length). No new user message — the model gets the stored
         # answer plus CHAT_CONTINUE_PROMPT and the new text merges into it.
         cont = bool(body.get("continue"))
+        # "Neu generieren" (17.12., Punkt 2): regenerate the last answer — the question
+        # stays, only the answer is new. Admin: the server drops the old answer from
+        # the chat file. Family handles it locally (it re-sends the question as a
+        # normal send), so the flag never applies there.
+        regen = bool(body.get("regenerate")) and not cont and not family
         # gear toggles (13.12., Topse): "Recherche" digs deeper in the web search,
         # "Ausfuehrlich" asks the model for a detailed, structured answer
         deep = bool(body.get("recherche"))
@@ -6519,15 +7701,27 @@ class Handler(BaseHTTPRequestHandler):
         # hard-bans CJK/Hangul tokens in the answer (Basalt >= 0.7.2, PR #1940); older
         # engines ignore the unknown field. Gated by _chat_cjk_on at the payload.
         cjk = bool(body.get("cjk_filter"))
+        # "RAG" (17.12., Topse): per-chat toggle for the library search (action
+        # row, next to Websuche). The checkbox defaults to checked and is sent
+        # with every message, so unchecking it skips the search; clients that
+        # never send the field keep the old behaviour (every question searches).
+        rag_on = bool(body.get("rag", True))
+        # RAG-Einstellungen (18.12., Topse): strict library mode ("Nur aus der
+        # Bibliothek antworten", Idee 27) + source citation, both gear toggles
+        # in the modes row. Strict mode also forces the search even when the
+        # quick RAG gate is off - the toggle would otherwise lie about itself.
+        rag_only = bool(body.get("rag_only"))
+        quellen = bool(body.get("quellen"))
         u0 = None
         cid = ""      # admin chat id (set in the admin branch below; "" for family/new chats)
         la = None   # admin: the last assistant message being continued
-        if not cont:
+        if not cont and not regen:
             user = _chat_clean_messages([{"role": "user", "content": body.get("message")}])
             if not user:
                 self.send_json(400, {"ok": False, "message": tr("Leere Nachricht.", lang)})
                 return
             u0 = user[0]
+            u0["time"] = now_str()         # timestamp of the user message (17.12.)
             has_text = isinstance(u0["content"], str) and bool(u0["content"].strip())
             has_img = isinstance(u0["content"], list) and any(p.get("type") == "image_url" for p in u0["content"])
             if not has_text and not has_img:
@@ -6567,6 +7761,17 @@ class Handler(BaseHTTPRequestHandler):
                 if chat is None:
                     self.send_json(404, {"ok": False, "message": "not_found"})
                     return
+            regen_src = None   # regen: the context window gets everything BEFORE the question
+            if regen:
+                aidx, qidx = _chat_regen_pair(chat)
+                if aidx is None or qidx is None:
+                    self.send_json(400, {"ok": False, "code": "nothing_to_regenerate",
+                                         "message": tr("Es gibt keine Antwort zum Neu-generieren.", lang)})
+                    return
+                ml = chat["messages"]
+                del ml[aidx]              # the old answer is out of the chat file
+                u0 = ml[qidx]             # the question stays in the file (keeps its timestamp)
+                regen_src = ml[:qidx]     # qidx < aidx, so the deletion above shifts nothing here
             sp = _chat_pick_prompt(chat)   # chat prompt > personal standard (gear) > bundled standard
             if sp:
                 msgs.append({"role": "system", "content": sp})
@@ -6574,7 +7779,7 @@ class Handler(BaseHTTPRequestHandler):
             if mem:
                 msgs.append({"role": "system", "content": mem})
             if chat:
-                msgs.extend(_chat_window(chat.get("messages") or []))
+                msgs.extend(_chat_window(regen_src if regen else (chat.get("messages") or [])))
             if cont:
                 # the window must end with an assistant answer that can be continued
                 if chat:
@@ -6672,6 +7877,12 @@ class Handler(BaseHTTPRequestHandler):
             if verbose:
                 # "Ausfuehrlich": overrides the short-and-clear rule of the standard prompt
                 msgs.append({"role": "system", "content": CHAT_VERBOSE_PROMPT})
+            if rag_only and not cont:
+                # strict library mode (18.12.): only the Wissens-Treffer may answer
+                msgs.append({"role": "system", "content": CHAT_RAG_ONLY_PROMPT})
+            if quellen and not cont:
+                # "Antworten mit Quellenangabe" (18.12.): cite doc + page from the hits
+                msgs.append({"role": "system", "content": CHAT_QUELLEN_PROMPT})
             if cont:
                 msgs.append({"role": "system", "content": CHAT_CONTINUE_PROMPT})
             else:
@@ -6683,6 +7894,7 @@ class Handler(BaseHTTPRequestHandler):
             self._sse_beats_start()
             t_start = time.time()
             first = last = None
+            first_any = None   # first chunk of any kind (thinking counts, 17.12.)
             usage_tokens = None
             chunks = 0
             answer: list[str] = []
@@ -6728,6 +7940,27 @@ class Handler(BaseHTTPRequestHandler):
             # honest marker line go in right before the question, same slot as doc_big.
             for sm in stored_msgs:
                 msgs.insert(-1, sm)
+            # RAG / "Bibliothek" (plan T5, 16.12.): search the local knowledge base for
+            # the question - admin: own chat documents + visible collections (chat.rag_scope
+            # narrows), family: shared documents only. The hits go in as a context block
+            # right before the question. Every failure stays silent for the answer: the
+            # library is an enhancement, the chat must never depend on it.
+            if RAG_ON and (rag_on or rag_only) and not cont and u0 is not None:
+                try:
+                    q_rag = _chat_msg_text(u0).strip()
+                    if q_rag and rag_helper_ready():
+                        emit({"type": "progress", "text": tr("Bibliothek durchsucht", lang)})
+                        hits = rag_search(q_rag, rag_scope_docs(
+                            cid, (chat or {}).get("rag_scope"),
+                            "family" if family else "admin"))
+                        if hits:
+                            msgs.insert(-1, {"role": "system",
+                                             "content": _rag_context_block(q_rag, hits)})
+                        self.sse({"type": "rag", "hits": len(hits)})
+                except RagHelperError as e:
+                    self.sse({"type": "rag", "hits": 0, "message": _rag_error_text(e)})
+                except Exception:
+                    pass
             # web search (plan T4): the model first judges whether the question needs
             # current information at all — greetings and small talk skip the search
             # silently. When it does, chat_search_rounds (Ideen 1+4) searches up to
@@ -6811,12 +8044,17 @@ class Handler(BaseHTTPRequestHandler):
                             d = ch.get("delta") or {}
                             rt = d.get("reasoning_content") or d.get("reasoning")
                             if rt:
+                                chunks += 1                     # thinking is tokens too (17.12.)
+                                if first_any is None:
+                                    first_any = time.time()
                                 self.sse({"type": "reasoning", "text": rt})
                             if d.get("content"):
                                 chunks += 1
                                 last = time.time()
                                 if first is None:
                                     first = last
+                                if first_any is None:
+                                    first_any = last
                                 answer.append(d["content"])
                                 self.sse({"type": "token", "text": d["content"]})
             except Exception as e:
@@ -6835,8 +8073,11 @@ class Handler(BaseHTTPRequestHandler):
             text = "".join(answer)
             tokens = usage_tokens if usage_tokens is not None else (chunks or None)
             if not stopped:
-                tok_s = (round((tokens - 1) / max(last - first, 1e-3), 1)
-                         if tokens and tokens > 1 and first is not None and last is not None else None)
+                # 17.12.: the speed covers the whole completion - thinking chunks are
+                # counted in the tokens AND in the window (first generated chunk ..
+                # last answer chunk), so numerator and denominator match
+                gen_start = first_any if first_any is not None else first
+                tok_s = _chat_speed(tokens, gen_start, last)
                 self.sse({"type": "done", "tokens": tokens, "tok_s": tok_s,
                           "approx": usage_tokens is None, "engine": engine, "model": model,
                           "finish": finish,
@@ -6847,17 +8088,21 @@ class Handler(BaseHTTPRequestHandler):
                         # seamless merge into the continued answer: the cut happened
                         # mid-sentence/mid-word, so no separator between the parts
                         la["content"] = str(la.get("content") or "") + text
+                        la["time"] = now_str()   # the continuation just happened (17.12.)
                     else:
-                        chat["messages"].append(u0)
-                        am = {"role": "assistant", "content": text}
+                        if not regen:
+                            chat["messages"].append(u0)   # regen: the question is already in the file
+                        am = {"role": "assistant", "content": text, "time": now_str()}
                         if ws_info and ws_info[0]:
                             am["sources"] = _chat_clean_sources(ws_info[0])
                         chat["messages"].append(am)
                     chat["updated"] = now_str()
                     if not cont and not chat.get("title"):
-                        # model-named topic first (Strata-style), truncated question as fallback
-                        chat["title"] = (chat_title_suggest(_chat_msg_text(u0), base, model, headers)
-                                         or _chat_msg_text(u0).strip()[:60] or "Chat")
+                        # model-named topic first (Strata-style), truncated question as
+                        # fallback; a title another chat owns gets a time appended (plan T6)
+                        chat["title"] = chat_auto_title(
+                            cid, _chat_msg_text(u0),
+                            chat_title_suggest(_chat_msg_text(u0), base, model, headers))
                     # auto-compact at ~85 % of the window, then send a marker event (plan T3)
                     saved = False
                     real = [m for m in chat["messages"] if not m.get("marker")]
@@ -6988,6 +8233,35 @@ class Handler(BaseHTTPRequestHandler):
         chat["updated"] = now_str()
         chat_save(chat)
         self.send_json(200, {"ok": True, "summary": summary[:1000], "saved": True})
+
+    def chat_followups_ep(self, body: dict, ctx: dict, lang: str) -> None:
+        """POST /api/chat/followups: 2-3 follow-up questions shown as chips under the last
+        answer (gear-menu toggle, 18.12.). Admin: the context comes from the stored chat.
+        Family: the client sends the recent messages. Sugar, not an action: no engine or
+        model trouble simply returns an empty list."""
+        if not chat_allowed(ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
+        family = ctx_role(ctx) != "admin"
+        if family:
+            msgs = _chat_clean_messages(body.get("messages"))
+        else:
+            cid = str(body.get("chat_id") or "")
+            chat = chat_load(cid) if cid else None
+            if not chat:
+                self.send_json(404, {"ok": False, "message": "not_found"})
+                return
+            msgs = chat.get("messages") or []
+        if not CHAT_LOCK.acquire(blocking=False):
+            self.send_json(409, {"ok": False, "code": "busy",
+                                 "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+            return
+        try:
+            followups = chat_followups(msgs)
+        finally:
+            CHAT_LOCK.release()
+        self.send_json(200, {"ok": True, "followups": followups})
 
     def chat_mem_suggest_ep(self, body: dict, ctx: dict, lang: str) -> None:
         """POST /api/chat/memory-suggest: the "Memory" button under an AI answer. The model
@@ -7125,7 +8399,7 @@ class Handler(BaseHTTPRequestHandler):
             if WHISPER_LANG:
                 cmd += ["--language", WHISPER_LANG]
             r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", timeout=WHISPER_TIMEOUT)
+                               errors="replace", timeout=WHISPER_TIMEOUT, creationflags=NO_WINDOW)
         except subprocess.TimeoutExpired:
             log_action(f"chat_transcribe: Zeitueberschreitung nach {WHISPER_TIMEOUT}s")
             self.send_json(504, {"ok": False, "code": "timeout",
@@ -7160,6 +8434,279 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(500, {"ok": False, "code": code,
                              "message": tr({"no_speech": "Kein Text verstanden.",
                                             "failed": "Umschreiben fehlgeschlagen."}[code], lang)})
+
+    def rag_upload_ep(self, ctx: dict, lang: str, body_raw: bytes) -> None:
+        """POST /api/rag/upload?name=<urlencoded>&chat=<cid>|collection=<id> (admin only):
+        the raw document body. The size was checked BEFORE the body was read (do_POST);
+        here: name/target validation, store in the RAG folder (chat subfolder or
+        collection), one DB row as 'queued', then the index worker seam (T4)."""
+        if not RAG_ON:
+            self.send_json(403, {"ok": False, "code": "rag_off",
+                                 "message": tr("Die Bibliothek ist nicht eingerichtet (config: chat.rag).", lang)})
+            return
+        q = parse_qs(urlsplit(self.path).query)
+        name = rag_doc_safe_name((q.get("name") or [""])[0])
+        if not name or not rag_doc_ext_ok(name):
+            self.send_json(400, {"ok": False, "code": "bad_ext",
+                                 "message": tr("Dokument-Typ nicht unterstuetzt (erlaubt: pdf, txt, md, docx, htm, html).", lang)})
+            return
+        # whole-folder import (Idee 23, 17.12.): optional relative subfolder, sanitized -
+        # a junk path becomes '' (flat) instead of an error
+        folder_rel = _rag_safe_relpath((q.get("folder") or [""])[0])
+        chat_q = (q.get("chat") or [""])[0].strip()
+        col_q = (q.get("collection") or [""])[0].strip()
+        if bool(chat_q) == bool(col_q):     # exactly one target required
+            self.send_json(400, {"ok": False, "code": "bad_target",
+                                 "message": tr("Ziel fehlt: genau eines von chat oder collection.", lang)})
+            return
+        limit = RAG_MAX_UPLOAD_MB * 1024 * 1024
+        if not body_raw:
+            self.send_json(400, {"ok": False, "code": "empty_body",
+                                 "message": tr("Leerer Upload.", lang)})
+            return
+        if len(body_raw) > limit:
+            # defensive: do_POST rejected an oversized Content-Length before reading already
+            self.close_connection = True
+            self.send_json(413, {"ok": False, "code": "too_large",
+                                 "message": tr(f"Dokument zu gross (max. {RAG_MAX_UPLOAD_MB} MB).", lang)})
+            return
+        kind, owner_chat, collection_id = "chat", "", None
+        if chat_q:
+            if not chat_id_ok(chat_q):
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            chat = chat_load(chat_q)
+            if chat is None:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            folder = rag_chat_folder(chat)
+            owner_chat = chat_q
+        else:
+            kind = "collection"
+            try:
+                collection_id = int(col_q)
+            except ValueError:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            rag_db_init()
+            conn = rag_db_conn()
+            try:
+                crow = conn.execute("SELECT name FROM collections WHERE id=?", (collection_id,)).fetchone()
+            finally:
+                conn.close()
+            if crow is None:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            folder = rag_collection_folder(str(crow["name"]))
+        try:
+            base_dir = folder
+            if folder_rel:                          # Idee 23: Unterordner anlegen
+                base_dir = folder.joinpath(*folder_rel.split("/"))
+            base_dir.mkdir(parents=True, exist_ok=True)
+            dest = _rag_free_path(base_dir, name)
+            dest.write_bytes(body_raw)
+        except OSError:
+            log_action(f"rag_upload: schreiben fehlgeschlagen ({name})")
+            self.send_json(500, {"ok": False, "code": "write_failed",
+                                 "message": tr("Datei liess sich nicht speichern.", lang)})
+            return
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            cur = conn.execute(
+                "INSERT INTO documents (name, path, kind, owner_chat, collection_id, folder, size, status)"
+                " VALUES (?,?,?,?,?,?,?,'queued')",
+                (name, str(dest), kind, owner_chat, collection_id, folder_rel, len(body_raw)))
+            conn.commit()
+            doc_id = cur.lastrowid
+        finally:
+            conn.close()
+        log_action(f"rag_upload: {name} queued ({len(body_raw)} Bytes)")
+        rag_index_enqueue(doc_id)
+        self.send_json(200, {"ok": True, "doc_id": doc_id})
+
+    def rag_import_ep(self, ctx: dict, lang: str, body: dict) -> None:
+        """POST /api/rag/import (admin only, small JSON body {path, chat|collection}): Weg B
+        (Idee 23b, 18.12.) - ein Ordnerpfad vom Server-PC wird hier durchlaufen und jedes
+        erlaubte Dokument wird in die Bibliothek kopiert (Chat-Ordner oder Sammlung), die
+        Unterordner-Struktur bleibt wie beim Weg-A-Ordner-Upload erhalten. Es wird nichts
+        durch den Browser hochgeladen: die Dateien bleiben am PC. Grenzen: nur erlaubte
+        Endungen, Pro-Datei-Limit (max_upload_mb), RAG_IMPORT_MAX_FILES Stueck, keine
+        symlinks. Antwort: {ok, imported, skipped, failed, doc_ids} - die UI pollt die
+        Dokument-Status wie bei Weg A."""
+        if not RAG_ON:
+            self.send_json(403, {"ok": False, "code": "rag_off",
+                                 "message": tr("Die Bibliothek ist nicht eingerichtet (config: chat.rag).", lang)})
+            return
+        raw = str(body.get("path") or "").strip()
+        if not raw:
+            self.send_json(400, {"ok": False, "code": "bad_path",
+                                 "message": tr("Bitte einen Ordnerpfad angeben.", lang)})
+            return
+        try:
+            src = Path(raw).expanduser().resolve()
+        except (OSError, ValueError):
+            src = None
+        if src is None or not src.is_dir():
+            self.send_json(400, {"ok": False, "code": "bad_path",
+                                 "message": tr("Ordner nicht gefunden.", lang)})
+            return
+        chat_q = str(body.get("chat") or "").strip()
+        col_q = str(body.get("collection") or "").strip()
+        if bool(chat_q) == bool(col_q):     # genau ein Ziel, gleiche Regel wie upload
+            self.send_json(400, {"ok": False, "code": "bad_target",
+                                 "message": tr("Ziel fehlt: genau eines von chat oder collection.", lang)})
+            return
+        kind, owner_chat, collection_id = "chat", "", None
+        if chat_q:
+            if not chat_id_ok(chat_q):
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            chat = chat_load(chat_q)
+            if chat is None:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            folder = rag_chat_folder(chat)
+            owner_chat = chat_q
+        else:
+            kind = "collection"
+            try:
+                collection_id = int(col_q)
+            except ValueError:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            rag_db_init()
+            conn = rag_db_conn()
+            try:
+                crow = conn.execute("SELECT name FROM collections WHERE id=?", (collection_id,)).fetchone()
+            finally:
+                conn.close()
+            if crow is None:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            folder = rag_collection_folder(str(crow["name"]))
+        files, skipped = rag_import_scan(src, RAG_MAX_UPLOAD_MB * 1024 * 1024)
+        imported = failed = 0
+        doc_ids: list[int] = []
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            for p, rel in files:
+                try:
+                    base_dir = folder
+                    if rel:                          # Unterordner wie bei Weg A anlegen
+                        base_dir = folder.joinpath(*rel.split("/"))
+                    base_dir.mkdir(parents=True, exist_ok=True)
+                    name = rag_doc_safe_name(p.name)
+                    dest = _rag_free_path(base_dir, name)
+                    shutil.copyfile(p, dest)
+                    size = dest.stat().st_size
+                except OSError:
+                    failed += 1
+                    continue
+                cur = conn.execute(
+                    "INSERT INTO documents (name, path, kind, owner_chat, collection_id, folder, size, status)"
+                    " VALUES (?,?,?,?,?,?,?,'queued')",
+                    (name, str(dest), kind, owner_chat, collection_id, rel, size))
+                doc_ids.append(cur.lastrowid)
+                imported += 1
+            conn.commit()
+        finally:
+            conn.close()
+        for doc_id in doc_ids:
+            rag_index_enqueue(doc_id)
+        log_action(f"rag_import: {imported} uebernommen, {skipped} uebersprungen, "
+                   f"{failed} fehlgeschlagen ({src})")
+        self.send_json(200, {"ok": True, "imported": imported, "skipped": skipped,
+                             "failed": failed, "doc_ids": doc_ids})
+
+    def rag_link_ep(self, ctx: dict, lang: str, body: dict) -> None:
+        """POST /api/rag/link (admin only, small JSON body {url, chat|collection}): download
+        ONE public page and store it as an .html document in the library (Idee 24c, 17.12.).
+        Target rules are the same as upload (chat XOR collection); the index worker extracts
+        the visible text with the HTML extractor in rag.py."""
+        if not RAG_ON:
+            self.send_json(403, {"ok": False, "code": "rag_off",
+                                 "message": tr("Die Bibliothek ist nicht eingerichtet (config: chat.rag).", lang)})
+            return
+        clean, err = rag_url_check(str(body.get("url") or ""))
+        if err:
+            self.send_json(400, {"ok": False, "code": "bad_url",
+                                 "message": tr(_RAG_URL_ERRORS[err], lang)})
+            return
+        chat_q = str(body.get("chat") or "").strip()
+        col_q = str(body.get("collection") or "").strip()
+        if bool(chat_q) == bool(col_q):     # exactly one target required
+            self.send_json(400, {"ok": False, "code": "bad_target",
+                                 "message": tr("Ziel fehlt: genau eines von chat oder collection.", lang)})
+            return
+        kind, owner_chat, collection_id = "chat", "", None
+        if chat_q:
+            if not chat_id_ok(chat_q):
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            chat = chat_load(chat_q)
+            if chat is None:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            folder = rag_chat_folder(chat)
+            owner_chat = chat_q
+        else:
+            kind = "collection"
+            try:
+                collection_id = int(col_q)
+            except ValueError:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            rag_db_init()
+            conn = rag_db_conn()
+            try:
+                crow = conn.execute("SELECT name FROM collections WHERE id=?", (collection_id,)).fetchone()
+            finally:
+                conn.close()
+            if crow is None:
+                self.send_json(404, {"ok": False, "code": "not_found", "message": "not_found"})
+                return
+            folder = rag_collection_folder(str(crow["name"]))
+        try:
+            data = rag_url_fetch(clean)
+        except RagHelperError as e:
+            if e.code == "bad_url":
+                self.send_json(400, {"ok": False, "code": "bad_url",
+                                     "message": tr(_RAG_URL_ERRORS.get(e.detail, e.detail), lang)})
+            elif e.code == "too_large":
+                self.send_json(413, {"ok": False, "code": "too_large",
+                                     "message": tr(f"Seite zu gross (max. {RAG_LINK_MAX_MB} MB).", lang)})
+            else:
+                self.send_json(502, {"ok": False, "code": "fetch_failed",
+                                     "message": tr("Seite liess sich nicht laden.", lang)})
+            return
+        name = rag_doc_safe_name(rag_url_name(clean))
+        if not rag_doc_ext_ok(name):
+            name = (name[:115].rstrip(".") + ".html")[:120]
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            dest = _rag_free_path(folder, name)
+            dest.write_bytes(data)
+        except OSError:
+            log_action(f"rag_link: schreiben fehlgeschlagen ({name})")
+            self.send_json(500, {"ok": False, "code": "write_failed",
+                                 "message": tr("Datei liess sich nicht speichern.", lang)})
+            return
+        rag_db_init()
+        conn = rag_db_conn()
+        try:
+            cur = conn.execute(
+                "INSERT INTO documents (name, path, kind, owner_chat, collection_id, size, status)"
+                " VALUES (?,?,?,?,?,?, 'queued')",
+                (name, str(dest), kind, owner_chat, collection_id, len(data)))
+            conn.commit()
+            doc_id = cur.lastrowid
+        finally:
+            conn.close()
+        log_action(f"rag_link: {name} queued ({len(data)} Bytes)")
+        rag_index_enqueue(doc_id)
+        self.send_json(200, {"ok": True, "doc_id": doc_id})
 
     def chat_settings_ep(self, body: dict, ctx: dict, lang: str) -> None:
         """POST /api/chat/settings (admin only): the gear's chat settings (personal standard
@@ -7478,6 +9025,31 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self.send_json(200, {"ok": True, "chat": c,
                                  "attachments": chat_attach_list(cid)})
+        elif path in ("/api/rag/status", "/api/rag/collections", "/api/rag/docs"):
+            # knowledge library reads (admin only; the family filter comes with the search, T5)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            q = parse_qs(urlsplit(self.path).query)
+            if path == "/api/rag/status":
+                try:
+                    doc_id = int((q.get("doc") or [""])[0])
+                except ValueError:
+                    doc_id = -1
+                d = rag_doc_status(doc_id)
+                if d is None:
+                    self.send_json(404, {"ok": False, "message": "not_found"})
+                else:
+                    self.send_json(200, {"ok": True, "doc": d})
+            elif path == "/api/rag/collections":
+                self.send_json(200, {"ok": True, "collections": rag_collections_list()})
+            else:
+                chat_f = (q.get("chat") or [""])[0].strip()
+                try:
+                    col_f = int((q.get("collection") or [""])[0])
+                except ValueError:
+                    col_f = None
+                self.send_json(200, {"ok": True, "docs": rag_docs_list(chat_f, col_f)})
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
             self.send_json(200, status_payload(2.0 if fresh else 8.0))
@@ -7532,8 +9104,27 @@ class Handler(BaseHTTPRequestHandler):
         if not s:
             self.send_json(401, {"ok": False, "login": True})
             return
-        # chat bodies can carry a base64 image (vision models); everything else stays small
-        body_raw = self.read_body(CHAT_BODY_MAX if path.startswith("/api/chat") else 65536)
+        # chat bodies can carry a base64 image (vision models); RAG uploads carry a raw
+        # large document (config limit, checked BEFORE reading); everything else stays small
+        if path == "/api/rag/upload":
+            _rag_limit = RAG_MAX_UPLOAD_MB * 1024 * 1024
+            try:
+                _clen = int(self.headers.get("Content-Length") or -1)
+            except ValueError:
+                _clen = -1
+            if _clen > _rag_limit:
+                # size check before reading (plan T3): reject without buffering the body;
+                # close the connection so the unread bytes cannot desynchronise it
+                self.close_connection = True
+                self.send_json(413, {"ok": False, "code": "too_large",
+                                     "message": tr(f"Dokument zu gross (max. {RAG_MAX_UPLOAD_MB} MB).", lang)})
+                return
+            _body_limit = _rag_limit
+        elif path.startswith("/api/chat"):
+            _body_limit = CHAT_BODY_MAX
+        else:
+            _body_limit = 65536
+        body_raw = self.read_body(_body_limit)
         ctype = (self.headers.get("Content-Type") or "").lower()
         form = parse_qs(body_raw.decode("utf-8", "replace")) if "application/x-www-form-urlencoded" in ctype else {}
         supplied = self.headers.get("X-CSRF-Token") or (form.get("csrf") or [""])[0]
@@ -7570,7 +9161,7 @@ class Handler(BaseHTTPRequestHandler):
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)
             return
-        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile", "/api/sources/router"):
+        if path in ("/api/sources/state", "/api/sources/edit", "/api/sources/engine", "/api/sources/exclusive", "/api/sources/tile"):
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
@@ -7580,14 +9171,14 @@ class Handler(BaseHTTPRequestHandler):
                 body = {}
             if not isinstance(body, dict):
                 body = {}
-            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/tile", "/api/sources/router"):
+            if path in ("/api/sources/edit", "/api/sources/engine", "/api/sources/tile"):
                 if not (ctx["local"] and s["local"]):
                     log_action(f"Abgelehnt: Quellen bearbeiten von {ctx['ip']} (nicht localhost)")
                     self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
                     return
                 res = (sources_edit if path == "/api/sources/edit" else
                        sources_engine if path == "/api/sources/engine" else
-                       sources_tile if path == "/api/sources/tile" else sources_router)(body)
+                       sources_tile)(body)
             elif path == "/api/sources/exclusive":
                 who = "localhost" if ctx["local"] else (ctx.get("device") or {}).get("label") or ctx["ip"]
                 res = sources_exclusive(body, who)
@@ -7654,6 +9245,15 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 body = {}
             self.chat_sum_msg_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/followups":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_followups_ep(body, ctx, lang)
             return
         if path == "/api/chat/memory-suggest":
             try:
@@ -7759,6 +9359,10 @@ class Handler(BaseHTTPRequestHandler):
                     elif not c.get("title"):
                         c["title"] = (_chat_msg_text(msgs[0]).strip()[:60] if msgs else "") or "Chat"
                     c["system_prompt"] = str(body.get("system_prompt") or "")[:4000]
+                    if "rag_scope" in body:
+                        # gear "Bibliothek" (plan T5): per-chat narrowing of the search;
+                        # absent from the body -> keep what the chat stored already
+                        c["rag_scope"] = rag_scope_norm(body.get("rag_scope"))
                     c["updated"] = now_str()
                     try:
                         chat_save(c)
@@ -7781,17 +9385,86 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 try:
                     c = chat_rename(cid, body.get("title"))
-                    if c is None:
-                        self.send_json(404, {"ok": False, "message": "not_found"})
-                        return
-                    self.send_json(200, {"ok": True, "chat": c})
+                except ChatTitleTaken:
+                    # plan T6: duplicate titles blocked right here (Topse: sofort abblocken)
+                    self.send_json(409, {"ok": False, "code": "title_taken",
+                                         "message": tr("Diesen Titel hat bereits ein anderer Chat.", lang)})
+                    return
                 finally:
                     CHAT_LOCK.release()
+                if c is None:
+                    self.send_json(404, {"ok": False, "message": "not_found"})
+                    return
+                self.send_json(200, {"ok": True, "chat": c})
                 return
             if op == "delete" and cid and chat_delete(cid):
                 self.send_json(200, {"ok": True})
                 return
             self.send_json(404, {"ok": False, "message": "not_found"})
+            return
+        if path == "/api/rag/upload":
+            # large documents (plan T3): raw body, admin only; the size check ran in do_POST
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            self.rag_upload_ep(ctx, lang, body_raw)
+            return
+        if path == "/api/rag/link":
+            # one public page -> library document (Idee 24c): admin only, small JSON body
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.rag_link_ep(ctx, lang, body)
+            return
+        if path == "/api/rag/import":
+            # Weg B folder import (Idee 23b, 18.12.): admin only, small JSON body
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.rag_import_ep(ctx, lang, body)
+            return
+        if path in ("/api/rag/collections", "/api/rag/collections/rename",
+                    "/api/rag/collections/delete", "/api/rag/share"):
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            if path == "/api/rag/collections":
+                res = rag_collection_save(body.get("name"))
+            elif path == "/api/rag/collections/rename":
+                try:
+                    res = rag_collection_save(body.get("name"), int(body.get("id")))
+                except (TypeError, ValueError):
+                    res = {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
+            elif path == "/api/rag/collections/delete":
+                try:
+                    res = rag_collection_delete(int(body.get("id")))
+                except (TypeError, ValueError):
+                    res = {"ok": False, "code": "not_found", "message": "Sammlung nicht gefunden."}
+            else:   # /api/rag/share: release toggle (plan option B)
+                try:
+                    res = rag_doc_set_shared(int(body.get("doc")), bool(body.get("shared")))
+                except (TypeError, ValueError):
+                    res = {"ok": False, "code": "not_found", "message": "Dokument nicht gefunden."}
+            res["message"] = tr(str(res.get("message") or ""), lang)
+            self.send_json(200 if res.get("ok") else (404 if res.get("code") == "not_found" else 400), res)
             return
         if path.startswith("/devices/"):
             if not ctx["local"] or not s["local"]:
@@ -7890,6 +9563,8 @@ def main() -> None:
         # handshake is done lazily in the per-connection thread, so a stalled client cannot block accept()
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True, do_handshake_on_connect=False)
     log_action(f"locAIdash gestartet auf {BIND}:{PORT} ({SCHEME})")
+    if SEARXNG_AUTOSTART and not DRY_RUN:
+        threading.Thread(target=_searxng_autostart, name="searxng-autostart", daemon=True).start()
     srv.serve_forever()
 
 
