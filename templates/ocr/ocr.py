@@ -5,8 +5,8 @@ r"""Local OCR helper for locAIdash (templates/ocr/ocr.py).
 
 Runs inside its own venv - never inside the dashboard itself, which stays
 standard-library only. Everything stays on this PC: images are read here
-(RapidOCR + PP-OCRv5 models on the CPU, a few hundred MB peak), the GPU stays
-free and nothing is sent anywhere except the one-time model download.
+(RapidOCR + PP-OCRv6 models on the CPU, a few hundred MB peak), the GPU stays
+free and nothing is sent anywhere; the pip install is the only internet step.
 
 Communication runs over files (no big pipes) plus exactly one JSON line on
 stdout:
@@ -31,7 +31,7 @@ Dann in config.json:
     "chat": {"ocr": {"enabled": true,
                      "python_exe": "C:\\ocr\\.venv\\Scripts\\python.exe",
                      "model_dir": "C:\\ocr\\models",
-                     "lang": "latin",
+                     "lang": "de",
                      "max_bytes": 100000000,
                      "timeout_s": 300}}
 """
@@ -86,7 +86,7 @@ def _make_engine(model_dir: str, lang: str):
     if cls:
         params["Cls.model_path"] = cls
     if lang:
-        params["Rec.lang_type"] = lang     # "latin" = PP-OCRv5 latin (DE + EN + ...)
+        params["Rec.lang_type"] = lang     # PP-OCRv6: any supported lang code (de, en, fr, ...)
     try:
         return RapidOCR(params=params or None)
     except Exception as e:
@@ -217,12 +217,12 @@ def main() -> None:
     o.add_argument("--in", dest="in_path", required=True)
     o.add_argument("--out", required=True)
     o.add_argument("--model-dir", default="")
-    o.add_argument("--lang", default="latin")
+    o.add_argument("--lang", default="de")
     o.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES)
     o.set_defaults(fn=cmd_ocr)
     c = sub.add_parser("check")
     c.add_argument("--model-dir", default="")
-    c.add_argument("--lang", default="latin")
+    c.add_argument("--lang", default="de")
     c.set_defaults(fn=cmd_check)
     args = ap.parse_args()
     args.fn(args)

@@ -23,7 +23,7 @@ name in the database, the file on disk keeps its name.
 
 The library also accepts photos — `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp` and
 `.gif` — and makes them searchable: an optional OCR helper reads them on the
-**CPU** (RapidOCR + PP-OCRv5 models, own venv; set up once:
+**CPU** (RapidOCR + PP-OCRv6 models, own venv; set up once:
 `templates/ocr/README.md`, then `chat.ocr` in `config.json`). The same applies
 to scanned PDFs: when a PDF has no text layer, indexing falls back to OCR.
 Without OCR the entry stays with a clear message („OCR ist nicht bereit") —
@@ -73,7 +73,7 @@ per-document sharing switch in the gear menu's *Library* entry).
 `templates/rag/README.md` (own venv + one-time model download ~1.1 GB — the
 only internet use during setup; afterwards the library stays local), then
 `chat.rag` in `config.json`; off by default. For searchable photos and scans
-set up `templates/ocr/README.md` as well (own venv + ~20 MB models) and
-configure `chat.ocr` — also off by default. All components are installed
+set up `templates/ocr/README.md` as well (own venv; the models ship with the
+RapidOCR package) and configure `chat.ocr` — also off by default. All components are installed
 separately by the user under permissive licenses (MIT / Apache / BSD); nothing
 is bundled — see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

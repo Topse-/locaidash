@@ -2,12 +2,14 @@
 
 Gescannte PDFs und Fotos (jpg, png, webp, bmp, gif) werden durchsuchbarer Text —
 **komplett lokal**. Die Bilder verlassen den PC nie; die Erkennung läuft auf der
-**CPU** (RapidOCR + PP-OCRv5-Modelle, ONNX Runtime), die GPU bleibt frei. Das
+**CPU** (RapidOCR + PP-OCRv6-Modelle, ONNX Runtime), die GPU bleibt frei. Das
 Dashboard selbst bleibt paketfrei: der Helfer läuft in einer eigenen venv als
 kurzer Unterprozess und ist danach sofort wieder weg.
 
-Voraussetzungen: Python 3.10–3.12 (z. B. `py -3.12`) und Internet **nur** für den
-einmaligen Modell-Download (~20 MB, PP-OCRv5 mobile, Apache-2.0).
+Voraussetzungen: Python 3.10–3.12 (z. B. `py -3.12`; fehlt der Befehl, zeigt
+`py --list` die installierten Versionen an) und Internet **nur** für den
+pip-Installationsschritt — die PP-OCRv6-Modelle (~30 MB, Apache-2.0) sind im
+RapidOCR-Paket enthalten und werden nicht extra heruntergeladen.
 
 ## Einrichtung (einmalig, PowerShell)
 
@@ -16,7 +18,7 @@ einmaligen Modell-Download (~20 MB, PP-OCRv5 mobile, Apache-2.0).
 py -3.12 -m venv C:\ocr\.venv
 C:\ocr\.venv\Scripts\python.exe -m pip install rapidocr onnxruntime pypdfium2 pillow
 
-# 2. Smoke-Test (einmal; laedt die Modelle beim ersten Lauf automatisch)
+# 2. Smoke-Test (einmal; die Modelle sind im Paket enthalten)
 C:\ocr\.venv\Scripts\python.exe <pfad>\templates\ocr\ocr.py check
 ```
 
@@ -31,16 +33,17 @@ Erwartet beim Smoke-Test eine Zeile `{"ok": true, "text": "OCR Smoke-Test 12345"
     "enabled": true,
     "python_exe": "C:\\ocr\\.venv\\Scripts\\python.exe",
     "model_dir": "C:\\ocr\\models",
-    "lang": "latin",
+    "lang": "de",
     "max_bytes": 100000000,
     "timeout_s": 300
   }
 }
 ```
 
-- `lang`: `"latin"` = PP-OCRv5-Latein-Modell (Deutsch, Englisch, ...). Der
-  Schnellstart-Standard `"ch"` ist fuer Chinesisch/Englisch abgestimmt — fuer
-  deutsche Scans `"latin"` lassen.
+- `lang`: Sprachcode für PP-OCRv6, z. B. `"de"` (Standard), `"en"`, `"fr"`.
+  Alle unterstützten Codes nutzen dasselbe mehrsprachige Modell — für
+  Deutsch/Englisch reicht der Standard. Den früheren Wert `"latin"`
+  (PP-OCRv5) kennt PP-OCRv6 nicht mehr.
 - `model_dir`: optional. Liegen hier ONNX-Dateien (det/rec/cls), werden sie
   benutzt; sonst nimmt RapidOCR seinen eigenen Download-Cache.
 - `max_bytes`: Dateilimit (Standard 100 MB, wie das RAG-Upload-Limit).
@@ -76,9 +79,11 @@ Dokument.
 
 ## Lizenzen (alles dependency, nichts wird mit ausgeliefert)
 
-- `rapidocr`: Apache-2.0 · PP-OCRv5-Modelle (PaddlePaddle-Team): Apache-2.0
+- `rapidocr`: Apache-2.0 · PP-OCRv6-Modelle (PaddlePaddle-Team): Apache-2.0
 - `onnxruntime`: MIT
 - `pypdfium2` (PDF-Rendern, PDFium-Bindung): Apache-2.0 (PDFium selbst: BSD-3)
 - `pillow` (Bild-Verarbeitung): MIT-CMU (MIT-artig)
+- Hilfsbibliotheken von RapidOCR (u. a. `opencv-python-headless`, `shapely`,
+  `pyclipper`, `omegaconf`): Apache-2.0 / BSD-3 / MIT
 
 Der Haupt-Lizenz-Eintrag kommt in `THIRD_PARTY_NOTICES.md`.

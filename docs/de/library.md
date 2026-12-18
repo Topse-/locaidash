@@ -25,7 +25,7 @@ der Datenbank — die Datei auf der Platte behält ihren Namen.
 
 Die Bibliothek nimmt auch Fotos an — `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`
 und `.gif` — und macht sie durchsuchbar: eine optionale Texterkennung (OCR)
-liest sie auf der **CPU** ein (RapidOCR + PP-OCRv5-Modelle, eigene venv;
+liest sie auf der **CPU** ein (RapidOCR + PP-OCRv6-Modelle, eigene venv;
 einmalig einrichten: `templates/ocr/README.md`, dann `chat.ocr` in
 `config.json`). Dasselbe gilt für gescannte PDFs: Hat ein PDF keine Textebene,
 fällt die Indexierung auf OCR zurück. Ohne OCR bleibt der Eintrag mit einer
@@ -82,7 +82,7 @@ Zahnrad-Menü).
 die einzige Internetnutzung beim Einrichten; danach bleibt die Bibliothek
 lokal), dann `chat.rag` in `config.json`; standardmäßig aus. Wer Fotos und
 Scans durchsuchbar will, richtet zusätzlich `templates/ocr/README.md` ein
-(eigene venv + ~20 MB Modelle) und setzt `chat.ocr` — auch das standardmäßig
+(eigene venv; die Modelle sind im RapidOCR-Paket enthalten) und setzt `chat.ocr` — auch das standardmäßig
 aus. Alle Bausteine werden getrennt vom Nutzer installiert und stehen unter
 laxen Lizenzen (MIT / Apache / BSD); nichts wird mitgeliefert — siehe
 [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

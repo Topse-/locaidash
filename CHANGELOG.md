@@ -118,7 +118,7 @@ versioning: [SemVer](https://semver.org/).
   over the chunk rows the vector search already loaded.
 - **OCR: photos and scans become searchable** (18.12., Stufe 1, admin only, off
   by default): an optional local text-recognition helper reads images and
-  scanned PDFs on the **CPU** (RapidOCR + PP-OCRv5 models, own venv —
+  scanned PDFs on the **CPU** (RapidOCR + PP-OCRv6 models, own venv —
   `templates/ocr/ocr.py`; the dashboard stays standard-library only, nothing
   stays resident, the GPU stays free, no image ever leaves the PC). The
   library now also accepts photos (`.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`,

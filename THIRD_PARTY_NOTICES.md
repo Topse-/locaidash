@@ -59,12 +59,14 @@ leaves the machine. The project's own license (AGPL-3.0-only) is unaffected —
 these permissive licenses may be combined with it.
 
 The optional OCR feature (`templates/ocr/`) reads photos and scanned PDFs with
-RapidOCR (Apache-2.0) using the PP-OCRv5 models (Apache-2.0) via ONNX Runtime
-(MIT); PDF pages are rendered with pypdfium2 (Apache-2.0, binding PDFium, BSD-3)
-and images are handled with Pillow (MIT-CMU). None of these are redistributed
-by this project: users install them themselves into a local virtual
-environment, the models are downloaded by the user, recognition runs on the
-CPU, and no image ever leaves the machine. The project's own license
+RapidOCR (Apache-2.0) using the PP-OCRv6 models (Apache-2.0, bundled with the
+RapidOCR package) via ONNX Runtime (MIT); the RapidOCR stack additionally
+pulls in OpenCV headless (Apache-2.0), Shapely (BSD-3-Clause), pyclipper
+(MIT), OmegaConf (MIT) and NumPy (BSD-3-Clause); PDF pages are rendered with
+pypdfium2 (Apache-2.0, binding PDFium, BSD-3) and images are handled with
+Pillow (MIT-CMU). None of these are redistributed by this project: users
+install them themselves into a local virtual environment, recognition runs
+on the CPU, and no image ever leaves the machine. The project's own license
 (AGPL-3.0-only) is unaffected — these permissive licenses may be combined
 with it.
 

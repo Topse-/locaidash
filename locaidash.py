@@ -226,7 +226,7 @@ OCR_PY = _x(_ocr_py) if _ocr_py else Path("")
 _ocr_models = str(_OCR.get("model_dir") or "").strip()
 OCR_MODELS = _x(_ocr_models) if _ocr_models else Path("")
 OCR_SCRIPT = APP_DIR / "templates" / "ocr" / "ocr.py"
-OCR_LANG = str(_OCR.get("lang") or "latin")     # "latin" = PP-OCRv5 latin (DE + EN + ...)
+OCR_LANG = str(_OCR.get("lang") or "de")        # PP-OCRv6-Sprachcode (de, en, fr, ...); alle Codes nutzen dasselbe mehrsprachige Modell
 try:
     OCR_TIMEOUT = max(30, int(_OCR.get("timeout_s", 300)))
 except (TypeError, ValueError):
