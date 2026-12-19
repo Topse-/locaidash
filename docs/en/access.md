@@ -38,7 +38,7 @@ addresses instead of `127.0.0.1`, a hint points you to
 camera; the phone opens a one-time link (valid 10 minutes, usable once) and the
 request appears on the PC, marked *via QR*. It still has to be approved there.
 The link uses `pair_host` from `config.json`, or the first non-local entry in
-`allowed_hosts`. The pairing page, `/devices` and the *Logs* tab on the
+`allowed_hosts`. The pairing page, `/devices` and the ⚙ menu on the
 dashboard also offer *Download certificate* so you can install the public CA on
 the phone (see [HTTPS](security.md#https)).
 

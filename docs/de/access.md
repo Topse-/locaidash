@@ -44,7 +44,7 @@ scannen; das Phone öffnet einen Einmal-Link (10 Minuten gültig, nur einmal nut
 und die Anfrage erscheint am PC mit dem Hinweis *via QR*. Freigeben musst du sie
 weiterhin dort. Der Link nutzt `pair_host` aus `config.json` oder den ersten
 nicht-lokalen Eintrag in `allowed_hosts`. Die Kopplungsseite, `/devices` und
-der Tab *Protokoll* auf dem Dashboard bieten außerdem *Zertifikat herunterladen*
+das ⚙-Menü auf dem Dashboard bieten außerdem *Zertifikat herunterladen*
 an, damit du die öffentliche CA auf dem Phone installieren kannst (siehe
 [HTTPS](security.md#https)).
 

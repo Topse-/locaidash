@@ -117,8 +117,8 @@ und die Energie-Aktionen und lässt sich einklappen; die Sicherung sitzt im
   die Volltexte ihrer Treffer laden — eine von genau zwei Funktionen, die aus
   dem Internet laden), Anhängen, Spracheingabe, Memory, Autocomplete und Modi.
 - **[Bibliothek](docs/de/library.md)** — große Dokumente und ganze Ordner mit
-  lokaler Suche (RAG); ihr Knopf „Link laden" lädt eine Seite aus dem Internet
-  (die zweite).
+  lokaler Suche (RAG), optionaler Texterkennung (OCR) für Fotos und Scans;
+  ihr Knopf „Link laden" lädt eine Seite aus dem Internet (die zweite).
 - **[Phone und Zugang](docs/de/access.md)** — Geräte-Kopplung (6-stelliger Code
   oder QR), Rollen (Admin/Familie) und die PWA-Installation.
 - **[Sicherheit](docs/de/security.md)** — Sicherheitsmodell, HTTPS und das

@@ -168,6 +168,12 @@ versioning: [SemVer](https://semver.org/).
   redistributed — users install them themselves — and the project's own
   license (AGPL-3.0-only) is unaffected. Both READMEs point to the notices
   from the library section.
+- `THIRD_PARTY_NOTICES.md` also lists the OCR components: RapidOCR and the
+  PP-OCRv6 models (Apache-2.0), ONNX Runtime (MIT), OpenCV headless
+  (Apache-2.0), Shapely (BSD-3-Clause), pyclipper (MIT), OmegaConf (MIT),
+  NumPy (BSD-3-Clause), pypdfium2 (Apache-2.0, binding PDFium, BSD-3) and
+  Pillow (MIT-CMU). None are redistributed — users install them themselves —
+  and the project's own license (AGPL-3.0-only) is unaffected.
 - **Chat images are downscaled before upload** (18.12.): photos attached with
   the „+" button are resized in the browser (JPEG, quality 0.85; the longest
   side is stepped down from 1600 to 480 px until the image safely fits under
@@ -200,17 +206,35 @@ versioning: [SemVer](https://semver.org/).
 - **Backup moved into the gear menu; the system block folds** (19.12.): the
   backup item (admin only, only when a backup script is configured) sits in
   the ⚙ menu under *Zertifikat herunterladen* instead of a card in the left
-  rail — the last-run status stays next to the item. The *System* card in
-  the rail (AI Full Stop, power) collapses by clicking its header; the state
-  is remembered per device (phone and PC each their own) and defaults to open.
+  rail — the last-run status stays next to the item. The certificate download
+  moved into the ⚙ menu as well (a plain item next to *Geräte*), out of the
+  Verlauf tab; the pairing page and `/devices` keep their own button. The
+  *System* card in the rail (AI Full Stop, power) collapses by clicking its
+  header; the state is remembered per device (phone and PC each their own)
+  and defaults to open.
 - **PC layout rebuild: left status rail and three tabs** (19.12.): a new sticky
   left rail holds logo + gear, the performance rings, speed/watt, the active
   model, the sources grid and the system block; the backup item moved into the
   ⚙ menu. Engines and Services are merged into one *Steuerung* pane, so the tab
   row shrank from four to three — **Steuerung · Chat · History + Logs**. Old
   `?tab=` links, saved tab state and `ui.hide` keep working through an alias
-  mapping. Both READMEs and the dashboard topic pages were rewritten the same
-  day; the screenshots still show the old layout until they are refreshed.
+  mapping. All three tabs share one fixed height — the chat log scrolls inside
+  its pane instead of stretching the page. The manifest shortcuts follow the
+  new tabs (Chat · Steuerung · Protokoll). Both READMEs and the dashboard
+  topic pages were rewritten the same day; the screenshots still show the old
+  layout until they are refreshed.
+- **Sources grid lists only active services** (19.12.): inactive services are
+  hidden instead of greyed out, and the „+N weitere anzeigen" button plus the
+  item cap count only the active list; WSL entries still appear only when WSL
+  is enabled.
+- **Plain dark background** (19.12.): the square grid pattern and the faint
+  colour glow behind the interface are gone — one calm dark colour now, both
+  palettes included.
+- **Solo project, issues only** (19.12.): the READMEs and CONTRIBUTING.md now
+  state that the project takes no code contributions, no pull requests and no
+  collaborators — bugs and feature requests go to the
+  [issue tracker](https://github.com/Topse-/locaidash/issues); security
+  reports stay private (SECURITY.md). The pull-request template is removed.
 
 ## [0.5.2] - 2026-12-16
 ### Added

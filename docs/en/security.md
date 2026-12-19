@@ -60,7 +60,7 @@ Then restart locAIdash.
 
 ### Install the certificate on your phone (removes the browser warning)
 
-The pairing page, `/devices` and the *Logs* tab on the dashboard (*Protokoll*)
+The pairing page, `/devices` and the ⚙ menu on the dashboard
 have a *Download certificate* button. It serves only the
 public CA certificate from `/ca.crt` (`data/tls/locaidash-ca.crt`, or `tls.ca`
 if you set that path). The private key stays on the PC and is never offered.

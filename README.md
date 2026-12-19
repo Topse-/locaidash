@@ -115,8 +115,8 @@ has its own page:
   download the full text of its hits — one of exactly two features that load
   from the internet), attachments, voice input, memory, autocomplete and modes.
 - **[Library](docs/en/library.md)** — large documents and whole folders with
-  local search (RAG); its *Fetch link* button loads one page from the internet
-  (the second one).
+  local search (RAG), optional text recognition (OCR) for photos and scans;
+  its *Fetch link* button loads one page from the internet (the second one).
 - **[Phone and access](docs/en/access.md)** — device pairing (6-digit code or
   QR), roles (admin/family) and the PWA install.
 - **[Security](docs/en/security.md)** — security model, HTTPS and the phone

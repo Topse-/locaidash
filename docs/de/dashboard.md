@@ -114,14 +114,14 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden über die Karte
   <img src="../../docs/screenshots/logs.png" alt="Tab Protokoll" width="640">
 </p>
 <p align="center">
-  <sub><b>Protokoll</b> — was das Dashboard getan hat, und der Zertifikat-Download (hier auf Englisch)</sub>
+  <sub><b>Protokoll</b> — was das Dashboard getan hat (hier auf Englisch)</sub>
 </p>
 
 - **Protokollansicht** (nur Admin): das Aktions-Protokoll und die
   Dienst-Protokolle, Geheimnisse werden maskiert.
-- **Zertifikat herunterladen**: installiert das öffentliche CA-Zertifikat auf
-  dem Phone, damit die Browser-Warnung entfällt (siehe
-  [HTTPS](security.md#https)).
+- **Zertifikat herunterladen** (im ⚙-Menü, nicht mehr in diesem Tab):
+  installiert das öffentliche CA-Zertifikat auf dem Phone, damit die
+  Browser-Warnung entfällt (siehe [HTTPS](security.md#https)).
 
 ## Ressourcenverbrauch
 

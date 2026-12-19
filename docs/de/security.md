@@ -66,7 +66,7 @@ Anschließend locAIdash neu starten.
 
 ### Zertifikat auf dem Phone installieren (entfernt die Browser-Warnung)
 
-Auf der Kopplungsseite, auf `/devices` und im Tab *Protokoll* auf dem Dashboard
+Auf der Kopplungsseite, auf `/devices` und im ⚙-Menü auf dem Dashboard
 gibt es den Knopf *Zertifikat herunterladen*. Er liefert nur
 das öffentliche CA-Zertifikat unter `/ca.crt` (`data/tls/locaidash-ca.crt`, oder
 `tls.ca`, falls gesetzt). Der private Schlüssel bleibt auf dem PC und wird nie

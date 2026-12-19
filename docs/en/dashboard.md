@@ -109,13 +109,14 @@ see [Configuration](configuration.md)).
   <img src="../../docs/screenshots/logs.png" alt="Logs tab" width="640">
 </p>
 <p align="center">
-  <sub><b>Logs</b> — what the dashboard did, and the certificate download</sub>
+  <sub><b>Logs</b> — what the dashboard did</sub>
 </p>
 
 - **Log viewer** (admin only): the action log and the service logs, secrets
   are masked.
-- **Download certificate**: installs the public CA on the phone so the browser
-  warning disappears (see [HTTPS](security.md#https)).
+- **Download certificate** (in the ⚙ menu, no longer in this tab): installs the
+  public CA on the phone so the browser warning disappears (see
+  [HTTPS](security.md#https)).
 
 ## Resource use
 
