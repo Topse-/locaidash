@@ -209,9 +209,12 @@ LM Studio, OpenAI, Ko-fi, NVIDIA, AVM/Fritz!Box, GitHub and other names are trad
 describe compatibility. locAIdash is not affiliated with or endorsed by them.
 See also [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Contributing and security
-See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and
-[CHANGELOG.md](CHANGELOG.md).
+## Bugs and feature requests
+
+This is a solo project maintained by Topse: there are no code contributions,
+no pull requests and no collaborators. Bugs and feature requests belong in
+the [issue tracker](https://github.com/Topse-/locaidash/issues).
+Security vulnerabilities are reported privately — see [SECURITY.md](SECURITY.md).
 
 ## Support
 

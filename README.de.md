@@ -215,9 +215,12 @@ LM Studio, OpenAI, Ko-fi, NVIDIA, AVM/Fritz!Box, GitHub u. a. sind Marken ihrer 
 Kompatibilität genannt. Keine Verbindung zu oder Billigung durch diese Inhaber.
 Siehe auch [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Mitwirken und Sicherheit
-Siehe [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) und
-[CHANGELOG.md](CHANGELOG.md) (englisch).
+## Fehler und Funktionswünsche
+
+Dieses Projekt führt Topse allein: keine Code-Beiträge, keine Pull Requests,
+keine Mitarbeiter. Fehler und Funktionswünsche gehören ins
+[Issue-Board](https://github.com/Topse-/locaidash/issues).
+Sicherheitslücken werden privat gemeldet — siehe [SECURITY.md](SECURITY.md).
 
 ## Unterstützung
 
