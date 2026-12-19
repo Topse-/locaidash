@@ -395,16 +395,17 @@ class T(unittest.TestCase):
         hist = html[html.index('id="pane-history"'):html.index('id="foot"')]
         self.assertIn('id="logBox" data-admin="1"', hist)
         self.assertIn('id="caDl"', hist)
-        # 19.12.: system block (AI Full Stop first) + backup live in the left rail,
-        # and chat/history hide them via body.chat-mode
+        # 19.12.: system block (AI Full Stop first) + backup live in the left rail
+        # and stay visible on every tab (Topse 19.12.: the block must not
+        # disappear on chat/history)
         rail = html[html.index('id="rail"'):html.index("</aside>")]
         self.assertIn('id="railSys"', rail)
         self.assertIn('class="fs"', rail)
         self.assertIn('id="bkCard"', rail)
-        self.assertIn("body.chat-mode .rail-sys{display:none}", html)
+        self.assertNotIn("body.chat-mode .rail-sys{display:none}", html)
         # old tab values in localStorage / ?tab= links map onto "steuerung"
         self.assertIn('const TAB_ALIAS = {engines: "steuerung", services: "steuerung"};', html)
-        self.assertIn('document.body.classList.toggle("chat-mode", id !== "steuerung");', html)
+        self.assertNotIn('classList.toggle("chat-mode"', html)
 
     def test_fullstop_button_is_muted(self):
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"

@@ -81,9 +81,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .svc-item b{color:var(--text);font-weight:650}
 .svc-more{grid-column:1/-1;justify-self:start;margin-top:4px;min-height:26px;padding:0 10px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--muted);font-size:11.5px;cursor:pointer}
 .svc-more:hover{border-color:rgba(var(--acc-rgb),.45);color:var(--text)}
-/* System + Sicherung unten in der Leiste (19.12.). Auf Chat/Verlauf ausgeblendet. */
+/* System + Sicherung unten in der Leiste (19.12.). Sichtbar auf allen Tabs
+   (Topse, 19.12.: der Block darf auf Chat/Verlauf nicht fehlen). */
 .rail-sys{display:flex;flex-direction:column;gap:12px}
-body.chat-mode .rail-sys{display:none}
 .sys-card{border-color:rgba(var(--red-rgb),.3)}
 /* Vollbild-Chat (Topse, 17.12.): ein Schalter blendet Leiste, Reiter und Ueberschrift
    aus, der Chat fuellt den Bildschirm - auf Desktop wie am Phone. Esc oder der
@@ -493,7 +493,7 @@ a.menu-item{text-decoration:none}
         <button class="svc-item svc-more" id="svcMore" type="button" hidden>+0</button>
       </div>
   <!-- System + Sicherung unten in der Leiste (19.12., Topse): AI Full Stop oben,
-       dann die Aktionen untereinander. Auf Chat/Verlauf blendet chat-mode sie aus. -->
+       dann die Aktionen untereinander. Sichtbar auf allen Tabs (19.12., Topse). -->
   <div class="rail-sys" id="railSys" data-admin="1">
     <div class="card sys-card">
       <div class="sec-h"><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span></div>
@@ -1788,8 +1788,7 @@ function showTab(id){
   if (!id) return;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === id));
   document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== "pane-" + id);
-  // Chat/Verlauf: System + Sicherung verschwinden aus der Leiste (body.chat-mode, 19.12.)
-  document.body.classList.toggle("chat-mode", id !== "steuerung");
+  // System + Sicherung bleiben auf allen Tabs in der Leiste sichtbar (19.12., Topse)
   try { localStorage.setItem("aib_tab", id); } catch(e) {}
   if (id === "history" && !logsData) loadLogs();
   if (id === "chat" && typeof chatInit === "function") { chatInit(); chatVisionUpdate(); }   // chat tab: lazy init (defined by the chat block)
