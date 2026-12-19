@@ -63,9 +63,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .hband .ctr span{font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-top:2px}
 .hband .cap{display:flex;flex-direction:column;gap:1px;align-items:center}
 /* 19.12.: feste Breiten, damit wechselnde Zahlen (z. B. 8 W -> 186 W) die Leiste
-   nicht umspringen lassen - Temp/Watt und Legenden bleiben fest verankert. */
+   nicht umspringen lassen - Legenden und Temp/Watt bleiben fest verankert.
+   19.12. (2.): Temp haengt unter den RAM-Zahlen (links), Watt unter den
+   Prozent-Zahlen (rechts) - kein eigener Block mehr in der Mitte. */
 .hband .cap .leg{min-width:80px;justify-content:center}
-.hstats{display:flex;flex-direction:column;gap:3px;flex:none;width:54px}
+.hband .cap .hstat{margin-top:3px}
 .hstat{font-size:10px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .hstat b{color:var(--text);font-weight:800;font-size:13px}
 .leg{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
@@ -469,6 +471,8 @@ a.menu-item{text-decoration:none}
           <div class="cap">
             <span class="leg"><i style="background:var(--vram)"></i><b id="lVram">–</b></span>
             <span class="leg"><i style="background:var(--ram)"></i><b id="lRam">–</b></span>
+            <!-- 19.12.: Temperatur unten unter den RAM-Zahlen (Topse) -->
+            <span class="hstat"><b id="mTemp">–</b> °C</span>
           </div>
         </div>
         <div class="hband">
@@ -484,11 +488,9 @@ a.menu-item{text-decoration:none}
           <div class="cap">
             <span class="leg"><i style="background:var(--gpu)"></i><b id="lGpu">–</b></span>
             <span class="leg"><i style="background:var(--cpu)"></i><b id="lCpu">–</b></span>
+            <!-- 19.12.: Watt unten unter den Prozent-Zahlen (Topse) -->
+            <span class="hstat"><b id="mPow">–</b> W</span>
           </div>
-        </div>
-        <div class="hstats">
-          <span class="hstat"><b id="mTemp">–</b> °C</span>
-          <span class="hstat"><b id="mPow">–</b> W</span>
         </div>
       </div>
       <div class="model-hero idle" id="modelCard">
