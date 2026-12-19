@@ -1,21 +1,23 @@
-# Sprach-Eingabe (Whisper) — Template
+# Voice input (Whisper) — Template
 
-Der Chat bekommt einen Mikrofon-Knopf: aufnehmen, **lokal** umschreiben, der Text steht
-im Eingabefeld. Nie Cloud — das Tonfile verlässt den PC nicht.
+The chat gets a microphone button: record, transcribe **locally**, the text
+lands in the input field. Never cloud — the audio file never leaves the PC.
 
-Voraussetzungen: Python 3.10–3.12 (z. B. `py -3.12`) und Internet **nur** für den
-einmaligen Modell-Download. Das Dashboard selbst bleibt paketfrei.
+Requirements: Python 3.10–3.12 (e.g. `py -3.12`) and internet **only** for the
+one-time model download. The dashboard itself stays package-free.
 
-## Einrichtung (einmalig, PowerShell)
+German: [README.de.md](README.de.md)
+
+## Setup (once, PowerShell)
 
 ```powershell
-# 1. eigene Python-Umgebung (das Dashboard bleibt unberuehrt)
+# 1. own Python environment (the dashboard stays untouched)
 py -3.12 -m venv C:\whisper\.venv
 C:\whisper\.venv\Scripts\python.exe -m pip install faster-whisper
 
-# 2. Sprachmodell laden (einmal, ~470 MB fuer "small"; "base" ~140 MB ist schneller
-#    aber bei Deutsch deutlich schlechter)
-C:\whisper\.venv\Scripts\python.exe <pfad>\templates\whisper\transcribe.py `
+# 2. load the speech model (once, ~470 MB for "small"; "base" is ~140 MB and
+#    faster but clearly worse for German)
+C:\whisper\.venv\Scripts\python.exe <path>\templates\whisper\transcribe.py `
     --download-only --model small --model-dir C:\whisper\models
 ```
 
@@ -33,18 +35,19 @@ C:\whisper\.venv\Scripts\python.exe <pfad>\templates\whisper\transcribe.py `
 }
 ```
 
-- `script`: optional, sonst gilt `templates\whisper\transcribe.py` aus dem locAIdash-Ordner.
-- `language`: `"de"` erzwingt Deutsch; leer lässt das Modell die Sprache erkennen.
-- `timeout_s` (Standard 180) und `max_bytes` (Standard 3.000.000) sind optional.
+- `script`: optional, otherwise `templates\whisper\transcribe.py` from the
+  locAIdash folder is used.
+- `language`: `"de"` forces German; empty lets the model detect the language.
+- `timeout_s` (default 180) and `max_bytes` (default 3,000,000) are optional.
 
 ## Test
 
 ```powershell
-# mit einer eigenen Aufnahme:
-C:\whisper\.venv\Scripts\python.exe <pfad>\templates\whisper\transcribe.py --audio test.webm --model-dir C:\whisper\models
+# with your own recording:
+C:\whisper\.venv\Scripts\python.exe <path>\templates\whisper\transcribe.py --audio test.webm --model-dir C:\whisper\models
 ```
 
-Erwartet: eine Zeile `{"ok": true, "text": "..."}`.
+Expected: one line `{"ok": true, "text": "..."}`.
 
-Läuft auf der CPU (kein VRAM nötig). Die erste Aufnahme nach dem Start dauert etwas
-(lädt das Modell); danach geht es schneller.
+Runs on the CPU (no VRAM needed). The first recording after start takes a
+moment (it loads the model); after that it is faster.

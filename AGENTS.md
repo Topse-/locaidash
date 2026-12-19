@@ -284,8 +284,8 @@ locAIdash, what you did *not* do (for example firewall or autostart, if declined
 | `start-locaidash.ps1` says the port is in use | locAIdash may already run (stop it with `stop-locaidash.ps1`) or another program uses the port; pick another `port`. |
 | `python` is not found | Only the Windows app alias is present; install Python after asking (step 1). |
 | `make-cert.ps1` says openssl not found | Install Git for Windows (ask first) or put an `openssl.exe` in PATH. |
-| Open WebUI button: "Startskript nicht gefunden" | Copy the templates (step 7). |
-| Open WebUI button: "Start abgebrochen ... Code N" | The message contains the last log lines. See the exit-code list in step 7; full logs are in `<owui_dir>\logs\`. Code 3 = wrong `venv_dir`, 4 = port 3000 used by another program. |
+| Open WebUI button: "start script not found" | Copy the templates (step 7). |
+| Open WebUI button: "start aborted ... code N" | The message contains the last log lines. See the exit-code list in step 7; full logs are in `<owui_dir>\logs\`. Code 3 = wrong `venv_dir`, 4 = port 3000 used by another program. |
 | A source shows "not found" | The path in `config.json` `paths` is wrong or the program is not installed. Fix the path or ignore it. |
 | Pairing page keeps asking | Cookies cleared or revoked device: pair again (step 11). |
 

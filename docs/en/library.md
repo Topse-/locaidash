@@ -29,9 +29,9 @@ The library also accepts photos — `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp` and
 **CPU** (RapidOCR + PP-OCRv6 models, own venv; set up once:
 `templates/ocr/README.md`, then `chat.ocr` in `config.json`). The same applies
 to scanned PDFs: when a PDF has no text layer, indexing falls back to OCR.
-Without OCR the entry stays with a clear message („OCR ist nicht bereit") —
-the file is then not searchable. Never cloud: the images never leave the PC
-and the GPU stays free.
+Without OCR the entry stays with an error
+status — the file is then not searchable. Never cloud: the images never leave
+the PC and the GPU stays free.
 
 If OCR finds no text in a photo (or OCR is not set up) and a **vision-capable
 model** is loaded on the PC (Basalt reports `images` in `/health`), that model
@@ -42,7 +42,7 @@ clear message stays. Never cloud: the image never leaves the PC.
 
 ## Fetch link (admin only) — one page from the internet
 
-A *Fetch link* (*Link laden*) field in the library panel downloads **one web
+A *Fetch link* field in the library panel downloads **one web
 page from the public internet** into the library and indexes it like an upload.
 This is the second of exactly two features that load content from the internet
 (the first is the web-search full text in the [chat](chat.md)). Public
@@ -74,7 +74,7 @@ free), stored in `data/rag.sqlite3` — and chat questions search the library
 automatically; every hit travels into the context with an honest source line
 (theme, document, page). A question now also matches the
 chunks **word for word** (18.12.): a safety net for technical terms and error
-codes the embedding model ranks poorly („Antastzyklus"). German and English
+codes the embedding model ranks poorly („hysteresis"). German and English
 filler words never count; rare words dominate the ranking. Keyword hits the
 vector search missed are appended after it (at most four), each with the same
 honest source line. No new dependency: it runs over the chunk rows the vector

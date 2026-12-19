@@ -40,42 +40,42 @@ versioning: [SemVer](https://semver.org/).
 - **Chat interface overhaul** (16./17.12.): the header keeps the performance
   rings, GPU temperature and power draw, the large active model and engine, a
   strip of the running services and AI Full Stop visible on every tab; its ⚙
-  button opens *Darstellung und Konto* (palette Ember/Neon, shape Eckig/Rund —
+  button opens *Display and account* (palette Ember/Neon, shape Angular/Rounded —
   remembered per device). The tab row shrank to **four tabs**: Engines,
-  Services, Chat, History + Protokoll. The router button and the router tile
+  Services, Chat, History + Logs. The router button and the router tile
   are removed.
-- **Chat: timestamps and „Neu generieren"** (17.12.): every message shows its
+- **Chat: timestamps and „Regenerate"** (17.12.): every message shows its
   time (TT.MM.JJJJ HH:MM:SS); a small ↻ under the last answer re-sends the
   same question — the question stands (with its timestamp), only the answer
   is written anew.
 - **Chat: follow-up chips** (18.12.): after an answer the model suggests
   follow-up questions as tappable chips under it (a local endpoint — no new
-  service); admin and family chats both. Gear toggle *Folgefragen* (default
+  service); admin and family chats both. Gear toggle *Follow-ups* (default
   on, per device).
-- **Chat: library toggles** (18.12.): two new gear switches — *Nur aus der
-  Bibliothek antworten* (strict mode: forces the library search even when the
-  quick RAG toggle is off; hidden when the library is off) and *Antworten mit
-  Quellenangabe* (the answer names the documents and pages it used). Both
+- **Chat: library toggles** (18.12.): two new gear switches — *Answer from
+  library only* (strict mode: forces the library search even when the
+  quick RAG toggle is off; hidden when the library is off) and *Cite sources*
+  (the answer names the documents and pages it used). Both
   default off, remembered per device.
-- **Library: import from a PC path (admin only)** (18.12.): the *Vom PC-Pfad*
+- **Library: import from a PC path (admin only)** (18.12.): the *From PC path*
   button in the library panel — the admin types a
   folder on the PC, the server walks it and copies the allowed documents
   (`.txt`, `.md`, `.docx`, `.pdf`, `.htm`, `.html`) into the library itself.
   Subfolders are kept as folders; symlinks and hidden files are ignored; at
   most 200 files, depth 8, per-file limit as for uploads.
-- **Library: fetch a link (admin only)** (18.12.): a *Link laden* field in
+- **Library: fetch a link (admin only)** (18.12.): a *Fetch link* field in
   the library panel downloads one web page into the library and indexes it
   like an upload. Public http/https addresses only: the host must resolve to a
   public address and every redirect target is re-checked (SSRF guard), with a
   size cap. New endpoint `POST /api/rag/link`.
 - **Status-change log + PWA polish** (18.12.): the action log now records the
-  PC's status changes — „PC geht in Standby" when sleep is initiated (written
-  before the PC sleeps, when the process can still write), and „PC hochgefahren"
+  PC's status changes — an entry when sleep is initiated (written
+  before the PC sleeps, when the process can still write), and an entry
   with wake time and standby duration when the history loop notices a long gap
-  after waking up. No banner, no push: the *Verlauf + Protokoll* tab (and
+  after waking up. No banner, no push: the *History + Logs* tab (and
   `logs/locaidash-actions.log`) is the record. The PWA gains an install hint
   (Android/Chrome, via `beforeinstallprompt`), an update hint with a reload
-  button, manifest shortcuts (Chat, Engines, Protokoll — `/?tab=…` opens the
+  button, manifest shortcuts (the tabs — `/?tab=…` opens the
   matching tab directly) and iPhone status-bar/safe-area support.
 - **Chat: answers keep running in the background** (18.12., admin chats): an
   answer is computed in a worker thread that is detached from the browser
@@ -98,14 +98,14 @@ versioning: [SemVer](https://semver.org/).
 - **Chat: Autocomplete with a prompt collection** (18.12.): while typing, a
   suggestion menu opens above the input field — own saved questions and own
   older questions from the open chat, ordered by how often they are used.
-  Arrow keys pick, Tab/Enter takes the row over, Escape closes; a „Neu
-  anlegen" row saves the typed text (which stays in the input field). A small
+  Arrow keys pick, Tab/Enter takes the row over, Escape closes; a „Save new"
+  row saves the typed text (which stays in the input field). A small
   star on one's own question adds it to the collection, a pencil on a
-  collection entry in the menu opens it for editing. The *Sammlung* dialog
-  (gear → *Basis*) lists every entry with edit and delete. Storage follows the
+  collection entry in the menu opens it for editing. The *Collection* dialog
+  (gear → *Basics*) lists every entry with edit and delete. Storage follows the
   role: admin entries live in `data/prompts.json` (all admin devices sync
   through it), family entries stay in the device's browser storage (never on
-  the server). New gear toggle *Autocomplete* under *Modi* (default on, per
+  the server). New gear toggle *Autocomplete* under *Modes* (default on, per
   device); new endpoints `/api/chat/prompts` and
   `/api/chat/prompts-save|-use|-update|-delete` (admin only).
 - **Chat: Autocomplete stage 2 — suggestions from all chats** (18.12.): the
@@ -116,12 +116,12 @@ versioning: [SemVer](https://semver.org/).
   at start and refreshes after each round.
 - **Library: keyword search next to the vector search** (18.12.): a question
   now also matches the chunks word-for-word — a safety net for technical
-  terms and error codes the embedding model ranks poorly („Antastzyklus").
+  terms and error codes the embedding model ranks poorly („hysteresis").
   German and English filler words never count; rare words dominate the ranking. Keyword
   hits the cosine search missed are appended after the vector hits (at most
   four), each with the same honest source line. No new dependency: it runs
   over the chunk rows the vector search already loaded.
-- **OCR: photos and scans become searchable** (18.12., Stufe 1, admin only, off
+- **OCR: photos and scans become searchable** (18.12., Stage 1, admin only, off
   by default): an optional local text-recognition helper reads images and
   scanned PDFs on the **CPU** (RapidOCR + PP-OCRv6 models, own venv —
   `templates/ocr/ocr.py`; the dashboard stays standard-library only, nothing
@@ -132,7 +132,7 @@ versioning: [SemVer](https://semver.org/).
   familiar clear message. New config block `chat.ocr` (`enabled`,
   `python_exe`, `model_dir`, `lang`, `max_bytes`, `timeout_s`); setup:
   `templates/ocr/README.md`.
-- **Vision description as a last resort for photos** (18.12., Stufe 2): when
+- **Vision description as a last resort for photos** (18.12., Stage 2): when
   OCR finds no text in a library photo (or OCR is not set up) and a
   vision-capable model is loaded on the PC (Basalt reports `images` in
   `/health`), that model writes a short, factual description — so photos
@@ -140,11 +140,11 @@ versioning: [SemVer](https://semver.org/).
   text (the usual approach in other RAG systems). Strictly gated: without a
   loaded vision model the clear message stays; nothing new to configure, no
   image leaves the PC, no new dependency.
-- **Library: folder scan *RAG aktualisieren* (admin only)** (18.12.): the
+- **Library: folder scan *Refresh RAG* (admin only)** (18.12.): the
   gear menu's *RAG* block gets a scan button. It compares a folder on the PC
   with the library in two steps: first a count (new, changed, unchanged)
   without copying anything; if there are changed files the UI asks once for
-  the whole batch („N geänderte Dateien — alle neu einlesen?"). The second
+  the whole batch („N changed files — re-import all?"). The second
   step copies every new file (always without asking) and, on Yes, every
   changed file into the library — unchanged files are silently skipped, a
   changed file overwrites its library copy in place (same entry, same path).
@@ -154,14 +154,14 @@ versioning: [SemVer](https://semver.org/).
   `GET /api/rag/topics` for the theme subfolders.
 ### Changed
 - **Chat modes are now per device** (17.12.): one set of modes for the whole
-  device (Recherche, Ausführlich, CJK-Filter, …) instead of per chat — the
+  device (Research, Detailed, CJK filter, …) instead of per chat — the
   last used state wins; old per-chat values are migrated once. The chat gear
   menu was redesigned around it: a modes row at the top, then collapsible
-  *Basis* (Prompt, Temperatur, Quellen, Memory, Sammlung) and *Verwalten*
-  (Chat-Ordner, Anheften, Suchen); Drucken/Teilen stay at the end.
+  *Basics* (Prompt, Temperature, Sources, Memory, Collection) and *Manage*
+  (Chat folder, Pin, Search); Print/Share stay at the end.
 - **Tok/s values are labelled honestly**: when the token count is not exact
   (the engine sent no usage figure), the speed test and the per-answer stats
-  append „· geschätzt" / „· estimated".
+  append „· estimated".
 - `THIRD_PARTY_NOTICES.md` now lists the optional voice-input components: the OpenAI Whisper
   model, faster-whisper and CTranslate2 (all MIT), PyAV (BSD-3-Clause, whose binary wheels
   bundle FFmpeg libraries, mostly LGPL). None are redistributed — users install them
@@ -205,31 +205,31 @@ versioning: [SemVer](https://semver.org/).
   Renaming or deleting a chat never touches the library. The old per-chat
   search scope (`rag_scope`) is dropped silently when a chat is saved; the
   `collections` table stays in the schema for old data. The RAG on/off switch
-  moved from the action row into the gear's *Modi*, and library management
+  moved from the action row into the gear's *Modes*, and library management
   moved into a dedicated *RAG* fold in the gear menu. From the first start
   onward the library folder exists (19.12.: before, it only appeared with
   the first import).
 - **Backup moved into the gear menu; the system block folds** (19.12.): the
   backup item (admin only, only when a backup script is configured) sits in
-  the ⚙ menu under *Zertifikat herunterladen* instead of a card in the left
+  the ⚙ menu under *Download certificate* instead of a card in the left
   rail — the last-run status stays next to the item. The certificate download
-  moved into the ⚙ menu as well (a plain item next to *Geräte*), out of the
-  Verlauf tab; the pairing page and `/devices` keep their own button. The
+  moved into the ⚙ menu as well (a plain item next to *Devices*), out of the
+  History tab; the pairing page and `/devices` keep their own button. The
   *System* card in the rail (AI Full Stop, power) collapses by clicking its
   header; the state is remembered per device (phone and PC each their own)
   and defaults to open.
 - **PC layout rebuild: left status rail and three tabs** (19.12.): a new sticky
   left rail holds logo + gear, the performance rings, speed/watt, the active
   model, the sources grid and the system block; the backup item moved into the
-  ⚙ menu. Engines and Services are merged into one *Steuerung* pane, so the tab
-  row shrank from four to three — **Steuerung · Chat · History + Logs**. Old
+  ⚙ menu. Engines and Services are merged into one *Controls* pane, so the tab
+  row shrank from four to three — **Controls · Chat · History + Logs**. Old
   `?tab=` links, saved tab state and `ui.hide` keep working through an alias
   mapping. All three tabs share one fixed height — the chat log scrolls inside
   its pane instead of stretching the page. The manifest shortcuts follow the
-  new tabs (Chat · Steuerung · Protokoll). Both READMEs and the dashboard
+  new tabs. Both READMEs and the dashboard
   topic pages were rewritten the same day.
 - **Sources grid lists only active services** (19.12.): inactive services are
-  hidden instead of greyed out, and the „+N weitere anzeigen" button plus the
+  hidden instead of greyed out, and the „+N more" button plus the
   item cap count only the active list; WSL entries still appear only when WSL
   is enabled.
 - **Plain dark background** (19.12.): the square grid pattern and the faint

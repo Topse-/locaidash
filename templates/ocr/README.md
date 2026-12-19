@@ -1,29 +1,31 @@
-# Texterkennung (OCR) — Template
+# Text recognition (OCR) — Template
 
-Gescannte PDFs und Fotos (jpg, png, webp, bmp, gif) werden durchsuchbarer Text —
-**komplett lokal**. Die Bilder verlassen den PC nie; die Erkennung läuft auf der
-**CPU** (RapidOCR + PP-OCRv6-Modelle, ONNX Runtime), die GPU bleibt frei. Das
-Dashboard selbst bleibt paketfrei: der Helfer läuft in einer eigenen venv als
-kurzer Unterprozess und ist danach sofort wieder weg.
+Scanned PDFs and photos (jpg, png, webp, bmp, gif) become searchable text —
+**fully local**. The images never leave the PC; recognition runs on the
+**CPU** (RapidOCR + PP-OCRv6 models, ONNX Runtime), the GPU stays free. The
+dashboard itself stays package-free: the helper runs in its own venv as a
+short-lived subprocess and is gone right after.
 
-Voraussetzungen: Python 3.10–3.12 (z. B. `py -3.12`; fehlt der Befehl, zeigt
-`py --list` die installierten Versionen an) und Internet **nur** für den
-pip-Installationsschritt — die PP-OCRv6-Modelle (~30 MB, Apache-2.0) sind im
-RapidOCR-Paket enthalten und werden nicht extra heruntergeladen.
+Requirements: Python 3.10–3.12 (e.g. `py -3.12`; if the command is missing,
+`py --list` shows the installed versions) and internet **only** for the pip
+install step — the PP-OCRv6 models (~30 MB, Apache-2.0) ship inside the
+RapidOCR package and are not downloaded separately.
 
-## Einrichtung (einmalig, PowerShell)
+German: [README.de.md](README.de.md)
+
+## Setup (once, PowerShell)
 
 ```powershell
-# 1. eigene Python-Umgebung (das Dashboard bleibt unberuehrt)
+# 1. own Python environment (the dashboard stays untouched)
 py -3.12 -m venv C:\ocr\.venv
 C:\ocr\.venv\Scripts\python.exe -m pip install rapidocr onnxruntime pypdfium2 pillow
 
-# 2. Smoke-Test (einmal; die Modelle sind im Paket enthalten)
-C:\ocr\.venv\Scripts\python.exe <pfad>\templates\ocr\ocr.py check
+# 2. smoke test (once; the models ship inside the package)
+C:\ocr\.venv\Scripts\python.exe <path>\templates\ocr\ocr.py check
 ```
 
-Erwartet beim Smoke-Test eine Zeile `{"ok": true, "text": "OCR Smoke-Test 12345"}`
-(kann leicht abweichen — entscheidend ist, dass die Engine laeuft).
+Expected from the smoke test: one line `{"ok": true, "text": "OCR Smoke-Test 12345"}`
+(may vary slightly — what matters is that the engine runs).
 
 ## config.json
 
@@ -40,51 +42,50 @@ Erwartet beim Smoke-Test eine Zeile `{"ok": true, "text": "OCR Smoke-Test 12345"
 }
 ```
 
-- `lang`: Sprachcode für PP-OCRv6, z. B. `"de"` (Standard), `"en"`, `"fr"`.
-  Alle unterstützten Codes nutzen dasselbe mehrsprachige Modell — für
-  Deutsch/Englisch reicht der Standard. Den früheren Wert `"latin"`
-  (PP-OCRv5) kennt PP-OCRv6 nicht mehr.
-- `model_dir`: optional. Liegen hier ONNX-Dateien (det/rec/cls), werden sie
-  benutzt; sonst nimmt RapidOCR seinen eigenen Download-Cache.
-- `max_bytes`: Dateilimit für Fotos (Standard 100 MB, unabhängig vom
-  Dokumenten-Limit der Bibliothek).
-- `timeout_s`: Zeitlimit pro Datei (Standard 300 Sekunden).
-- Ohne `enabled: true` und ohne `python_exe` bleibt OCR aus: gescannte PDFs
-  meldet der Chat wie bisher mit "kein Text". Fotos in der Bibliothek sind
-  trotzdem durchsuchbar, wenn auf dem PC ein bildfähiges Modell geladen ist
-  (letzte Zuflucht, siehe unten).
+- `lang`: language code for PP-OCRv6, e.g. `"de"` (default), `"en"`, `"fr"`.
+  All supported codes use the same multilingual model — the default is enough
+  for German/English. The former value `"latin"` (PP-OCRv5) is no longer
+  known to PP-OCRv6.
+- `model_dir`: optional. If ONNX files (det/rec/cls) are here, they are used;
+  otherwise RapidOCR uses its own download cache.
+- `max_bytes`: file limit for photos (default 100 MB, independent of the
+  library's document limit).
+- `timeout_s`: time limit per file (default 300 seconds).
+- Without `enabled: true` and without `python_exe` OCR stays off: the chat
+  reports scanned PDFs as "no text" like before. Photos in the library are
+  still searchable when a vision-capable model is loaded on the PC (last
+  resort, see below).
 
-## Wofür das Dashboard ihn nutzt
+## What the dashboard uses it for
 
-- **Chat**: ein gescanntes PDF (ohne Textlayer) wird per OCR gelesen statt
-  abgelehnt — wenn OCR eingerichtet ist.
-- **Bibliothek**: Fotos (jpg, jpeg, png, webp, bmp, gif) werden als Dokumente
-  angenommen und per OCR indexiert; gescannte PDFs fallen auf OCR zurueck,
-  wenn der Textlayer leer ist.
-- **Letzte Zuflucht (Vision)**: Findet die OCR in einem Bild keinen Text — oder
-  ist OCR nicht eingerichtet — schreibt das gerade geladene bildfähige Modell
-  eine kurze Beschreibung, damit das Bild durchsuchbar bleibt. Streng gated:
-  nur wenn Basalt in `/health` `images: true` meldet; ohne Signal bleibt es
-  bei der klaren Meldung. Das Bild verlässt dabei den PC nicht.
+- **Chat**: a scanned PDF (without text layer) is read via OCR instead of
+  being rejected — when OCR is set up.
+- **Library**: photos (jpg, jpeg, png, webp, bmp, gif) are accepted as
+  documents and indexed via OCR; scanned PDFs fall back to OCR when the text
+  layer is empty.
+- **Last resort (vision)**: when OCR finds no text in an image — or OCR is
+  not set up — the currently loaded vision-capable model writes a short
+  description so the image stays searchable. Strictly gated: only when Basalt
+  reports `images: true` in `/health`; without that signal the clear message
+  stays. The image never leaves the PC.
 
-## Befehle (meist nur durch das Dashboard genutzt)
+## Commands (mostly used by the dashboard only)
 
-| Befehl | Eingabe | Ausgabe |
+| Command | Input | Output |
 | --- | --- | --- |
-| `ocr --in DATEI --out SEITEN.json [--model-dir D] [--lang L] [--max-bytes N]` | .pdf oder Bild | `{"pages": [{"page": 1 oder null, "text": "..."}]}` |
-| `check [--model-dir D] [--lang L]` | — | Engine aufbauen + Testbild erkennen |
+| `ocr --in FILE --out PAGES.json [--model-dir D] [--lang L] [--max-bytes N]` | .pdf or image | `{"pages": [{"page": 1 or null, "text": "..."}]}` |
+| `check [--model-dir D] [--lang L]` | — | build the engine + recognize a test image |
 
-Fehler kommen als `{"ok": false, "error": "bad_ext|too_large|unreadable|no_text|failed"}`
-zurueck. Eine kaputte PDF-Seite kostet nur diesen Seiten-Text, nicht das ganze
-Dokument.
+Errors come back as `{"ok": false, "error": "bad_ext|too_large|unreadable|no_text|failed"}`.
+A broken PDF page only costs that page's text, not the whole document.
 
-## Lizenzen (alles dependency, nichts wird mit ausgeliefert)
+## Licenses (all dependencies, nothing is redistributed)
 
-- `rapidocr`: Apache-2.0 · PP-OCRv6-Modelle (PaddlePaddle-Team): Apache-2.0
+- `rapidocr`: Apache-2.0 · PP-OCRv6 models (PaddlePaddle team): Apache-2.0
 - `onnxruntime`: MIT
-- `pypdfium2` (PDF-Rendern, PDFium-Bindung): Apache-2.0 (PDFium selbst: BSD-3)
-- `pillow` (Bild-Verarbeitung): MIT-CMU (MIT-artig)
-- Hilfsbibliotheken von RapidOCR (u. a. `opencv-python-headless`, `shapely`,
+- `pypdfium2` (PDF rendering, PDFium binding): Apache-2.0 (PDFium itself: BSD-3)
+- `pillow` (image processing): MIT-CMU (MIT-like)
+- RapidOCR helper libraries (incl. `opencv-python-headless`, `shapely`,
   `pyclipper`, `omegaconf`): Apache-2.0 / BSD-3 / MIT
 
-Der Haupt-Lizenz-Eintrag kommt in `THIRD_PARTY_NOTICES.md`.
+The main license entry lives in `THIRD_PARTY_NOTICES.md`.

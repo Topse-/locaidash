@@ -157,7 +157,7 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   head + hits with their line numbers, no hit -> named only); if several
   documents are stored and the question names none, nothing is searched and
   the model first asks which one is meant — naming a file in the question
-  picks it directly, and a bare pick („die zweite") keeps the topic of the
+  picks it directly, and a bare pick („the second one") keeps the topic of the
   previous question. Next to the chat input a small file picker lists the
   chat's stored documents — the pick travels with the next message, so the
   model consults exactly that file. Images are listed by name (their bytes are never

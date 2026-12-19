@@ -46,7 +46,7 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   Phone Sprache auf; ein lokales faster-whisper-venv schreibt sie um, und der
   Text steht im Eingabefeld — zum Korrigieren, bevor er abgeschickt wird. Das
   Tonfile verlässt den PC nicht — keine Browser-Spracherkennung, keine Cloud.
-  Einmalig einrichten: `templates/whisper/README.md` (eigene venv + Modell-
+  Einmalig einrichten: `templates/whisper/README.de.md` (eigene venv + Modell-
   Download, dann `chat.whisper` in `config.json`; standardmäßig aus). Alle
   Bausteine werden getrennt vom Nutzer installiert und stehen unter laxen
   Lizenzen (MIT/BSD); nichts wird mitgeliefert — siehe
@@ -144,7 +144,7 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
 - **Dokumente**: Der 📎-Knopf nimmt auch `.txt`-, `.md`-, `.docx`- und
   `.pdf`-Dateien an (max. 2,5 MB). PDF-Text wird mit Bordmitteln extrahiert;
   ein gescanntes PDF (ohne Textebene) liest eine optionale Texterkennung
-  (OCR — einmalig einrichten: `templates/ocr/README.md`, dann `chat.ocr` in
+  (OCR — einmalig einrichten: `templates/ocr/README.de.md`, dann `chat.ocr` in
   `config.json`). Ohne OCR bekommt der Scan eine klare Meldung — am besten
   das Foto anhängen, das Modell kann Bilder lesen. Große Dokumente
   (mehr als ~12.000 Zeichen extrahierter Text)
