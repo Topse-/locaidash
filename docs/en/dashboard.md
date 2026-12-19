@@ -2,10 +2,12 @@
 
 The dashboard opens with a **header** that stays visible on every tab: the
 performance rings, GPU temperature and power draw, the active model and engine
-shown large, a strip of the running services and AI Full Stop. Its ⚙ button
-opens *Display and account* — colour (Ember/Neon) and shape (angular/rounded),
-remembered per device. Below it, **four tabs** organize the rest —
-**Engines · Services · Chat · History + Logs**. One area at a time, usable at
+shown large and a strip of the running services. Its ⚙ button opens *Display
+and account* — colour (Ember/Neon) and shape (angular/rounded), remembered per
+device. Below it, **three tabs** organize the rest — **Controls (Engines +
+Services) · Chat · History + Logs**. The system block (admin only) holds AI
+Full Stop and the power actions and folds by its header; the backup lives in
+the ⚙ menu. One area at a time, usable at
 any window size and with more engines; the last used tab is remembered. Areas
 can be hidden individually via `config.json` (key `ui.hide`, managed on the
 *Sources* page in the ⚙ account menu, card *Areas*).

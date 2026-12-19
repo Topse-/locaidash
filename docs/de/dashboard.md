@@ -2,10 +2,12 @@
 
 Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
 bleibt: die Leistungs-Ringe, GPU-Temperatur und Aufnahme, das große aktuelle
-Modell samt Engine, eine Leiste der laufenden Dienste und AI Full Stop. Sein
-⚙-Knopf öffnet *Darstellung und Konto* — Farbe (Ember/Neon) und Form
-(eckig/rund), pro Gerät gemerkt. Darunter organisieren **vier Tabs** den Rest
-— **Engines · Dienste · Chat · Verlauf + Protokoll**. Ein Bereich nach dem
+Modell samt Engine und eine Leiste der laufenden Dienste. Sein ⚙-Knopf öffnet
+*Darstellung und Konto* — Farbe (Ember/Neon) und Form (eckig/rund), pro Gerät
+gemerkt. Darunter organisieren **drei Tabs** den Rest — **Steuerung
+(Engines + Dienste) · Chat · Verlauf + Protokoll**. Der System-Block (nur
+Admin) bündelt AI Full Stop und die Energie-Aktionen und lässt sich per Kopf
+ein- und ausklappen; die Sicherung sitzt im ⚙-Menü. Ein Bereich nach dem
 anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar; der zuletzt
 benutzte Tab bleibt gemerkt. Bereiche lassen sich einzeln per `config.json`
 ausblenden (Schlüssel `ui.hide`, verwaltet auf der Seite *Quellen* im ⚙-Konto-
