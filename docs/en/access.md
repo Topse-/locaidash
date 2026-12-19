@@ -12,7 +12,7 @@ Related pages: [Security](security.md) · [Chat](chat.md) ·
 - **Roles**: each paired device is *admin* or *family* (see
   [Roles](#roles)).
 - **QR pairing**: the `/devices` page on the PC shows a QR code with a
-  one-time link (see the device screenshot in the [README](../../README.md)).
+  one-time link (screenshot below; the README has the English view).
 - **German and English**, chosen from the browser language, with a manual
   toggle; also for the messages that actions return.
 
@@ -25,6 +25,13 @@ Related pages: [Security](security.md) · [Chat](chat.md) ·
    same code. You can give the device a label; you can revoke it later.
 4. After approval the phone picks up its own random key (once) and is signed in
    automatically. You never type the shared password on the phone.
+
+<p align="center">
+  <img src="../../docs/screenshots/devices.png" alt="Device page on the PC: QR pairing on the left, the paired device with its role underneath" width="700">
+</p>
+<p align="center">
+  <sub><b>Device pairing</b> — the one-time QR link (hidden here) and the paired device with its role</sub>
+</p>
 
 Approval works only from a loopback connection on the PC, so a device on the LAN
 cannot approve itself. Revoking a device on `/devices` makes its key worthless at

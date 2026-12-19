@@ -10,7 +10,8 @@ Related pages: [Library](library.md) · [Services](services.md) ·
 [Phone and access](access.md) · [Security](security.md)
 
 <p align="center">
-  <img src="../../docs/screenshots/chat-en.png" alt="Chat tab on the PC (English interface): a question answered in German with pinyin and tone notes" width="700">
+  <img src="../../docs/screenshots/chat-en.png" alt="Chat tab on the PC (English interface): a German answer with the mode chips and the input below" width="700">
+  <img src="../../docs/screenshots/chat-phone-en.png" alt="Chat tab on the phone (English interface): the full chat with the blurred sample answer" width="300">
 </p>
 <p align="center">
   <sub><b>Chat</b> — the answer, the mode chips and the input on the PC</sub>

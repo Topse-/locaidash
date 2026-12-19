@@ -12,6 +12,13 @@ any window size and with more engines; the last used tab is remembered. Areas
 can be hidden individually via `config.json` (key `ui.hide`, managed on the
 *Sources* page in the ⚙ account menu, card *Areas*).
 
+<p align="center">
+  <img src="../../docs/screenshots/gear-menu.png" alt="The gear menu (Display and account) open over the Controls tab" width="700">
+</p>
+<p align="center">
+  <sub><b>Gear menu</b> — sign out, language, sources, devices, certificate and backup with last run, plus colour and shape</sub>
+</p>
+
 Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
 [Library](library.md) · [Phone and access](access.md) ·
 [Security](security.md) · [Configuration](configuration.md)

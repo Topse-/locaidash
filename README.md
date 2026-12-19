@@ -82,7 +82,7 @@ Logs) appear on the matching topic pages below.
   <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard, Controls tab" width="900">
 </p>
 
-On the phone (the phone and device images use placeholder names and addresses):
+On the phone: the dashboard shot below is new, the pairing shot is an older one; the device image at the bottom is new:
 
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="locAIdash phone dashboard" width="360">

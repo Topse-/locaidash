@@ -221,8 +221,7 @@ versioning: [SemVer](https://semver.org/).
   mapping. All three tabs share one fixed height — the chat log scrolls inside
   its pane instead of stretching the page. The manifest shortcuts follow the
   new tabs (Chat · Steuerung · Protokoll). Both READMEs and the dashboard
-  topic pages were rewritten the same day; the screenshots still show the old
-  layout until they are refreshed.
+  topic pages were rewritten the same day.
 - **Sources grid lists only active services** (19.12.): inactive services are
   hidden instead of greyed out, and the „+N weitere anzeigen" button plus the
   item cap count only the active list; WSL entries still appear only when WSL

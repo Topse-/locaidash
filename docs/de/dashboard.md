@@ -13,6 +13,13 @@ benutzte Tab bleibt gemerkt. Bereiche lassen sich einzeln per `config.json`
 ausblenden (Schlüssel `ui.hide`, verwaltet auf der Seite *Quellen* im ⚙-Konto-
 Menü, Karte *Bereiche*).
 
+<p align="center">
+  <img src="../../docs/screenshots/gear-menu.png" alt="Das ⚙-Menü „Darstellung und Konto" offen über dem Tab Steuerung" width="700">
+</p>
+<p align="center">
+  <sub><b>⚙-Menü</b> — Abmelden, Sprache, Quellen, Geräte, Zertifikat und Sicherung mit letztem Lauf, dazu Farbe und Form</sub>
+</p>
+
 Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
 [Bibliothek](library.md) · [Phone und Zugang](access.md) ·
 [Sicherheit](security.md) · [Konfiguration](configuration.md)

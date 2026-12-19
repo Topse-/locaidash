@@ -11,6 +11,7 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
 
 <p align="center">
   <img src="../../docs/screenshots/chat.png" alt="Chat-Tab am PC: eine Frage, beantwortet auf Deutsch mit Pinyin und Tonangaben" width="700">
+  <img src="../../docs/screenshots/chat-phone-en.png" alt="Chat-Tab am Phone (englische Oberfläche): der volle Chat mit der verwischten Beispielantwort" width="300">
 </p>
 <p align="center">
   <sub><b>Chat</b> — Antwort, Modus-Chips und Eingabe am PC</sub>

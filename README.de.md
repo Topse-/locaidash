@@ -84,7 +84,7 @@ Protokoll) stehen auf den passenden Themenseiten unten.
   <img src="docs/screenshots/desktop.png" alt="locAIdash Desktop-Dashboard, Tab Steuerung" width="900">
 </p>
 
-Auf dem Phone (die Phone- und Geräte-Bilder verwenden Platzhalter-Namen und -Adressen):
+Auf dem Phone: das Dashboard-Bild unten ist neu, das Koppel-Bild eine ältere Aufnahme; das Gerätebild ganz unten ist neu:
 
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="locAIdash auf dem Phone" width="360">
@@ -93,7 +93,7 @@ Auf dem Phone (die Phone- und Geräte-Bilder verwenden Platzhalter-Namen und -Ad
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/devices.png" alt="Gerätefreigabe am PC" width="700">
+  <img src="docs/screenshots/devices-de.png" alt="Gerätefreigabe am PC" width="700">
 </p>
 
 ## Funktionen
