@@ -761,13 +761,6 @@ a.menu-item{text-decoration:none}
       <div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div>
       <div class="logs" id="logBox" data-admin="1"></div>
     </div>
-    <div class="ca-dl" id="caDl">
-      <details class="help-fold">
-        <summary data-i18n="fold_ca">Zertifikat installieren</summary>
-        <p data-i18n="ca_hint">Einmal auf jedem Gerät als CA-Zertifikat installieren. Die Datei ist öffentlich; der private Schlüssel bleibt auf dem PC. Android: Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat (die genaue Bezeichnung hängt vom Hersteller ab). iPhone: das Profil installieren und danach unter Allgemein → Info → Vertrauensstellungen für Zertifikate das volle Vertrauen aktivieren.</p>
-      </details>
-      <a class="btn" href="/ca.crt" data-i18n="ca_btn">Zertifikat herunterladen</a>
-    </div>
   </section>
   <div class="foot" id="foot"></div>
   </main>
@@ -987,6 +980,10 @@ a.menu-item{text-decoration:none}
       <button class="menu-item" id="langBtn" type="button">EN</button>
       <a class="menu-item" id="setLink" href="/settings" hidden data-i18n="settings">Quellen</a>
       <a class="menu-item" id="devLink" href="/devices" hidden data-i18n="devices">Geräte</a>
+      <!-- 19.12.: Zertifikat-Download aus dem Verlauf hierher gezogen (Topse):
+           einfacher Menüpunkt unter "Geräte". Die Install-Anleitung steht
+           auf den Geräte- und Pair-Seiten. -->
+      <a class="menu-item" id="caDl" href="/ca.crt" data-i18n="ca_btn">Zertifikat herunterladen</a>
     </div>
   </div>
   <div class="grp">

@@ -363,7 +363,8 @@ class T(unittest.TestCase):
             self.assertIn('href="/ca.crt"', html, role)
             self.assertIn('id="caDl"', html, role)
             self.assertIn("Zertifikat herunterladen", html, role)
-            self.assertIn("CA-Zertifikat", html, role)
+            # 19.12.: the install hint lives on the pair/devices pages now;
+            # the dashboard only carries the download (menu item under "Geräte")
             # the cert block and its section are not admin-only; logs still are
             self.assertNotIn('id="sec-logs" data-admin', html)
             self.assertNotIn('id="caDl" data-admin', html)
@@ -391,10 +392,16 @@ class T(unittest.TestCase):
         # no accordion leftovers
         self.assertNotIn("details.sec", html)
         self.assertNotIn("aib_open_", html)
-        # Protokoll box + certificate now live inside the merged history pane
+        # Protokoll box lives inside the merged history pane
         hist = html[html.index('id="pane-history"'):html.index('id="foot"')]
         self.assertIn('id="logBox" data-admin="1"', hist)
-        self.assertIn('id="caDl"', hist)
+        # 19.12.: certificate download moved into the gear menu (Topse),
+        # as a plain menu item under "Geräte"
+        self.assertNotIn('id="caDl"', hist)
+        menu_start = html.index('id="gearMenu"')
+        menu = html[menu_start:html.index('<script nonce=', menu_start)]
+        self.assertIn('id="caDl"', menu)
+        self.assertIn('href="/ca.crt"', menu)
         # 19.12.: system block (AI Full Stop first) + backup live in the left rail
         # and stay visible on every tab (Topse 19.12.: the block must not
         # disappear on chat/history)
