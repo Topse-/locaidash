@@ -15,7 +15,7 @@ Verwandte Seiten: [Chat](chat.md) · [Einrichtung](setup.md) ·
 Dokumente über dem Anhang-Limit von 2,5 MB (`.txt`, `.md`, `.docx`, `.pdf`,
 `.htm`, `.html`) werden nicht mehr abgelehnt, wenn die Bibliothek aktiv ist —
 sie landen stattdessen dort, mit Fortschritt und Status-Chip (wartet → wird
-indexiert → bereit; Standard-Limit 100 MB pro Dokument). Upload und PC-Import
+indexiert → bereit; bis zu 500 MB pro Dokument). Upload und PC-Import
 können ein Thema wählen: einen Unterordner der Bibliothek, bei Bedarf neu
 angelegt. Ein Knopf „Vom PC-Pfad" (nur Admin) importiert einen ganzen Ordner
 statt hochzuladen: Pfad eintippen, der Server durchläuft ihn und kopiert die

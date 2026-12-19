@@ -23,8 +23,8 @@ versioning: [SemVer](https://semver.org/).
 - **Library (large documents, local RAG)** (16.12., admin only, off by
   default): documents over the 2.5 MB attachment cap (`.txt`, `.md`, `.docx`,
   `.pdf`, `.htm`, `.html`) are no longer rejected when the library is enabled — they upload to
-  it instead (progress + status chip: waiting → indexing → ready; default
-  limit 100 MB per document, `chat.rag.max_upload_mb`). The gear menu's
+  it instead (progress + status chip: waiting → indexing → ready; limit up to
+  500 MB per document, `chat.rag.max_upload_mb`). The gear menu's
   *RAG* block (admin only) opens the library: document list, upload, themes
   and a per-document sharing switch. Indexing is fully local: its
   own venv (`templates/rag/rag.py`, `pip install fastembed pypdf`) embeds

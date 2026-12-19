@@ -3675,21 +3675,22 @@ class Rag(unittest.TestCase):
     the shared sqlite database. Offline, standard library only, temp database file."""
 
     def test_rag_config_defaults_off(self):
-        # the test config has no chat.rag: RAG is off by default, limit = contract 100 MB
+        # the test config has no chat.rag: RAG is off by default, limit = contract 500 MB
         self.assertFalse(L.RAG_ON)
-        self.assertEqual(L.RAG_MAX_UPLOAD_MB, 100)
+        self.assertEqual(L.RAG_MAX_UPLOAD_MB, 500)
         self.assertEqual(L.RAG_TIMEOUT, 1800)
         self.assertEqual(str(L.RAG_SCRIPT), str(L.APP_DIR / "templates" / "rag" / "rag.py"))
 
     def test_rag_max_upload_mb_clamp(self):
-        # contract (Topse 16.12.): default 100, clamped to 1..500, junk falls back to 100
+        # contract (Topse 16.12., raised to 500 on 19.12.): default 500, clamped to 1..500
+        self.assertEqual(L._rag_max_upload_mb(500), 500)
         self.assertEqual(L._rag_max_upload_mb(100), 100)
         self.assertEqual(L._rag_max_upload_mb(0), 1)
         self.assertEqual(L._rag_max_upload_mb(-5), 1)
         self.assertEqual(L._rag_max_upload_mb(900), 500)
         self.assertEqual(L._rag_max_upload_mb("250"), 250)
-        self.assertEqual(L._rag_max_upload_mb(None), 100)
-        self.assertEqual(L._rag_max_upload_mb("kaputt"), 100)
+        self.assertEqual(L._rag_max_upload_mb(None), 500)
+        self.assertEqual(L._rag_max_upload_mb("kaputt"), 500)
 
     def test_rag_db_is_system_file_outside_rag_folder(self):
         # the database lives in data/ (a system file, rebuildable), never inside data/rag/

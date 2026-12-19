@@ -46,7 +46,8 @@ Erwartet beim Smoke-Test eine Zeile `{"ok": true, "text": "OCR Smoke-Test 12345"
   (PP-OCRv5) kennt PP-OCRv6 nicht mehr.
 - `model_dir`: optional. Liegen hier ONNX-Dateien (det/rec/cls), werden sie
   benutzt; sonst nimmt RapidOCR seinen eigenen Download-Cache.
-- `max_bytes`: Dateilimit (Standard 100 MB, wie das RAG-Upload-Limit).
+- `max_bytes`: Dateilimit für Fotos (Standard 100 MB, unabhängig vom
+  Dokumenten-Limit der Bibliothek).
 - `timeout_s`: Zeitlimit pro Datei (Standard 300 Sekunden).
 - Ohne `enabled: true` und ohne `python_exe` bleibt OCR aus: gescannte PDFs
   meldet der Chat wie bisher mit "kein Text". Fotos in der Bibliothek sind

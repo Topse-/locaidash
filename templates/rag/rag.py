@@ -37,7 +37,7 @@ Then in config.json:
     "chat": {"rag": {"enabled": true,
                      "python_exe": "C:\\rag\\.venv\\Scripts\\python.exe",
                      "model_dir": "C:\\rag\\models",
-                     "max_upload_mb": 100,
+                     "max_upload_mb": 500,
                      "timeout_s": 1800}}
 """
 import argparse

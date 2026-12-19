@@ -13,7 +13,7 @@ Related pages: [Chat](chat.md) · [Setup](setup.md) · [Configuration](configura
 Documents over the 2.5 MB attachment cap (`.txt`, `.md`, `.docx`, `.pdf`,
 `.htm`, `.html`) are no longer rejected when the library is enabled — they
 upload to it instead, with progress and a status chip (waiting → indexing →
-ready; default limit 100 MB per document). Upload and PC import can choose a
+ready; up to 500 MB per document). Upload and PC import can choose a
 theme: a subfolder of the library, created on demand if needed. A *From PC
 path* button (admin only) imports a whole folder instead of uploading: type a
 folder on the PC, the server walks it and copies the allowed documents itself

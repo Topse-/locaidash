@@ -29,14 +29,14 @@ Erwartet beim Smoke-Test: eine Zeile `{"ok": true, "count": 1, "dim": 768}`.
     "enabled": true,
     "python_exe": "C:\\rag\\.venv\\Scripts\\python.exe",
     "model_dir": "C:\\rag\\models",
-    "max_upload_mb": 100,
+    "max_upload_mb": 500,
     "timeout_s": 1800
   }
 }
 ```
 
-- `max_upload_mb`: Limit fuer große Dateien im Chat-Upload. Standard **100**, wirksam
-  1–500 (höhere oder ungültige Werte werden gekappt).
+- `max_upload_mb`: Limit fuer große Dateien im Chat-Upload. Es geht bis zu **500**
+  (wirksam 1–500; höhere oder ungültige Werte werden gekappt).
 - `timeout_s`: Zeitlimit pro Dokument waehrend der Indexierung (Standard 1800).
 - Ohne `enabled: true` und ohne `python_exe` bleibt die Bibliothik aus; der Chat
   lehnt große Dateien dann mit dem bisher bekannten Limit ab.

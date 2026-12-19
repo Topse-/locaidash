@@ -350,11 +350,11 @@ _RAG = CHAT_CFG.get("rag") or {}
 
 
 def _rag_max_upload_mb(v) -> int:
-    """Large-file limit: default 100 MB, clamped to 1..500 MB (plan contract, Topse 16.12.)."""
+    """Large-file limit: default 500 MB, clamped to 1..500 MB (plan contract Topse 16.12., raised 19.12.)."""
     try:
         n = int(v)
     except (TypeError, ValueError):
-        n = 100
+        n = 500
     return max(1, min(500, n))
 
 
