@@ -410,8 +410,8 @@ class T(unittest.TestCase):
         self.assertIn('class="fs"', rail)
         self.assertIn('id="bkCard"', rail)
         # 19.12.: rechte Panne an der Unterkante der Leiste (kein springender
-        # Abschluss) - die Leistenhoehe liefert --railH per ResizeObserver
-        self.assertIn("--railH", html)
+        # Abschluss) - --paneH (Leiste abueglich Tab-Leiste) per ResizeObserver
+        self.assertIn("--paneH", html)
         self.assertIn("ResizeObserver", html)
         self.assertNotIn("body.chat-mode .rail-sys{display:none}", html)
         # old tab values in localStorage / ?tab= links map onto "steuerung"

@@ -414,13 +414,15 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
  .hband .ctr b{font-size:20px}
  .hband .ctr span{font-size:9px}
  /* 19.12.: rechte Panne an der Unterkante der linken Leiste festgemacht (Topse):
-    die Leistenhoehe kommt als --railH vom Skript, die Panne faellt nicht mehr
-    hoch/runter. Das letzte Kaertchen zieht den Ueberraum auf; ist der Inhalt
-    groesser, scrollt die Panne selbst. Chat bleibt frei (Vollbild-Knopf). */
- #pane-steuerung,#pane-history{height:var(--railH,auto);overflow-y:auto;scrollbar-width:thin}
- #pane-steuerung>.card:last-child,#pane-history>.card:last-child{flex:1 0 auto}
- #pane-history>.card:last-child{display:flex;flex-direction:column;min-height:0}
- #pane-history>.card:last-child .logs{max-height:none;flex:1;min-height:160px}
+    --paneH (Leistenhoehe abzueglich Tab-Leiste) kommt vom Skript, die Panne
+    faellt nicht mehr hoch/runter. Steuerung: letztes Kaertchen fuellt den
+    Ueberraum. Verlauf: das Protokoll-Kaertchen waechst oder schrumpft mit,
+    das Log bleibt innen scrollbar - nichts wird aussen abgeschnitten. */
+ #pane-steuerung,#pane-history{height:var(--paneH,auto);overflow-y:auto;scrollbar-width:thin}
+ #pane-steuerung>.card,#pane-history>.card{flex:none}
+ #pane-steuerung>.card:last-child{flex:1 0 auto}
+ #pane-history>.card:last-child{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+ #pane-history>.card:last-child .logs{max-height:none;flex:1;min-height:80px}
 }
 /* Display menu (16.12.): theme switch for palette (Ember/Neon) and shape (sharp/round).
    19.12.: the gear sits top-left in the rail now, so the menu anchors to the left too. */
@@ -1805,14 +1807,23 @@ function showTab(id){
 }
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 $("chatToEngines").addEventListener("click", () => showTab("steuerung"));
-// 19.12.: linke Leiste als Mass fuer die rechte Panne (Topse): ihre Hoehe wird
-// als --railH bereitgestellt, damit die Unterkante rechts nicht springt.
+// 19.12.: linke Leiste als Mass fuer die rechte Panne (Topse): Pannehoehe =
+// Leistenhoehe minus Tab-Leiste (inkl. Randle), damit die Unterkanten
+// rechts und links genau abschliessen und nicht springen.
 (function(){
   const railEl = $("rail");
   if (!railEl || !("ResizeObserver" in window)) return;
-  const setRailH = () => document.documentElement.style.setProperty("--railH", railEl.offsetHeight + "px");
-  new ResizeObserver(setRailH).observe(railEl);
-  setRailH();
+  const setPaneH = () => {
+    const tabEl = $("tabs");
+    let outer = 0;
+    if (tabEl && !tabEl.hidden) {
+      const cs = getComputedStyle(tabEl);
+      outer = tabEl.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    }
+    document.documentElement.style.setProperty("--paneH", Math.max(0, railEl.offsetHeight - outer) + "px");
+  };
+  new ResizeObserver(setPaneH).observe(railEl);
+  setPaneH();
 })();
 if (BOOT.local) $("devLink").hidden = false;
 // role: hide controls the server would refuse anyway (the server checks every request)
