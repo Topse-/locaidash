@@ -2,7 +2,13 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-19
+
+> **Testing status:** the new chat features of this cycle (autocomplete, follow-up chips,
+> background answers, voice input, per-device modes, foldable history) and the library (RAG)
+> with OCR are new and **not yet fully tested** — treat them as experimental. The core
+> (dashboard, pairing, engines, services, backup) is stable.
+
 ### Added
 - **Voice input in chat** (16.12., admin only): a microphone button next to „+" records speech
   on the Phone; a local faster-whisper venv transcribes it and the text lands in the input
