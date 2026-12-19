@@ -72,14 +72,16 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 
 ## Screenshots
 
-Das Desktop-Dashboard auf einem Heim-PC: der Tab *Übersicht* mit den Live-Ringen.
-Das Hero (Ringe, aktuelles Modell, AI Full Stop) bleibt auf jedem Tab sichtbar.
+Das Desktop-Dashboard auf einem Heim-PC: der Tab *Steuerung* mit den Live-Ringen.
+Das Hero (Ringe, aktuelles Modell, Dienst-Leiste) bleibt auf jedem Tab sichtbar.
+AI Full Stop und die Energie-Aktionen sitzen im System-Block (nur Admin), der
+sich per Kopf ein- und ausklappen lässt; die Sicherung lebt im ⚙-Menü.
 Die Oberfläche ist zweisprachig — der Button oben rechts stellt auf Englisch oder
-Deutsch um. Die Screenshots der übrigen Tabs (Engines, Dienste, Verlauf,
+Deutsch um. Die Screenshots der übrigen Bereiche (Steuerung, Chat, Verlauf,
 Protokoll) stehen auf den passenden Themenseiten unten.
 
 <p align="center">
-  <img src="docs/screenshots/desktop.png" alt="locAIdash Desktop-Dashboard, Tab Übersicht" width="900">
+  <img src="docs/screenshots/desktop.png" alt="locAIdash Desktop-Dashboard, Tab Steuerung" width="900">
 </p>
 
 Auf dem Phone (die Phone- und Geräte-Bilder verwenden Platzhalter-Namen und -Adressen):
@@ -98,10 +100,11 @@ Auf dem Phone (die Phone- und Geräte-Bilder verwenden Platzhalter-Namen und -Ad
 
 Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
 bleibt: die Leistungs-Ringe, GPU-Temperatur und Aufnahme, das große aktuelle
-Modell samt Engine, eine Leiste der laufenden Dienste und AI Full Stop.
-Darunter organisieren **vier Tabs** den Rest —
-**Engines · Dienste · Chat · Verlauf + Protokoll**. Jeder Bereich hat eine
-eigene Seite:
+Modell samt Engine und eine Leiste der laufenden Dienste. Darunter ordnen
+**drei Tabs** den Rest an — **Steuerung (Engines + Dienste) · Chat ·
+Verlauf + Protokoll**. Der System-Block links (nur Admin) bündelt AI Full Stop
+und die Energie-Aktionen und lässt sich einklappen; die Sicherung sitzt im
+⚙-Menü. Jeder Bereich hat eine eigene Seite:
 
 - **[Dashboard](docs/de/dashboard.md)** — Live-Ringe (VRAM + RAM, GPU + CPU),
   Temperatur und Aufnahme, Verlaufs-Graphen, Speed-Test und Protokollansicht;

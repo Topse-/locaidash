@@ -70,14 +70,16 @@ and desktop, with a dark UI, in German and English.
 
 ## Screenshots
 
-The desktop dashboard on a home PC: the **Overview** tab with the live rings.
-The hero (rings, active model, AI Full Stop) stays visible on every tab. The
+The desktop dashboard on a home PC: the **Controls** tab with the live rings.
+The hero (rings, active model, service strip) stays visible on every tab; AI
+Full Stop and the power actions live in the system block (admin only, folds
+by its header) and the backup sits in the ⚙ menu. The
 interface is bilingual — the button in the top right switches between English
-and German. The screenshots of the other tabs (Engines, Services, History,
+and German. The screenshots of the other areas (Controls, Chat, History,
 Logs) appear on the matching topic pages below.
 
 <p align="center">
-  <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard, Overview tab" width="900">
+  <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard, Controls tab" width="900">
 </p>
 
 On the phone (the phone and device images use placeholder names and addresses):
@@ -95,9 +97,11 @@ On the phone (the phone and device images use placeholder names and addresses):
 ## Features
 
 The dashboard opens with a **header** that stays visible on every tab: the
-performance rings, GPU temperature and power draw, the active model and engine,
-a strip of the running services and AI Full Stop. Below it, **four tabs**
-organize the rest — **Engines · Services · Chat · History + Logs**. Every area
+performance rings, GPU temperature and power draw, the active model and engine
+and a strip of the running services. Below it, **three tabs**
+organize the rest — **Controls (Engines + Services) · Chat · History + Logs**.
+The system block on the left (admin only) holds AI Full Stop and the power
+actions and folds away; the backup lives in the ⚙ menu. Every area
 has its own page:
 
 - **[Dashboard](docs/en/dashboard.md)** — live rings (VRAM + RAM, GPU + CPU),
