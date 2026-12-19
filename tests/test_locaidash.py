@@ -413,6 +413,9 @@ class T(unittest.TestCase):
         # Abschluss) - --paneH (Leiste abueglich Tab-Leiste) per ResizeObserver
         self.assertIn("--paneH", html)
         self.assertIn("ResizeObserver", html)
+        # 19.12. (2.): auch die Chat-Panne sitzt auf dieser festen Hoehe,
+        # das Log scrollt innen (Vollbild-Knopf bleibt)
+        self.assertRegex(html, r"#pane-chat\{height:var\(--paneH")
         self.assertNotIn("body.chat-mode .rail-sys{display:none}", html)
         # old tab values in localStorage / ?tab= links map onto "steuerung"
         self.assertIn('const TAB_ALIAS = {engines: "steuerung", services: "steuerung"};', html)

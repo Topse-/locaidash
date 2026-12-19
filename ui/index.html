@@ -428,6 +428,12 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
  #pane-steuerung>.card:last-child{flex:1 0 auto}
  #pane-history>.card:last-child{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
  #pane-history>.card:last-child .logs{max-height:none;flex:1;min-height:80px}
+ /* 19.12. (2.): auch die Chat-Panne auf dieselbe feste Hoehe - die Karte fuellt
+    die Panne, das Nachrichtenlog scrollt innen, das Eingabefeld bleibt unten.
+    Der Vollbild-Knopf bleibt: body.chat-full setzt 100dvh und gewinnt. */
+ #pane-chat{height:var(--paneH,auto);overflow-y:auto;scrollbar-width:thin}
+ #pane-chat>.card{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+ #pane-chat .chatlog{max-height:none;flex:1 1 auto;min-height:120px}
 }
 /* Display menu (16.12.): theme switch for palette (Ember/Neon) and shape (sharp/round).
    19.12.: the gear sits top-left in the rail now, so the menu anchors to the left too. */
