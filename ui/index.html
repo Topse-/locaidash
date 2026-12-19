@@ -79,8 +79,11 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .model-hero.idle .dot{background:#3a4450}
 .model-name #modelName{min-width:0;word-break:break-word}
 /* Quellen-Leiste (19.12.): zweispaltiges Raster in der Leiste - aktive Dienste,
-   max. 8 sichtbar, der Rest hinter "+N weitere anzeigen". */
-.svc-strip{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;align-items:center;min-width:0}
+   max. 8 sichtbar, der Rest hinter "+N weitere anzeigen".
+   19.12. (2.): Platz fuer das volle Raster (4 Reihen zu 2) plus die "+N weiteren"
+   Zeile fest reserviert (min-height ~112px), damit der Block darunter (System/
+   Sicherung) beim Starten/Stoppen von Diensten nicht nach unten wandert. */
+.svc-strip{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;align-items:center;min-width:0;min-height:112px}
 .svc-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .svc-item .sd{width:7px;height:7px;border-radius:50%;flex:none;background:#3a4450}
 .svc-item .sd.on{background:var(--green)}

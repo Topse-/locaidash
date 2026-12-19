@@ -1936,6 +1936,13 @@ class WindowsCore(unittest.TestCase):
         # WSL shows up in the head strip (display only) now, not in overview rows (16.12.)
         self.assertEqual(ui.count('class="svc-item svc-wsl"'), 4)
 
+    def test_svc_strip_reserves_full_grid_space(self):
+        # 19.12.: die Quellen-Leiste faengt den Platz fuer das volle Raster
+        # (4 Reihen) plus "+N weitere anzeigen" fest ein, damit der Block
+        # darunter nicht nach unten wandert (Topse).
+        ui = self.text(self.ROOT / "ui" / "index.html")
+        self.assertRegex(ui, r"\.svc-strip\{[^}]*min-height:")
+
     def test_missing_scripts_fail_fast(self):
         for r, tpl in ((L.act_opencode("start"), "opencode"), (L.act_opencode("stop"), "opencode"),
                        (L.act_opencode_restart(), "opencode"), (L.act_searxng("start"), "searxng"),
