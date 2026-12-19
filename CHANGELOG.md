@@ -203,6 +203,14 @@ versioning: [SemVer](https://semver.org/).
   rail — the last-run status stays next to the item. The *System* card in
   the rail (AI Full Stop, power) collapses by clicking its header; the state
   is remembered per device (phone and PC each their own) and defaults to open.
+- **PC layout rebuild: left status rail and three tabs** (19.12.): a new sticky
+  left rail holds logo + gear, the performance rings, speed/watt, the active
+  model, the sources grid and the system block; the backup item moved into the
+  ⚙ menu. Engines and Services are merged into one *Steuerung* pane, so the tab
+  row shrank from four to three — **Steuerung · Chat · History + Logs**. Old
+  `?tab=` links, saved tab state and `ui.hide` keep working through an alias
+  mapping. Both READMEs and the dashboard topic pages were rewritten the same
+  day; the screenshots still show the old layout until they are refreshed.
 
 ## [0.5.2] - 2026-12-16
 ### Added
