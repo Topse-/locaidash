@@ -130,6 +130,11 @@ body.chat-full .chat-input-wrap{position:static}
 .pane{display:flex;flex-direction:column;gap:10px}
 .sec-h{display:flex;align-items:baseline;gap:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
 .sec-h .hint{font-weight:550;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 19.12. (2.): SYSTEM-Block einklappbar (Topse) — Klick auf den Kopf,
+   Pfeil zeigt die Richtung, Zustand pro Geraet (aib_sys_fold). */
+.sys-head{cursor:pointer;user-select:none;-webkit-user-select:none}
+.sys-head::after{content:"▸";margin-left:auto;flex:none;color:var(--muted);transition:transform .15s}
+.sys-card:not(.folded) .sys-head::after{transform:rotate(90deg)}
 .lock{font-size:12px;color:#d7c4a0;background:rgba(var(--amber-rgb),.1);border:1px solid rgba(var(--amber-rgb),.25);border-radius:var(--r);padding:8px 10px;margin-bottom:8px}
 .lock strong{color:var(--amber)}
 .chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#d7c4a0;margin:0 0 10px;padding:0 2px}
@@ -171,8 +176,6 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
 .wol{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5}.wol strong{color:var(--text)}
-.bk .btn{width:100%}
-.bk-txt{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line;font-variant-numeric:tabular-nums}
 .dlg-wrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
 .dlg{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
 .dlg h3{font-size:15px;margin-bottom:6px}
@@ -449,6 +452,12 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
 .menu .menu-item{display:flex;align-items:center;min-height:34px;padding:0 10px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);font-size:13px;font-weight:650;text-align:left}
 .menu .menu-item:hover{background:rgba(var(--acc-rgb),.10)}
 a.menu-item{text-decoration:none}
+/* 19.12. (2.): Sicherung als Menüpunkt im Zahnrad (Topse) — zwei Zeilen:
+   Titel + Status-Pill, darunter die letzte Sicherung. */
+.menu .menu-item.bk-item{flex-direction:column;align-items:stretch;gap:3px;padding:8px 10px}
+.menu .bk-item .bk-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.menu .bk-item .bk-stat{font-size:11.5px;font-weight:500;color:var(--muted);white-space:pre-line;font-variant-numeric:tabular-nums}
+.menu .menu-item:disabled{opacity:.55}
 </style>
 </head>
 <body>
@@ -518,33 +527,36 @@ a.menu-item{text-decoration:none}
         <span class="svc-item svc-wsl" id="itOll" hidden><i class="sd" id="sdOll"></i>WSL Ollama</span>
         <button class="svc-item svc-more" id="svcMore" type="button" hidden>+0</button>
       </div>
-  <!-- System + Sicherung unten in der Leiste (19.12., Topse): AI Full Stop oben,
-       dann die Aktionen untereinander. Sichtbar auf allen Tabs (19.12., Topse). -->
+  <!-- System unten in der Leiste (19.12., Topse): AI Full Stop oben, dann die
+       Aktionen untereinander. Sichtbar auf allen Tabs (19.12., Topse).
+       19.12. (2.): Der Kopf klappt den Block ein/aus — der Zustand wird pro
+       Geraet gemerkt (localStorage aib_sys_fold, Default offen). Die Sicherung
+       ist in das Zahnrad-Menue gewandert (Topse: "nur noch in den
+       Einstellungen"). -->
   <div class="rail-sys" id="railSys" data-admin="1">
-    <div class="card sys-card">
-      <div class="sec-h"><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span></div>
-      <button class="fs" type="button" data-act="stop_all" data-dlg="fsDlg" data-i18n-title="stop_hint">AI Full Stop</button>
-      <details class="help-fold">
-        <summary data-i18n="fold_power">Was die Aktionen tun</summary>
-        <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
-      </details>
-      <div class="power-btns">
-        <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="sd_delay">in 30 s</small></button>
-        <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
-        <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
+    <div class="card sys-card" id="sysCard">
+      <div class="sec-h sys-head" id="sysHead" role="button" tabindex="0" aria-expanded="true" aria-controls="sysBody" data-i18n-title="sys_fold">
+        <span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span>
       </div>
-      <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
-      <div class="wol" id="wol">
+      <div id="sysBody">
+        <button class="fs" type="button" data-act="stop_all" data-dlg="fsDlg" data-i18n-title="stop_hint">AI Full Stop</button>
         <details class="help-fold">
-          <summary data-i18n="wol_t">Standby-Tipp</summary>
-          <p data-i18n="wol_txt">Standby statt Herunterfahren: Verbrauch fast null, startet sofort — geladene Modelle sind direkt einsatzbereit. Nach einem echten Herunterfahren weckst du den PC per Wake-on-LAN (z. B. Router-App).</p>
+          <summary data-i18n="fold_power">Was die Aktionen tun</summary>
+          <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
         </details>
+        <div class="power-btns">
+          <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="sd_delay">in 30 s</small></button>
+          <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
+          <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
+        </div>
+        <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
+        <div class="wol" id="wol">
+          <details class="help-fold">
+            <summary data-i18n="wol_t">Standby-Tipp</summary>
+            <p data-i18n="wol_txt">Standby statt Herunterfahren: Verbrauch fast null, startet sofort — geladene Modelle sind direkt einsatzbereit. Nach einem echten Herunterfahren weckst du den PC per Wake-on-LAN (z. B. Router-App).</p>
+          </details>
+        </div>
       </div>
-    </div>
-    <div class="card bk" id="bkCard" hidden>
-      <div class="sec-h"><span data-i18n="bk_t">Sicherung</span> <span class="pill" id="bkPill">–</span></div>
-      <div class="bk-txt" id="bkTxt"></div>
-      <button class="btn btn-cyan" type="button" id="bkBtn" data-i18n="bk_btn">Sicherung starten</button>
     </div>
   </div>
 </aside>
@@ -1005,6 +1017,15 @@ a.menu-item{text-decoration:none}
            einfacher Menüpunkt unter "Geräte". Die Install-Anleitung steht
            auf den Geräte- und Pair-Seiten. -->
       <a class="menu-item" id="caDl" href="/ca.crt" data-i18n="ca_btn">Zertifikat herunterladen</a>
+      <!-- 19.12. (2.): Sicherung aus der linken Leiste hierher gezogen (Topse:
+           "nur noch in den Einstellungen"). Klick wie bisher: Auswahl-Dialog,
+           wenn das Skript Optionen hat, sonst Direkstart. Status (Pill +
+           letzte Sicherung) steht direkt am Punkt. Sichtbar nur fuer Admins
+           mit konfiguriertem Backup (renderBackup). -->
+      <button class="menu-item bk-item" id="bkMenuBtn" type="button" hidden>
+        <span class="bk-row"><span data-i18n="bk_t">Sicherung</span><span class="pill" id="bkPill">–</span></span>
+        <span class="bk-stat" id="bkTxt"></span>
+      </button>
     </div>
   </div>
   <div class="grp">
@@ -1031,7 +1052,7 @@ const I18N = {
   gpu_load:"GPU-Last",cpu_load:"CPU-Last",temp:"Temperatur",power:"Aufnahme",gpu_hist:"GPU-Last · Verlauf",speed:"Speed-Test",
   stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre:",
   lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
-  services:"Dienste",proj:"Projekt",system:"System",confirm_needed:"Bestätigung nötig",
+  services:"Dienste",proj:"Projekt",system:"System",confirm_needed:"Bestätigung nötig",sys_fold:"System-Block ein-/ausklappen",
   power_txt:"Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.",
   standby:"Standby",sd_delay:"in 30 s",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll",load:"Laden",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
@@ -1165,7 +1186,7 @@ const I18N = {
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
   lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
-  services:"Services",proj:"Project",system:"System",confirm_needed:"Confirmation required",
+  services:"Services",proj:"Project",system:"System",confirm_needed:"Confirmation required",sys_fold:"Collapse or expand the system block",
   power_txt:"Every action asks first. Restart and shutdown have a 30-second delay and can be cancelled.",
   standby:"Sleep",sd_delay:"in 30 s",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs",load:"Load",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
@@ -1636,8 +1657,9 @@ function renderEngines(list){
 let bkData = null, bkHasOptions = false;
 function renderBackup(){
   const b = bkData; if (!b) return;
-  // No backup configured -> the whole block (including the button) stays hidden.
-  $("bkCard").hidden = !b.configured;
+  // No backup configured -> the menu item stays hidden (19.12.: the backup
+  // lives in the gear menu now, Topse).
+  $("bkMenuBtn").hidden = !b.configured;
   if (!b.configured) return;
   bkHasOptions = !!b.options;
   const pill = $("bkPill"), lines = [];
@@ -1649,22 +1671,23 @@ function renderBackup(){
   if (b.running) { pill.textContent = t("bk_running"); pill.classList.add("lockp"); }
   else if (b.last_snapshot) { const e = b.last_snapshot.errors; pill.textContent = e === 0 ? t("bk_ok") : e == null ? "?" : t("bk_err", {n: e}); if (e === 0) pill.classList.add("on"); else pill.classList.add("lockp"); }
   else pill.textContent = t("bk_none");
-  $("bkBtn").disabled = !b.configured || b.running;
+  $("bkMenuBtn").disabled = !!b.running;
 }
 async function loadBackup(){ if (BOOT.role !== "admin") return; try { bkData = await api("/api/backup"); renderBackup(); } catch(e) {} }
 setInterval(() => { if (!document.hidden) loadBackup(); }, 60000);
 
 // ---- backup selection dialog: ask what to back up, then send the chosen switches.
-// Only used when backup.options is configured; otherwise the button asks once and
+// Only used when backup.options is configured; otherwise the menu item asks once and
 // runs the script with its fixed args (old behaviour).
 function bkRun(opts){
-  const b = $("bkBtn"); b.disabled = true; msg(t("working"));
+  const b = $("bkMenuBtn"); b.disabled = true; msg(t("working"));
   api("/api/action", opts ? {action: "backup", backup_opts: opts} : {action: "backup"})
     .then(r => msg(r.message || JSON.stringify(r), r.ok))
     .catch(() => msg(t("err_conn"), false))
     .finally(() => { pollM(); pollS(true); loadBackup(); });
 }
-$("bkBtn").addEventListener("click", () => {
+$("bkMenuBtn").addEventListener("click", () => {
+  $("gearMenu").hidden = true; // Menue zuerst schliessen, dann Dialog/Frage
   if (bkHasOptions) { $("bkDlg").hidden = false; return; }
   if (confirm(t("c_backup"))) bkRun(null);
 });
@@ -1835,6 +1858,28 @@ $("chatToEngines").addEventListener("click", () => showTab("steuerung"));
   };
   new ResizeObserver(setPaneH).observe(railEl);
   setPaneH();
+})();
+// 19.12.: SYSTEM-Block einklappbar (Topse): Klick auf den Kopf klappt ein/aus,
+// der Zustand wird pro Geraet gemerkt (aib_sys_fold), Default ist offen.
+// Die ResizeObserver-Anzeige der Leistenhoehe (--paneH) passt sich automatisch an.
+(function(){
+  const card = $("sysCard"), head = $("sysHead"), body = $("sysBody");
+  if (!card || !head || !body) return;
+  let folded = false;
+  try { folded = localStorage.getItem("aib_sys_fold") === "1"; } catch(e) {}
+  const apply = () => {
+    card.classList.toggle("folded", folded);
+    body.hidden = folded;
+    head.setAttribute("aria-expanded", folded ? "false" : "true");
+  };
+  const toggle = () => {
+    folded = !folded;
+    try { localStorage.setItem("aib_sys_fold", folded ? "1" : "0"); } catch(e) {}
+    apply();
+  };
+  head.addEventListener("click", toggle);
+  head.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  apply();
 })();
 if (BOOT.local) $("devLink").hidden = false;
 // role: hide controls the server would refuse anyway (the server checks every request)

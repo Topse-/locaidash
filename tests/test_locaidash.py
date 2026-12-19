@@ -402,13 +402,21 @@ class T(unittest.TestCase):
         menu = html[menu_start:html.index('<script nonce=', menu_start)]
         self.assertIn('id="caDl"', menu)
         self.assertIn('href="/ca.crt"', menu)
-        # 19.12.: system block (AI Full Stop first) + backup live in the left rail
-        # and stay visible on every tab (Topse 19.12.: the block must not
-        # disappear on chat/history)
+        # 19.12.: the system block (AI Full Stop first) lives in the left rail
+        # and stays visible on every tab (Topse 19.12.: the block must not
+        # disappear on chat/history). 19.12. (2.): the block header folds it
+        # (state per device, aib_sys_fold) and the backup moved into the gear
+        # menu under the certificate item (Topse: "nur noch in den
+        # Einstellungen")
         rail = html[html.index('id="rail"'):html.index("</aside>")]
         self.assertIn('id="railSys"', rail)
         self.assertIn('class="fs"', rail)
-        self.assertIn('id="bkCard"', rail)
+        self.assertNotIn('id="bkCard"', rail)
+        self.assertIn('id="sysHead"', rail)
+        self.assertIn('id="sysBody"', rail)
+        self.assertIn('aib_sys_fold', html)
+        self.assertIn('id="bkMenuBtn"', menu)
+        self.assertLess(menu.index('id="caDl"'), menu.index('id="bkMenuBtn"'))
         # 19.12.: rechte Panne an der Unterkante der Leiste (kein springender
         # Abschluss) - --paneH (Leiste abueglich Tab-Leiste) per ResizeObserver
         self.assertIn("--paneH", html)

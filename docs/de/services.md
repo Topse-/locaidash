@@ -85,13 +85,15 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Passwort-Datei des Phone-Servers (`password_file` in
   `opencode.config.json`, gleiche Suche wie das Startskript) und wird nie
   angezeigt.
-- **Sicherungs-Knopf** (nur Admin, optional): Ist nichts konfiguriert, bleibt
-  der ganze Sicherungs-Block versteckt — sichere dann, wie es dir passt. Mit
-  einem `backup`-Eintrag in `config.json` fragt der Knopf, was gesichert werden
-  soll (Auswahl-Dialog, wenn `backup.options` dessen Schalter zuordnet), und
-  zeigt den letzten Lauf mit Ergebnis. *Experimentell*: Dialog und
-  Ergebnisanzeige hängen von den Schaltern und der Ausgabe deines eigenen
-  Skripts ab — bei jedem Skript ist es nicht garantiert gleich.
+- **Sicherung im ⚙-Menü** (nur Admin, optional): Der Punkt „Sicherung" sitzt
+  im Zahnrad-Menü unter „Zertifikat herunterladen" (19.12.) — nicht mehr als
+  Karte in der linken Leiste. Ist nichts konfiguriert, bleibt der Punkt
+  versteckt — sichere dann, wie es dir passt. Mit einem `backup`-Eintrag in
+  `config.json` fragt der Punkt, was gesichert werden soll (Auswahl-Dialog,
+  wenn `backup.options` dessen Schalter zuordnet), und zeigt den letzten Lauf
+  mit Ergebnis direkt am Punkt. *Experimentell*: Dialog und Ergebnisanzeige
+  hängen von den Schaltern und der Ausgabe deines eigenen Skripts ab — bei
+  jedem Skript ist es nicht garantiert gleich.
 - **AI Full Stop** (Hero): öffnet einen Dialog mit Ankreuz-Liste — Engines,
   Web (Open WebUI + SearXNG) und OpenCode Phone sind voreingestellt angehakt;
   die Desktop-App ist es nicht, ihr Eintrag warnt, dass laufende Sessions
@@ -99,7 +101,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   immer mit und ist nicht im Dialog. Danach warnt das Dashboard, wenn noch
   VRAM belegt ist.
 - **Energie**: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
-  abbrechbar), jeweils mit Bestätigung.
+  abbrechbar), jeweils mit Bestätigung. Der System-Block in der linken
+  Leiste lässt sich per Kopf ein- und ausklappen (19.12.) — der Zustand wird
+  pro Gerät gemerkt.
 - Hinweis zu Wake-on-LAN: locAIdash läuft auf dem PC, den es steuert, und kann ihn
   daher nicht aufwecken; das Dashboard zeigt einen Hinweis, die
   Wake-on-LAN-Funktion deines Routers zu nutzen.

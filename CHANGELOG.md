@@ -197,6 +197,12 @@ versioning: [SemVer](https://semver.org/).
   moved into a dedicated *RAG* fold in the gear menu. From the first start
   onward the library folder exists (19.12.: before, it only appeared with
   the first import).
+- **Backup moved into the gear menu; the system block folds** (19.12.): the
+  backup item (admin only, only when a backup script is configured) sits in
+  the ⚙ menu under *Zertifikat herunterladen* instead of a card in the left
+  rail — the last-run status stays next to the item. The *System* card in
+  the rail (AI Full Stop, power) collapses by clicking its header; the state
+  is remembered per device (phone and PC each their own) and defaults to open.
 
 ## [0.5.2] - 2026-12-16
 ### Added

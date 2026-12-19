@@ -82,20 +82,23 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   password is read from the phone server's password file (`password_file`
   in `opencode.config.json`, same lookup as the start script) and never
   shown.
-- **Backup button (admin only, optional)**: if nothing is configured, the
-  whole backup block stays hidden — back up however you like. With a `backup`
-  entry in `config.json` the button asks what should be backed up (a selection
-  dialog, if `backup.options` maps its switches) and shows the last run and
-  its result. *Experimental*: the dialog and the result display depend on your
-  own script's switches and its output; it is not guaranteed to work the same
-  way with every script.
+- **Backup item in the ⚙ menu (admin only, optional)**: the *Backup* item
+  sits in the gear menu under *Download certificate* (19.12.) — no longer as
+  a card in the left rail. If nothing is configured the item stays hidden —
+  back up however you like. With a `backup` entry in `config.json` the item
+  asks what should be backed up (a selection dialog, if `backup.options` maps
+  its switches) and shows the last run and its result right at the item.
+  *Experimental*: the dialog and the result display depend on your own
+  script's switches and its output; it is not guaranteed to work the same way
+  with every script.
 - **AI Full Stop** (hero): opens a checkbox dialog — engines, web (Open WebUI
   + SearXNG) and OpenCode Phone are checked by default; the desktop app is
   not, and its entry warns that running sessions (assistant sessions
   included) end with it. WSL (when enabled) always stops along and is not
   part of the dialog. Afterwards the dashboard warns if VRAM is still in use.
 - **Power**: sleep, restart and shutdown (30 second delay, cancellable), each
-  with confirmation.
+  with confirmation. The system block in the rail folds by its header
+  (19.12.) — the state is remembered per device.
 - **Wake-on-LAN hint**: locAIdash runs on the PC it controls, so it cannot
   wake that PC; the dashboard shows a hint to use your router's Wake-on-LAN
   function.
