@@ -20,17 +20,19 @@ This program is free software under the GNU Affero General Public License v3 (se
 <meta name="apple-mobile-web-app-title" content="locAIdash">
 <style>
 :root{--bg:#090b0d;--card:#12161a;--card2:#1a2026;--line:rgba(154,164,173,.14);--line2:rgba(255,255,255,.07);--text:#e6eaee;--muted:#9aa4ad;
---cyan:#ff7a3d;--amber:#f2662b;--green:#a3b84b;--red:#d93a5b;--blue:#6e9cc9;--gpu:#e9c341;--cpu:#a3b84b;--grid:rgba(154,164,173,.045);--acc-rgb:255,122,61;
+--cyan:#ff7a3d;--amber:#f2662b;--green:#a3b84b;--red:#d93a5b;--blue:#6e9cc9;--gpu:#e9c341;--cpu:#a3b84b;--acc-rgb:255,122,61;
 --vram:#f2662b;--ram:#6e9cc9;--red-rgb:217,58,91;--green-rgb:163,184,75;--amber-rgb:242,102,43;--gpu-rgb:233,195,65;--r:3px}
 /* Neon-Ringe zurueckhaltend (Topse, 17.12.): Gelb/Magenta raus, VRAM orange wie
    das Ember-Theme, GPU Graublau; Cyan (RAM) und Gruen (CPU) bleiben. */
 body[data-palette="neon"]{--bg:#030509;--card:#0a0f16;--card2:#0d141c;--line:rgba(0,229,255,.16);--line2:rgba(255,255,255,.09);--text:#e8fbff;--muted:#77879c;
---cyan:#00e5ff;--amber:#ffc400;--green:#00ff9c;--red:#ff2e63;--blue:#00e5ff;--gpu:#6e9cc9;--cpu:#00ff9c;--grid:rgba(0,229,255,.05);--acc-rgb:0,229,255;
+--cyan:#00e5ff;--amber:#ffc400;--green:#00ff9c;--red:#ff2e63;--blue:#00e5ff;--gpu:#6e9cc9;--cpu:#00ff9c;--acc-rgb:0,229,255;
 --vram:#ff7a3d;--ram:#00e5ff;--red-rgb:255,46,99;--green-rgb:0,255,156;--amber-rgb:255,196,0;--gpu-rgb:110,156,201}
 body[data-shape="round"]{--r:14px}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
-body{min-height:100vh;background-image:radial-gradient(ellipse 80% 50% at 8% -8%,rgba(var(--acc-rgb),.06),transparent 50%),linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:auto,48px 48px,48px 48px}
+/* Hintergrund ruhig (Topse, 19.12.): keine Vierecke/Karo, kein Farbschein -
+   nur die eine dunkle Farbe aus --bg. */
+body{min-height:100vh}
 body[data-palette="neon"]::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:99;opacity:.14;background:repeating-linear-gradient(0deg,rgba(0,0,0,.5) 0 1px,transparent 1px 3px)}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(var(--acc-rgb),.45);outline-offset:2px}button,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}a{color:var(--cyan);text-decoration:none}
 [hidden]{display:none!important}
