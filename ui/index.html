@@ -1428,12 +1428,16 @@ function renderSvcStrip(sv){
     if (!wslOn) return;
     dot(sd, o);
   });
-  // 2-spaltiges Grid (Topse, 19.12.): alle Quellen mit Status, max. 8 auf einen
-  // Blick, der Rest hinter "+N weitere anzeigen" (Safety-Net, sonst nicht noetig)
+  // 2-spaltiges Grid (Topse, 19.12.): nur aktive Dienste (LED an), max. 8 auf einen
+  // Blick, der Rest hinter "+N weitere anzeigen". Inaktive werden ausgeblendet.
   const strip = $("svcStrip"), more = $("svcMore");
   const items = Array.from(strip.children).filter(el => el.id !== "svcMore");
   const wslIds = {itWsl:1, itOdy:1, itWsx:1, itOll:1};
-  items.forEach(el => { el.hidden = !!(wslIds[el.id] && !wslOn); });   // Reset, damit die Ausklapp-Regel unten gilt
+  items.forEach(el => {
+    const sd = el.querySelector(".sd");
+    const active = !!sd && (sd.classList.contains("on") || sd.classList.contains("load"));
+    el.hidden = !active || !!(wslIds[el.id] && !wslOn);
+  });
   const shown = items.filter(el => !el.hidden);
   const rest = shown.slice(SVC_MAX);
   if (rest.length === 0) svcMoreOpen = false;   // nichts uebrig: Knopf klappt beim naechsten Mal wieder zu
