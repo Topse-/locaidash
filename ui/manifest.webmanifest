@@ -17,7 +17,7 @@
   "shortcuts": [
     {"name": "Chat", "short_name": "Chat", "url": "/?tab=chat",
      "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]},
-    {"name": "Engines", "short_name": "Engines", "url": "/?tab=engines",
+    {"name": "Steuerung", "short_name": "Steuerung", "url": "/?tab=steuerung",
      "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]},
     {"name": "Protokoll", "short_name": "Protokoll", "url": "/?tab=history",
      "icons": [{"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"}]}

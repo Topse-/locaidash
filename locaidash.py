@@ -135,10 +135,13 @@ CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odyss
 # WSL is an optional module (off by default): without wsl.enabled there are no wsl.exe/docker calls,
 # no WSL status rows and no "wsl --shutdown" in AI Full Stop.
 WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
-# Dashboard areas (home tabs) that can be hidden via "ui": {"hide": [...]} in config.json.
+# Dashboard areas (home tabs) that can be hidden via "ui": {"hide": [...] } in config.json.
 # Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
-UI_TABS = ("engines", "services", "chat", "history")
-UI_HIDE = [t for t in UI_TABS if t in set((CFG.get("ui") or {}).get("hide") or [])]
+# 19.12.: "engines" and "services" merged into "steuerung"; UI_HIDE_ALIAS keeps old
+# config values working (they map onto the merged tab).
+UI_TABS = ("steuerung", "chat", "history")
+UI_HIDE_ALIAS = {"engines": "steuerung", "services": "steuerung"}
+UI_HIDE = [t for t in UI_TABS if t in {UI_HIDE_ALIAS.get(h, h) for h in ((CFG.get("ui") or {}).get("hide") or []) if isinstance(h, str)}]
 SEARXNG_RESUME_TASK = str(CFG.get("searxng_resume_task", "") or "").strip()
 # SearXNG starts by itself when locAIdash starts (decision 16.12.): chat web search and tiles
 # expect it to run. The chat tab's ensure and the standby resume task stay as they are.
@@ -7199,7 +7202,11 @@ def sources_set_state(body: dict) -> dict:
 def ui_set_hide(body: dict) -> dict:
     """Admin: which dashboard areas (tabs) are hidden on the home page. Strictly validated against UI_TABS."""
     hide = body.get("hide")
-    if not isinstance(hide, list) or any(h not in UI_TABS for h in hide):
+    if not isinstance(hide, list):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    # old tab names (engines/services) map onto the merged "steuerung" tab (19.12.)
+    hide = [UI_HIDE_ALIAS.get(h, h) if isinstance(h, str) else h for h in hide]
+    if any(h not in UI_TABS for h in hide):
         return {"ok": False, "message": "Ungueltige Eingabe."}
     hide = [t for t in UI_TABS if t in set(hide)]
 
@@ -7509,8 +7516,8 @@ T = {
         "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Phone umschalten.",
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
-        "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Der Kopf mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
-        "set_hide_engines": "Engines", "set_hide_services": "Dienste", "set_hide_chat": "Chat",
+        "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Die linke Leiste mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
+        "set_hide_steuerung": "Steuerung", "set_hide_chat": "Chat",
         "set_hide_history": "Verlauf + Protokoll",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
@@ -7557,8 +7564,8 @@ T = {
         "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Admins can also switch the lock on the home screen and from a phone.",
         "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
-        "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The header with model, speed and AI Full Stop, and the messages, always stay visible.",
-        "set_hide_engines": "Engines", "set_hide_services": "Services", "set_hide_chat": "Chat",
+        "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The left rail with model, speed and AI Full Stop, and the messages, always stay visible.",
+        "set_hide_steuerung": "Controls", "set_hide_chat": "Chat",
         "set_hide_history": "History + Logs",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
@@ -7771,7 +7778,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
-            "set_hide_t", "set_hide_hint", "set_hide_engines", "set_hide_services",
+            "set_hide_t", "set_hide_hint", "set_hide_steuerung",
             "set_hide_chat", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
@@ -7796,7 +7803,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
               "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
               "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
-              "var HT=[['engines','set_hide_engines'],['services','set_hide_services'],['chat','set_hide_chat'],['history','set_hide_history']];"
+              "var HT=[['steuerung','set_hide_steuerung'],['chat','set_hide_chat'],['history','set_hide_history']];"
               "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
               "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
               "cb.addEventListener('change',async function(){var hs=[];Array.prototype.forEach.call(HB.querySelectorAll('input'),function(x){if(x.checked)hs.push(x.dataset.tab);});"

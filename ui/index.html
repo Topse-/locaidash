@@ -40,15 +40,19 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
  /* iPhone-Statusleiste (18.12.): black-translucent + Safe-Area, damit Inhalt und
     Knöpfe nicht unter Uhr/Akkuleiste oder Home-Indikator rutschen */
  padding:calc(8px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
-/* Kopf (16.12.): Brand + kompakte Dials + Modell-Held + Dienste-Leiste + Full Stop + ⚙ */
-header.top{margin-bottom:8px}
-.top-in{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:9px;flex:none}
+/* Layout (19.12., Topse): Desktop ab 1100px zweispaltig - links die Status-Leiste
+   (300px), rechts Tabs + Inhalt. Darunter gestapelt wie vorher (Phone bleibt). */
+.layout{display:block}
+.rail{display:flex;flex-direction:column;gap:12px;margin-bottom:12px;min-width:0}
+/* Leiste oben (19.12.): Brand + ⚙ klein rechts daneben */
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
 .brand h1{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
 .live{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:none;flex:none}
 .live.stale{background:var(--amber);box-shadow:none}
-/* Kopf-Ringe (17.12.):groessere Doppel-Ringe wie vorher - VRAM+RAM und GPU+CPU, dazu Temperatur und Watt */
-.hbands{display:flex;gap:16px;align-items:center;flex:none}
+.gear-sm{margin-left:auto;width:30px;height:30px;font-size:14px}
+/* Ringe (17.12.): Doppel-Ringe VRAM+RAM und GPU+CPU, dazu Temperatur und Watt.
+   Ab 1100px wachsen sie in der Leiste auf 120px (Mockup 19.12.). */
+.hbands{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center}
 .hband{display:flex;flex-direction:column;align-items:center;gap:3px}
 .hband .rw{position:relative;width:74px;height:74px}
 .hband svg{width:100%;height:100%;display:block}
@@ -62,27 +66,31 @@ header.top{margin-bottom:8px}
 .leg{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .leg i{width:7px;height:7px;border-radius:50%;flex:none}
 .leg b{color:var(--text);font-weight:700}
-/* min-width 200px (17.12.): der Name bricht nicht mitten im Wort um; die Leiste
-   weicht notigfalls auf eine zweite Zeile aus */
-.model-hero{display:flex;flex-direction:column;gap:2px;min-width:200px;flex:1}
+.model-hero{display:flex;flex-direction:column;gap:2px;min-width:200px}
 .model-name{font-size:16px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:7px;min-width:0}
 .model-name .dot{width:9px;height:9px;border-radius:50%;background:var(--cyan);flex:none}
 .model-hero.idle .dot{background:#3a4450}
 .model-name #modelName{min-width:0;word-break:break-word}
-/* align-self:flex-end (Topse, 17.12.): die Dienste chips sitzen auf der Zahlen-Reihe
-   unter den Ringen, nicht mehr mittig neben den Ringen */
-.svc-strip{display:flex;align-items:center;gap:5px;flex-wrap:wrap;align-self:flex-end}
-.svc-item{display:inline-flex;align-items:center;gap:4px;font-size:10px;color:var(--muted);border:1px solid var(--line2);border-radius:99px;padding:2px 7px;background:rgba(255,255,255,.04);white-space:nowrap}
-.svc-item .sd{width:6px;height:6px;border-radius:50%;flex:none;background:#3a4450}
+/* Quellen-Leiste (19.12.): zweispaltiges Raster in der Leiste - aktive Dienste,
+   max. 8 sichtbar, der Rest hinter "+N weitere anzeigen". */
+.svc-strip{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;align-items:center;min-width:0}
+.svc-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.svc-item .sd{width:7px;height:7px;border-radius:50%;flex:none;background:#3a4450}
 .svc-item .sd.on{background:var(--green)}
 .svc-item .sd.load{background:var(--amber);animation:pulse 1.6s ease-in-out infinite}
 .svc-item b{color:var(--text);font-weight:650}
-.svc-more{cursor:pointer;border-color:rgba(var(--acc-rgb),.35)}
-/* Vollbild-Chat (Topse, 17.12.): ein Schalter blendet Kopf, Reiter und Ueberschrift
+.svc-more{grid-column:1/-1;justify-self:start;margin-top:4px;min-height:26px;padding:0 10px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--muted);font-size:11.5px;cursor:pointer}
+.svc-more:hover{border-color:rgba(var(--acc-rgb),.45);color:var(--text)}
+/* System + Sicherung unten in der Leiste (19.12.). Auf Chat/Verlauf ausgeblendet. */
+.rail-sys{display:flex;flex-direction:column;gap:12px}
+body.chat-mode .rail-sys{display:none}
+.sys-card{border-color:rgba(var(--red-rgb),.3)}
+/* Vollbild-Chat (Topse, 17.12.): ein Schalter blendet Leiste, Reiter und Ueberschrift
    aus, der Chat fuellt den Bildschirm - auf Desktop wie am Phone. Esc oder der
    Schalter (dann X) beenden wieder. #msgWrap BLEIBT sichtbar: Sende-Fehler
    (msg()) laufen dort hindurch und duerfen nicht still verschluckt werden. */
-body.chat-full .top,body.chat-full #tabs,body.chat-full .banners{display:none}
+body.chat-full .rail,body.chat-full #tabs,body.chat-full .banners{display:none}
+body.chat-full .layout{display:block}
 body.chat-full .app{max-width:none;padding:0;margin:0}
 body.chat-full #pane-chat .sec-h{display:none}
 body.chat-full #pane-chat{height:100dvh}
@@ -138,11 +146,12 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 .svc-row .acts select{min-height:40px;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);padding:0 8px}
 .led{width:8px;height:8px;border-radius:50%;flex:none;background:#3a4450}.led.on{background:var(--green);box-shadow:none}
 .led.amber{background:var(--amber)}.svc-row .led{width:12px;height:12px}
-.power-zone{border:1px solid rgba(var(--red-rgb),.3);background:linear-gradient(180deg,rgba(var(--red-rgb),.08),rgba(18,24,33,.9));border-radius:var(--r);padding:12px}
-.power-zone p{font-size:11px;color:var(--muted);margin-bottom:8px}
-.power-btns{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
-.power-btns .btn{flex-direction:column;min-height:54px;gap:2px;font-size:12px;white-space:normal;text-align:center}
+/* System-Block in der Leiste (19.12.): Volldrive-Knopf oben, dann die Aktionen
+   untereinander - auf 300px war die 3er-Reihe zu eng. */
+.power-btns{display:grid;grid-template-columns:1fr;gap:6px}
+.power-btns .btn{flex-direction:column;min-height:48px;gap:2px;font-size:13px;white-space:normal;text-align:center}
 .power-btns .btn small{font-weight:500;font-size:10px;color:var(--muted)}
+.rail-sys .fs{width:100%;min-height:40px;margin-bottom:8px}
 .logs{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:11px;line-height:1.5;color:var(--text);background:var(--bg);border-radius:var(--r);padding:8px 10px;border:1px solid var(--line2);max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .logbar{display:flex;gap:6px;margin-bottom:6px}.logbar select{flex:1;min-height:40px;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);padding:0 10px;min-width:0}
 .last{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line}
@@ -152,7 +161,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
 .wol{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5}.wol strong{color:var(--text)}
-.bk{margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)}.bk .btn{width:100%}
+.bk .btn{width:100%}
 .bk-txt{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line;font-variant-numeric:tabular-nums}
 .dlg-wrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
 .dlg{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
@@ -367,7 +376,8 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
 .print-title{font-size:17px;font-weight:750;margin:2px 0 8px}
 /* print view: the "Drucken" button adds .printing-chat to <body>, then only the chat text prints (light theme) */
 @media print{
-  body.printing-chat header.top,body.printing-chat .banners,body.printing-chat .tabs,body.printing-chat .foot,body.printing-chat #msg{display:none!important}
+  body.printing-chat .rail,body.printing-chat .banners,body.printing-chat .tabs,body.printing-chat .foot,body.printing-chat #msg{display:none!important}
+  body.printing-chat .layout{display:block}
   body.printing-chat #pane-chat .sec-h,body.printing-chat #pane-chat .chat-sel-row,body.printing-chat #pane-chat .chat-stats,body.printing-chat #pane-chat .chat-acts,body.printing-chat #pane-chat .chat-acts,body.printing-chat #pane-chat .chat-regen-row,body.printing-chat #pane-chat .chat-folge-row,body.printing-chat #pane-chat .chat-input-wrap,body.printing-chat #pane-chat #chatSys,body.printing-chat #pane-chat #chatSysDefBox,body.printing-chat #pane-chat .chat-doc-chip,body.printing-chat #pane-chat #chatWebHint,body.printing-chat #pane-chat .chat-empty{display:none!important}
   body.printing-chat{background:#fff}
   body.printing-chat .app{max-width:none;padding:0;margin:0}
@@ -392,9 +402,16 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
  .app{max-width:1080px}
  .tab{flex:none}
  .foot{display:none}
+ /* 19.12. Umbau: linke Status-Leiste (300px, sticky) + Inhalt rechts. */
+ .layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+ .rail{position:sticky;top:8px;margin-bottom:0;max-height:calc(100vh - 16px);overflow-y:auto;scrollbar-width:thin}
+ .hband .rw{width:120px;height:120px}
+ .hband .ctr b{font-size:20px}
+ .hband .ctr span{font-size:9px}
 }
-/* Display menu (16.12.): theme switch for palette (Ember/Neon) and shape (sharp/round) */
-.menu{position:fixed;top:56px;right:16px;z-index:60;width:250px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;box-shadow:0 14px 44px rgba(0,0,0,.5)}
+/* Display menu (16.12.): theme switch for palette (Ember/Neon) and shape (sharp/round).
+   19.12.: the gear sits top-left in the rail now, so the menu anchors to the left too. */
+.menu{position:fixed;top:56px;left:12px;z-index:60;width:250px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;box-shadow:0 14px 44px rgba(0,0,0,.5)}
 .menu h4{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
 .menu .grp{margin-bottom:12px}
 .menu .grp:last-child{margin-bottom:0}
@@ -420,10 +437,10 @@ a.menu-item{text-decoration:none}
 }catch(e){}})();
 </script>
 <div class="app">
-  <header class="top">
-    <div class="top-in">
-      <div class="brand"><span class="live" id="live" title=""></span><h1>locAIdash</h1></div>
-      <div class="hbands">
+<div class="layout" id="layout">
+<aside class="rail" id="rail">
+  <div class="brand"><span class="live" id="live" title=""></span><h1>locAIdash</h1><button class="gear gear-sm" id="gearBtn" type="button" data-i18n-title="gear_open">⚙</button></div>
+  <div class="hbands">
         <div class="hband">
           <div class="rw">
             <svg viewBox="0 0 120 120" aria-hidden="true">
@@ -475,10 +492,37 @@ a.menu-item{text-decoration:none}
         <span class="svc-item svc-wsl" id="itOll" hidden><i class="sd" id="sdOll"></i>WSL Ollama</span>
         <button class="svc-item svc-more" id="svcMore" type="button" hidden>+0</button>
       </div>
+  <!-- System + Sicherung unten in der Leiste (19.12., Topse): AI Full Stop oben,
+       dann die Aktionen untereinander. Auf Chat/Verlauf blendet chat-mode sie aus. -->
+  <div class="rail-sys" id="railSys" data-admin="1">
+    <div class="card sys-card">
+      <div class="sec-h"><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span></div>
       <button class="fs" type="button" data-act="stop_all" data-dlg="fsDlg" data-i18n-title="stop_hint">AI Full Stop</button>
-      <button class="gear" id="gearBtn" type="button" data-i18n-title="gear_open">⚙</button>
+      <details class="help-fold">
+        <summary data-i18n="fold_power">Was die Aktionen tun</summary>
+        <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
+      </details>
+      <div class="power-btns">
+        <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="sd_delay">in 30 s</small></button>
+        <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
+        <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
+      </div>
+      <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
+      <div class="wol" id="wol">
+        <details class="help-fold">
+          <summary data-i18n="wol_t">Standby-Tipp</summary>
+          <p data-i18n="wol_txt">Standby statt Herunterfahren: Verbrauch fast null, startet sofort — geladene Modelle sind direkt einsatzbereit. Nach einem echten Herunterfahren weckst du den PC per Wake-on-LAN (z. B. Router-App).</p>
+        </details>
+      </div>
     </div>
-  </header>
+    <div class="card bk" id="bkCard" hidden>
+      <div class="sec-h"><span data-i18n="bk_t">Sicherung</span> <span class="pill" id="bkPill">–</span></div>
+      <div class="bk-txt" id="bkTxt"></div>
+      <button class="btn btn-cyan" type="button" id="bkBtn" data-i18n="bk_btn">Sicherung starten</button>
+    </div>
+  </div>
+</aside>
+<main class="main">
 
   <div class="banners">
     <div class="banner b-warn" id="vramWarn" hidden>
@@ -502,14 +546,15 @@ a.menu-item{text-decoration:none}
 
   <div id="msgWrap"><div class="banner b-info" id="msg" hidden></div></div>
 
+  <!-- 19.12. (Topse): Engines + Dienste auf einer Seite ("Steuerung"), dazu Chat
+       und Verlauf + Protokoll. Der System-Block lebt in der linken Leiste. -->
   <nav class="tabs" id="tabs" aria-label="Bereiche">
-    <button class="tab" type="button" data-tab="engines" data-i18n="tab_engines">Engines</button>
-    <button class="tab" type="button" data-tab="services" data-i18n="tab_services">Dienste</button>
+    <button class="tab" type="button" data-tab="steuerung" data-i18n="tab_steuerung">Steuerung</button>
     <button class="tab" type="button" data-tab="chat" data-i18n="tab_chat">Chat</button>
     <button class="tab" type="button" data-tab="history" data-i18n="tab_history">Verlauf + Protokoll</button>
   </nav>
 
-  <section class="pane" id="pane-engines">
+  <section class="pane" id="pane-steuerung">
     <div class="card">
       <div class="sec-h"><span data-i18n="engines">AI-Engines</span> <span class="hint" id="hEngines"></span></div>
       <div class="picker" id="picker">
@@ -542,9 +587,6 @@ a.menu-item{text-decoration:none}
         </div>
       </div>
     </div>
-  </section>
-
-  <section class="pane" id="pane-services">
     <div class="card">
       <div class="sec-h"><span data-i18n="services">Dienste</span> <span class="hint" id="hServices"></span></div>
       <div class="svc-row" id="rowOwui"><i class="led" id="dOwui"></i><div class="name">Open WebUI<small id="tOwui"></small></div>
@@ -578,33 +620,6 @@ a.menu-item{text-decoration:none}
           <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
           <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
         </div></div>
-    </div>
-
-    <div class="card" data-admin="1">
-      <div class="sec-h"><span data-i18n="system">System</span> <span class="hint" data-i18n="confirm_needed">Bestätigung nötig</span></div>
-      <div class="power-zone">
-        <details class="help-fold">
-          <summary data-i18n="fold_power">Was die Aktionen tun</summary>
-          <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
-        </details>
-        <div class="power-btns">
-          <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="sd_delay">in 30 s</small></button>
-          <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
-          <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
-        </div>
-        <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
-      </div>
-      <div class="wol" id="wol">
-        <details class="help-fold">
-          <summary data-i18n="wol_t">Standby-Tipp</summary>
-          <p data-i18n="wol_txt">Standby statt Herunterfahren: Verbrauch fast null, startet sofort — geladene Modelle sind direkt einsatzbereit. Nach einem echten Herunterfahren weckst du den PC per Wake-on-LAN (z. B. Router-App).</p>
-        </details>
-      </div>
-      <div class="bk" id="bkCard" hidden>
-        <div class="engine-h"><h3 data-i18n="bk_t">Sicherung</h3><span class="pill" id="bkPill">–</span></div>
-        <div class="bk-txt" id="bkTxt"></div>
-        <button class="btn btn-cyan" type="button" id="bkBtn" data-i18n="bk_btn">Sicherung starten</button>
-      </div>
     </div>
   </section>
 
@@ -677,7 +692,7 @@ a.menu-item{text-decoration:none}
       <div class="lock" id="chatDisabled" hidden data-i18n="chat_disabled">Chat ist auf diesem Gerät nicht freigegeben.</div>
       <div class="chat-empty" id="chatEmpty" hidden>
         <p data-i18n="no_model">Kein Modell geladen</p>
-        <button class="btn btn-cyan" type="button" id="chatToEngines" data-i18n="chat_to_engines">Zu Engines</button>
+        <button class="btn btn-cyan" type="button" id="chatToEngines" data-i18n="chat_to_engines">Zur Steuerung</button>
       </div>
       <h2 id="chatPrintTitle" class="print-title" hidden></h2>
       <div class="chatlog" id="chatLog" role="log" aria-live="polite"></div>
@@ -750,6 +765,8 @@ a.menu-item{text-decoration:none}
     </div>
   </section>
   <div class="foot" id="foot"></div>
+  </main>
+</div>
 </div>
 <!-- All-chats picker ("Mehr"), opened from the chat tab row -->
 <div class="dlg-wrap" id="chatMoreWrap" hidden>
@@ -1043,10 +1060,10 @@ const I18N = {
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
   history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen.",
-  tab_engines:"Engines",tab_services:"Dienste",tab_chat:"Chat",tab_history:"Verlauf + Protokoll",
+  tab_steuerung:"Steuerung",tab_chat:"Chat",tab_history:"Verlauf + Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
-  chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_rag_on:"RAG",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_rag_only:"Nur aus der Bibliothek antworten",chat_quellen:"Antworten mit Quellenangabe",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zu Engines",chat_refresh:"Mit anderen Geräten synchronisieren",chat_pin:"Anheften",chat_unpin:"Losheften",chat_ctx_n:"{n} Nachrichten",
+  chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_rag_on:"RAG",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_rag_only:"Nur aus der Bibliothek antworten",chat_quellen:"Antworten mit Quellenangabe",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zur Steuerung",chat_refresh:"Mit anderen Geräten synchronisieren",chat_pin:"Anheften",chat_unpin:"Losheften",chat_ctx_n:"{n} Nachrichten",
   chat_disabled:"Chat ist auf diesem Gerät nicht freigegeben. Ein Admin kann es am PC unter „Geräte“ erlauben.",
   chat_busy:"Belegt: Es läuft schon eine Antwort. Warte kurz oder stoppe sie.",
   chat_think:"Denken",chat_mem:"Memory",chat_sum:"Zusammenfassen",chat_continue:"Weiter",chat_regen:"Neu generieren",chat_sum_note:"Zusammenfassung",chat_stopped:"(gestoppt)",
@@ -1120,7 +1137,7 @@ const I18N = {
     chat_rag_doc_del_q:"Dokument „{name}“ löschen? Datei und Index-Einträge werden entfernt.",
     chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
     chat_rag_sum:"Bibliothek: {n} Dokumente · {mb} MB",
-   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",svc_more_title:"Weitere aktive Dienste einblenden",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
+   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -1177,10 +1194,10 @@ const I18N = {
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
   history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired.",
-  tab_engines:"Engines",tab_services:"Services",tab_chat:"Chat",tab_history:"History + Logs",
+  tab_steuerung:"Controls",tab_chat:"Chat",tab_history:"History + Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
-  chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_rag_on:"RAG",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_rag_only:"Answer from library only",chat_quellen:"Cite sources",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to engines",chat_refresh:"Sync with other devices",chat_pin:"Pin",chat_unpin:"Unpin",chat_ctx_n:"{n} messages",
+  chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_rag_on:"RAG",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_rag_only:"Answer from library only",chat_quellen:"Cite sources",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to controls",chat_refresh:"Sync with other devices",chat_pin:"Pin",chat_unpin:"Unpin",chat_ctx_n:"{n} messages",
   chat_disabled:"Chat is not enabled on this device. An admin can enable it on the PC under “Devices”.",
   chat_busy:"Busy: an answer is already running. Wait a moment or stop it.",
   chat_think:"Thinking",chat_mem:"Memory",chat_sum:"Summarize",chat_continue:"Continue",chat_regen:"Regenerate",chat_sum_note:"Summary",chat_stopped:"(stopped)",
@@ -1254,7 +1271,7 @@ const I18N = {
     chat_rag_doc_del_q:"Delete document “{name}”? The file and its index entries will be removed.",
     chat_rag_doc_rename_ph:"New name for this document:",
     chat_rag_sum:"Library: {n} documents · {mb} MB",
-   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Account",svc_more_title:"Show more active services",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
+   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
  };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -1395,8 +1412,10 @@ function renderS(s){
   $("hServices").textContent = t("n_running", {n});
 }
 let svcMoreOpen = false, lastSvc = null;
+const SVC_MAX = 8;   // Quellen auf einen Blick (Topse, 19.12.); der Rest kommt per Knopf
 function renderSvcStrip(sv){
-  // Kopf-Dienstleister-Leiste (16.12.): Anzeige allein - die Bedienung bleibt im Dienste-Reiter
+  // Quellen-Leiste in der linken Leiste (19.12.): Anzeige allein - die Bedienung
+  // bleibt im Bereich "Steuerung". Jeder Punkt zeigt seinen Status per LED.
   const dot = (id, o, mayLoad) => { const el = $(id); if (!el) return;
     el.className = o && o.up ? ((mayLoad && o.loading) ? "sd load" : "sd on") : "sd";
     el.title = o && o.up ? ((mayLoad && o.loading) ? t("loading") : t("running")) : t("stopped"); };
@@ -1409,24 +1428,18 @@ function renderSvcStrip(sv){
     if (!wslOn) return;
     dot(sd, o);
   });
-  // Leiste (Topse, 17.12.): inaktive Dienste bleiben ganz versteckt; von den
-  // aktiven sind max. 4 sichtbar, der Rest per "+N" einblendbar
+  // 2-spaltiges Grid (Topse, 19.12.): alle Quellen mit Status, max. 8 auf einen
+  // Blick, der Rest hinter "+N weitere anzeigen" (Safety-Net, sonst nicht noetig)
   const strip = $("svcStrip"), more = $("svcMore");
   const items = Array.from(strip.children).filter(el => el.id !== "svcMore");
   const wslIds = {itWsl:1, itOdy:1, itWsx:1, itOll:1};
-  items.forEach(el => {
-    el.hidden = true;
-    const sd = el.querySelector(".sd");
-    if (wslIds[el.id] && !wslOn) return;
-    if (sd && (sd.classList.contains("on") || sd.classList.contains("load"))) el.hidden = false;
-  });
+  items.forEach(el => { el.hidden = !!(wslIds[el.id] && !wslOn); });   // Reset, damit die Ausklapp-Regel unten gilt
   const shown = items.filter(el => !el.hidden);
-  const rest = shown.slice(4);
-  if (rest.length === 0) svcMoreOpen = false;   // nichts uebrig: "+N" klappt beim naechsten Mal wieder zu
+  const rest = shown.slice(SVC_MAX);
+  if (rest.length === 0) svcMoreOpen = false;   // nichts uebrig: Knopf klappt beim naechsten Mal wieder zu
   if (svcMoreOpen) rest.forEach(el => { el.hidden = false; });
   more.hidden = rest.length === 0;
-  more.textContent = (svcMoreOpen ? "−" : "+") + rest.length;
-  more.title = svcMoreOpen ? t("theme_close") : t("svc_more_title");
+  more.textContent = svcMoreOpen ? t("svc_more_less") : t("svc_more_show", {n: rest.length});
   lastSvc = sv;
 }
 function renderLogs(){
@@ -1756,23 +1769,29 @@ $("speedBtn").addEventListener("click", async () => {
 $("logoutBtn").addEventListener("click", async () => { try { await api("/logout", {}); } catch(e) {} location.href = "/login"; });
 // tabs: one area at a time; the last used tab is remembered (localStorage aib_tab).
 // Areas hidden via config.json ("ui": {"hide"}) disappear here; if all are hidden, only the hero remains.
-const TABS = ["engines", "services", "chat", "history"];
-const HIDDEN = new Set(BOOT.ui_hide || []);
+// 19.12.: "engines" und "services" sind zu "steuerung" verschmolzen; TAB_ALIAS haelt
+// alte localStorage-Werte, ?tab=-Links und Manifest-Verknuepfungen lauffaehig.
+const TABS = ["steuerung", "chat", "history"];
+const TAB_ALIAS = {engines: "steuerung", services: "steuerung"};
+const HIDDEN = new Set((BOOT.ui_hide || []).map(x => TAB_ALIAS[x] || x));
 const VISIBLE = TABS.filter(t => !HIDDEN.has(t));
 document.querySelectorAll(".tab").forEach(b => { if (HIDDEN.has(b.dataset.tab)) b.hidden = true; });
 $("tabs").hidden = VISIBLE.length === 0;
 if (!VISIBLE.length) document.querySelectorAll(".pane").forEach(p => p.hidden = true);
 function showTab(id){
+  id = TAB_ALIAS[id] || id;
   if (VISIBLE.indexOf(id) < 0) id = VISIBLE[0];
   if (!id) return;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === id));
   document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== "pane-" + id);
+  // Chat/Verlauf: System + Sicherung verschwinden aus der Leiste (body.chat-mode, 19.12.)
+  document.body.classList.toggle("chat-mode", id !== "steuerung");
   try { localStorage.setItem("aib_tab", id); } catch(e) {}
   if (id === "history" && !logsData) loadLogs();
   if (id === "chat" && typeof chatInit === "function") { chatInit(); chatVisionUpdate(); }   // chat tab: lazy init (defined by the chat block)
 }
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
-$("chatToEngines").addEventListener("click", () => showTab("engines"));
+$("chatToEngines").addEventListener("click", () => showTab("steuerung"));
 if (BOOT.local) $("devLink").hidden = false;
 // role: hide controls the server would refuse anyway (the server checks every request)
 const ALLOWED = new Set(BOOT.allowed || []);
@@ -4356,9 +4375,10 @@ if (gearBtnEl && gearMenuEl){
 $("svcMore").addEventListener("click", () => { svcMoreOpen = !svcMoreOpen; if (lastSvc) renderSvcStrip(lastSvc); });
 applyTheme();
 $("foot").textContent = "locAIdash · " + (BOOT.local ? "localhost" : "LAN/VPN");
-let t0 = "engines"; try { t0 = localStorage.getItem("aib_tab") || "engines"; } catch(e) {}
-// Manifest-Verknüpfungen (18.12.): /?tab=chat usw. öffnet direkt den passenden Reiter
-try { const qtab = new URLSearchParams(location.search).get("tab"); if (qtab && TABS.indexOf(qtab) >= 0) t0 = qtab; } catch(e) {}
+let t0 = "steuerung"; try { t0 = localStorage.getItem("aib_tab") || "steuerung"; } catch(e) {}
+// Manifest-Verknüpfungen (18.12.): /?tab=chat usw. öffnet direkt den passenden Reiter.
+// Alte Namen (engines/services) mappt TAB_ALIAS seit 19.12. auf "steuerung".
+try { const qtab = new URLSearchParams(location.search).get("tab"); if (qtab && (TABS.indexOf(qtab) >= 0 || TAB_ALIAS[qtab])) t0 = qtab; } catch(e) {}
 showTab(t0); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/", updateViaCache: "none"}).then(reg => {

@@ -290,26 +290,33 @@ class T(unittest.TestCase):
         self.assertEqual(cfg["password_file"], CFG["password_file"])   # rest of the file untouched
 
     def test_ui_hide(self):
-        # strict validation against the fixed tab list
+        # strict validation against the fixed tab list (19.12.: steuerung/chat/history)
         self.assertFalse(L.ui_set_hide({"hide": ["evil"]})["ok"])
         self.assertFalse(L.ui_set_hide({"hide": "history"})["ok"])
         self.assertFalse(L.ui_set_hide({})["ok"])
         # valid: normalized to the fixed order, written to config.json, state and BOOT updated
-        r = L.ui_set_hide({"hide": ["history", "engines", "history"]})
+        r = L.ui_set_hide({"hide": ["history", "steuerung", "history"]})
         self.assertTrue(r["ok"], r)
-        self.assertEqual(L.UI_HIDE, ["engines", "history"])
+        self.assertEqual(L.UI_HIDE, ["steuerung", "history"])
         cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
-        self.assertEqual(cfg["ui"]["hide"], ["engines", "history"])
-        self.assertIn('"ui_hide": ["engines", "history"]', L.main_page("n", "c", True, "127.0.0.1"))
-        self.assertIn('"ui_hide": ["engines", "history"]', json.dumps(L.sources_payload(False)))
-        # the settings page has the "Bereiche" card with all four areas
+        self.assertEqual(cfg["ui"]["hide"], ["steuerung", "history"])
+        self.assertIn('"ui_hide": ["steuerung", "history"]', L.main_page("n", "c", True, "127.0.0.1"))
+        self.assertIn('"ui_hide": ["steuerung", "history"]', json.dumps(L.sources_payload(False)))
+        # old tab names (engines/services, merged into "steuerung" on 19.12.) stay accepted
+        self.assertEqual(L.UI_HIDE_ALIAS, {"engines": "steuerung", "services": "steuerung"})
+        r = L.ui_set_hide({"hide": ["engines", "services"]})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(L.UI_HIDE, ["steuerung"])
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["ui"]["hide"], ["steuerung"])
+        # the settings page has the "Bereiche" card with the three areas
         s = L.settings_page("de", "n", "c", True)
         self.assertIn('id="hidebox"', s)
-        for k in ("set_hide_engines", "set_hide_services", "set_hide_chat", "set_hide_history"):
+        for k in ("set_hide_steuerung", "set_hide_chat", "set_hide_history"):
             self.assertIn(k, s)
-        # the home page hides hidden tabs via BOOT.ui_hide; all hidden -> only the hero
+        # the home page hides hidden tabs via BOOT.ui_hide (old names mapped); all hidden -> only the hero
         home = L.main_page("n", "c", True, "127.0.0.1")
-        self.assertIn("new Set(BOOT.ui_hide", home)
+        self.assertIn("new Set((BOOT.ui_hide", home)
         self.assertIn('if (!VISIBLE.length) document.querySelectorAll(".pane").forEach(p => p.hidden = true);', home)
         # empty list clears everything again
         self.assertTrue(L.ui_set_hide({"hide": []})["ok"])
@@ -365,15 +372,17 @@ class T(unittest.TestCase):
             self.assertIn('id="lockBar"', html)
             self.assertNotIn('id="lockBar" data-admin', html)
 
-    def test_home_uses_four_tabs(self):
-        """16.12. redesign: four tabs (Engines, Dienste, Chat, Verlauf+Protokoll).
-        Übersicht is gone; Protokoll merged into the history tab."""
+    def test_home_uses_three_tabs(self):
+        """19.12. layout: three tabs (Steuerung, Chat, Verlauf+Protokoll) next to the left
+        rail. Engines + Dienste merged into "steuerung"; the system block lives in the rail."""
         html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
         self.assertIn('class="tabs"', html)
-        for tab in ("engines", "services", "chat", "history"):
+        for tab in ("steuerung", "chat", "history"):
             self.assertIn('data-tab="%s"' % tab, html, tab)
             self.assertIn('id="pane-%s"' % tab, html, tab)
-        # the old overview and standalone logs tabs are gone
+        # the old four-tab names are gone from the tab row
+        self.assertNotIn('data-tab="engines"', html)
+        self.assertNotIn('data-tab="services"', html)
         self.assertNotIn('data-tab="overview"', html)
         self.assertNotIn('data-tab="logs"', html)
         # the last used tab is remembered; logs load lazily with the history tab
@@ -386,6 +395,16 @@ class T(unittest.TestCase):
         hist = html[html.index('id="pane-history"'):html.index('id="foot"')]
         self.assertIn('id="logBox" data-admin="1"', hist)
         self.assertIn('id="caDl"', hist)
+        # 19.12.: system block (AI Full Stop first) + backup live in the left rail,
+        # and chat/history hide them via body.chat-mode
+        rail = html[html.index('id="rail"'):html.index("</aside>")]
+        self.assertIn('id="railSys"', rail)
+        self.assertIn('class="fs"', rail)
+        self.assertIn('id="bkCard"', rail)
+        self.assertIn("body.chat-mode .rail-sys{display:none}", html)
+        # old tab values in localStorage / ?tab= links map onto "steuerung"
+        self.assertIn('const TAB_ALIAS = {engines: "steuerung", services: "steuerung"};', html)
+        self.assertIn('document.body.classList.toggle("chat-mode", id !== "steuerung");', html)
 
     def test_fullstop_button_is_muted(self):
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
@@ -5795,7 +5814,7 @@ class Pwa(unittest.TestCase):
         man = json.loads((self.ROOT / "ui" / "manifest.webmanifest").read_text(encoding="utf-8"))
         urls = {s.get("url") for s in man.get("shortcuts", [])}
         self.assertIn("/?tab=chat", urls)
-        self.assertIn("/?tab=engines", urls)
+        self.assertIn("/?tab=steuerung", urls)   # 19.12.: war vorher /?tab=engines
         self.assertIn("/?tab=history", urls)
 
     def test_ui_hooks(self):
