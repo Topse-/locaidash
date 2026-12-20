@@ -6139,6 +6139,229 @@ class ManageHttp(unittest.TestCase):
         next_stored = L.chat_load(next_chat["id"])
         self.assertEqual(next_stored["messages"][-1]["content"], "Neu ")
 
+    def test_chat_stop_with_run_id_rejects_stale_stop(self):
+        tok, sess, s = self._dev("admin", "PC-Admin")
+        event = threading.Event()
+        run = {"event": event, "owner": s["device"], "role": "admin",
+               "active": True, "run_id": "neu"}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        st, data = self._post_json("/api/chat/stop", {"run_id": "alt"}, sess, s, tok)
+        self.assertEqual(st, 409, data)
+        self.assertEqual(json.loads(data)["code"], "stale_run")
+        self.assertFalse(event.is_set())
+
+        st, data = self._post_json("/api/chat/stop", {"run_id": "neu"}, sess, s, tok)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(event.is_set())
+
+    def test_chat_doc_extract_stop_skips_ocr_fallback(self):
+        saved_pdf, saved_ocr = L._pdf_text, L._chat_scan_ocr
+        self.addCleanup(setattr, L, "_pdf_text", saved_pdf)
+        self.addCleanup(setattr, L, "_chat_scan_ocr", saved_ocr)
+        stopped = threading.Event()
+        ocr_calls = []
+        payload = base64.b64encode(b"pdf").decode()
+
+        def pdf_stop(raw):
+            stopped.set()
+            return ""
+
+        L._pdf_text = pdf_stop
+        L._chat_scan_ocr = lambda raw: ocr_calls.append("ocr") or "Text"
+        text, err = L.chat_doc_extract("scan.pdf", payload, stop_check=stopped.is_set)
+        self.assertEqual((text, err), ("", None))
+        self.assertEqual(ocr_calls, [])
+
+        # Auch ein Stopp waehrend OCR verwirft das spaete Ergebnis.
+        stopped.clear()
+        L._pdf_text = lambda raw: ""
+
+        def ocr_stop(raw):
+            ocr_calls.append("ocr")
+            stopped.set()
+            return "Text"
+
+        L._chat_scan_ocr = ocr_stop
+        text, err = L.chat_doc_extract("scan.pdf", payload, stop_check=stopped.is_set)
+        self.assertEqual((text, err), ("", None))
+        self.assertEqual(ocr_calls, ["ocr"])
+
+    def test_chat_websearch_stop_skips_fallback(self):
+        saved_search = L._searxng_search
+        self.addCleanup(setattr, L, "_searxng_search", saved_search)
+        stopped = threading.Event()
+        calls = []
+
+        def search(q, extra):
+            calls.append(extra)
+            stopped.set()
+            return [], None
+
+        L._searxng_search = search
+        hits, _err = L.chat_websearch("heute", stop_check=stopped.is_set)
+        self.assertEqual(hits, [])
+        self.assertEqual(len(calls), 1)
+
+    def test_rag_search_stop_skips_vector_read(self):
+        saved_ready, saved_run = L.rag_helper_ready, L.rag_helper_run
+        saved_read = L.rag_read_vecs
+        self.addCleanup(setattr, L, "rag_helper_ready", saved_ready)
+        self.addCleanup(setattr, L, "rag_helper_run", saved_run)
+        self.addCleanup(setattr, L, "rag_read_vecs", saved_read)
+        stopped = threading.Event()
+        reads = []
+        L.rag_helper_ready = lambda: True
+
+        def run(_args):
+            stopped.set()
+            return {"ok": True}
+
+        L.rag_helper_run = run
+        L.rag_read_vecs = lambda path: reads.append(path) or (0, [])
+        docs = [{"id": 1, "name": "d.txt"}]
+        self.assertEqual(L.rag_search("frage", docs, stop_check=stopped.is_set), [])
+        self.assertEqual(reads, [])
+
+    def test_final_save_error_is_reported(self):
+        _eng, base = self._fake_engine(["Antwort"], pause=0.01)
+        self._engine_mock(base)
+        chat = L.chat_new("Save error", "frage")
+        L.chat_save(chat)
+        tok, sess, s = self._dev("admin", "PC-Admin")
+        original_save = L.chat_save
+        self.addCleanup(setattr, L, "chat_save", original_save)
+
+        def fail_save(_chat):
+            raise OSError("save failed")
+
+        L.chat_save = fail_save
+        st, data = self._post_json("/api/chat/send",
+                                   {"chat_id": chat["id"], "message": "Hi", "rag": False},
+                                   sess, s, tok)
+        self.assertEqual(st, 200, data)
+        self.assertIn(b'"type": "error"', data)
+        self.assertIn(b"OSError", data)
+        self.assertNotIn(b'"type": "done"', data)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "error", job)
+        self.assertEqual(job["error"], "OSError", job)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+        with L.CHAT_RUN_LOCK:
+            self.assertIsNone(L.CHAT_RUN)
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        L.CHAT_LOCK.release()
+
+    def test_early_chat_validation_releases_run_lock(self):
+        tok, sess, s = self._dev("admin", "PC-Admin")
+        st, data = self._post_json("/api/chat/send", {"message": ""}, sess, s, tok)
+        self.assertEqual(st, 400, data)
+        self.assertIsNone(self._job())
+        with L.CHAT_RUN_LOCK:
+            self.assertIsNone(L.CHAT_RUN)
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        L.CHAT_LOCK.release()
+
+    def test_chat_stop_normalizes_long_run_id_like_send(self):
+        tok, sess, s = self._dev("admin", "PC-Admin")
+        original = "x" * 140
+        normalized = original[:128]
+        self.assertEqual(L._chat_normalize_run_id("  " + original + "  "), normalized)
+        event = threading.Event()
+        run = {"event": event, "owner": s["device"], "role": "admin",
+               "active": True, "run_id": normalized}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        st, data = self._post_json("/api/chat/stop", {"run_id": original}, sess, s, tok)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(event.is_set())
+
+    def test_stop_after_last_check_without_save_discards_run(self):
+        # Eine leere Admin-Antwort hat keinen Speicherblock. Der Test pausiert
+        # gerade nach der letzten Stopp-Pruefung und vor dem finalen done.
+        _eng, base = self._fake_engine([""], pause=0.01)
+        self._engine_mock(base)
+        chat = L.chat_new("Late stop without save", "frage")
+        L.chat_save(chat)
+        tok, sess, s = self._dev("admin", "PC-Admin")
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        original_speed = L._chat_speed
+        self.addCleanup(setattr, L, "_chat_speed", original_speed)
+
+        def blocked_speed(*args):
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError("speed check was not released")
+            return original_speed(*args)
+
+        L._chat_speed = blocked_speed
+        result = {}
+
+        def run():
+            c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+            try:
+                h = self._hdr(sess, s, tok)
+                h["Content-Type"] = "application/json"
+                h["X-Test-Client-IP"] = "192.168.1.20"
+                c.request("POST", "/api/chat/send", json.dumps(
+                    {"chat_id": chat["id"], "message": "Hi", "rag": False}), h)
+                response = c.getresponse()
+                result["data"] = response.read()
+            except Exception as e:
+                result["error"] = e
+            finally:
+                c.close()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Der finale Lauf wurde nicht pausiert")
+        st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+        self.assertEqual(st, 200, data)
+        release.set()
+        t.join(10)
+        self.assertFalse(t.is_alive())
+        self.assertNotIn("error", result)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        self.assertNotIn(b'"type": "done"', result.get("data", b""))
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+
+    def test_summary_save_error_is_reported(self):
+        _eng, base = self._fake_engine(["Antwort"], pause=0.01)
+        self._engine_mock(base)
+        chat = L.chat_new("Summary save error", "frage")
+        chat["messages"] = [
+            {"role": "user" if i % 2 == 0 else "assistant", "content": f"frage {i}"}
+            for i in range(34)
+        ]
+        L.chat_save(chat)
+        self.addCleanup(setattr, L, "chat_summarize", L.chat_summarize)
+        self.addCleanup(setattr, L, "chat_apply_summary", L.chat_apply_summary)
+        L.chat_summarize = lambda *a, **k: "ZUSAMMENFASSUNG"
+
+        def fail_apply(*a, **k):
+            raise OSError("summary save failed")
+
+        L.chat_apply_summary = fail_apply
+        tok, sess, s = self._dev("admin", "PC-Admin")
+        st, data = self._post_json("/api/chat/send",
+                                   {"chat_id": chat["id"], "message": "Hi", "rag": False},
+                                   sess, s, tok)
+        self.assertEqual(st, 200, data)
+        self.assertIn(b'"type": "error"', data)
+        self.assertIn(b"OSError", data)
+        self.assertNotIn(b'"type": "done"', data)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "error", job)
+        self.assertEqual(job["error"], "OSError", job)
+        self.assertEqual(len(L.chat_load(chat["id"])["messages"]), 34)
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        L.CHAT_LOCK.release()
+
 
 class RagHttp(unittest.TestCase):
     """RAG endpoints over in-process HTTP (plan slice T3, 16.12.): admin upload /
@@ -6950,6 +7173,22 @@ class ChatAutoSummary(unittest.TestCase):
         self.assertTrue((L.CHAT_DIR / cid / "chat.txt").exists())
         # a second run has nothing old left
         self.assertFalse(L.chat_apply_summary(back, "nochmal"))
+
+    def test_apply_summary_save_error_keeps_original_chat(self):
+        chat = {"id": "test_summary_save_error", "title": "T", "messages": self._msgs(12)}
+        before = json.dumps(chat["messages"], sort_keys=True)
+        run = {"event": threading.Event()}
+        self.addCleanup(setattr, L, "chat_save", L.chat_save)
+
+        def fail_save(_chat):
+            raise OSError("no save")
+
+        L.chat_save = fail_save
+        with self.assertRaises(OSError):
+            L.chat_apply_summary(chat, "ZUSAMMENFASSUNG", run=run,
+                                 stop_check=lambda: False)
+        self.assertEqual(json.dumps(chat["messages"], sort_keys=True), before)
+        self.assertFalse(run.get("finishing", False))
 
 
 if __name__ == "__main__":

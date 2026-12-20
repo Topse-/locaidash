@@ -2540,10 +2540,12 @@ async function chatSend(userMsg, doc, cont, regen){
   sendBtn.textContent = t("chat_stop"); sendBtn.classList.remove("btn-cyan"); sendBtn.classList.add("btn-red");
   $("chatInput").disabled = true;
   const ctrl = new AbortController(); chatCtrl = ctrl;
+  ctrl.runId = (window.crypto && typeof crypto.randomUUID === "function") ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const st = {raw: "", thinkRaw: "", body: body, tb: tb, think: think, ad: ad, ud: ud, prog: prog,
               sentMsg: (cont || regen) ? null : userMsg, cont: !!cont, regen: !!regen,
               done: null, marker: false, sources: [], cid: (chatCur && chatCur.id) || ""};
-  const req = {};
+  const req = {run_id: ctrl.runId};
   if (chatFam) {
     const lim = (CHAT.family && CHAT.family.context_messages) || 20;
     let hist = ((chatCur && chatCur.messages) || []).slice();
@@ -2617,6 +2619,7 @@ async function chatSend(userMsg, doc, cont, regen){
 }
 function chatEvent(ev, st){
   if (ev.type === "meta") {
+    if (ev.run_id && chatCtrl) chatCtrl.runId = ev.run_id;
     $("chatPill").hidden = false;
     $("chatPill").textContent = [ev.engine, ev.model].filter(Boolean).join(" · ");
   } else if (ev.type === "token") {
@@ -3546,7 +3549,8 @@ function chatStopRun(){
   try {
     fetch("/api/chat/stop", {method: "POST", cache: "no-store", keepalive: true,
       headers: {"Content-Type": "application/json", "X-CSRF-Token": BOOT.csrf},
-      body: "{}"}).catch(() => {});
+      body: JSON.stringify(chatCtrl && chatCtrl.runId ? {run_id: chatCtrl.runId} : {}),
+    }).catch(() => {});
   } catch(e) {}
   if (chatCtrl) chatCtrl.abort();
 }
