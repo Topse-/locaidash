@@ -101,8 +101,9 @@ class T(unittest.TestCase):
             self.assertFalse(L.role_allows("family", "basalt_stop"))
         finally:
             L.FAMILY_CAN_START_MODELS = False
-        self.assertEqual(L.device_role({}), "admin")              # devices from v0.1.0
+        self.assertEqual(L.device_role({}), "family")             # devices from v0.1.0
         self.assertEqual(L.device_role({"role": "family"}), "family")
+        self.assertEqual(L.device_role({"role": "admin"}), "admin")
         self.assertEqual(L.device_role({"role": "root"}), "family")  # unknown -> least privilege
         self.assertEqual(L.ctx_role({"local": True, "device": None}), "admin")
 
@@ -1413,13 +1414,37 @@ class DeviceKeyAuth(unittest.TestCase):
         ph.jar["aib_device"] = old_key
         st, h, _d = ph.req("GET", "/login")
         self.assertEqual((st, h["location"]), (303, "/"))
-        self.assertEqual(self.role_of(ph)["role"], "admin")          # no role = admin, as before
+        self.assertEqual(self.role_of(ph)["role"], "family")         # no role = least privilege
         short = secrets.token_urlsafe(22)                            # shorter than any issued key
         L.devices_save({"devices": [{"id": "s1", "label": "kurz", "hash": L._sha(short), "role": "admin"}]})
         c = self.client(self.PHONE)
         c.jar["aib_device"] = short
         st, h, _d = c.req("GET", "/login")
         self.assertEqual((st, h["location"]), (303, "/pair"))
+
+    def test_pair_approve_rejects_missing_or_unknown_role(self):
+        ph = self.client(self.PHONE)
+        ph.req("GET", "/pair")
+        st, _h, d = ph.req("POST", "/pair/request", headers={"X-Login-CSRF": ph.jar["aib_lcsrf"]})
+        self.assertEqual(st, 200, d)
+        pid = [k for k, v in L.PENDING.items()
+               if v["ip"] == self.PHONE and v["status"] == "pending"][-1]
+        pc, csrf = self.pc_session()
+        for role in (None, "root"):
+            fields = {"csrf": csrf, "id": pid, "label": "Test"}
+            if role is not None:
+                fields["role"] = role
+            st, _h, d = pc.post_form("/devices/approve", fields)
+            self.assertEqual(st, 400, d)
+            self.assertEqual(json.loads(d)["code"], "invalid_role")
+            self.assertEqual(L.devices_load()["devices"], [])
+            self.assertEqual(L.PENDING[pid]["status"], "pending")
+        st, _h, _d = pc.post_form(
+            "/devices/approve", {"csrf": csrf, "id": pid, "label": "Test", "role": "family"})
+        self.assertEqual(st, 303)
+        self.assertEqual(L.PENDING[pid]["status"], "approved")
+        self.assertEqual(len(L.devices_load()["devices"]), 1)
+        self.assertEqual(L.device_role(L.devices_load()["devices"][0]), "family")
 
     def test_home_shows_ca_link_for_family_after_pairing(self):
         ph, _pc, _csrf = self.pair(self.PHONE, "family", "Familie")

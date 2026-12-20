@@ -2574,7 +2574,9 @@ def pair_lookup(cookie_val: str | None) -> tuple[str | None, dict | None]:
     return None, None
 
 
-def pair_approve(pid: str, label: str, role: str = "admin") -> bool:
+def pair_approve(pid: str, label: str, role: str = "") -> bool:
+    if role not in ROLES:
+        return False
     with _DEV_LOCK:
         pair_cleanup()
         p = PENDING.get(pid)
@@ -2586,7 +2588,7 @@ def pair_approve(pid: str, label: str, role: str = "admin") -> bool:
         safe_label = (label or "").replace("\r", " ").replace("\n", " ")
         dev = {"id": secrets.token_hex(6), "label": (safe_label.strip() or p["label"])[:60], "hash": _sha(token),
                "created": now_str(), "created_ip": p["ip"], "last_seen": "", "last_seen_ts": 0, "last_ip": p["ip"],
-               "role": role if role in ROLES else "admin"}
+               "role": role}
         d["devices"].append(dev)
         devices_save(d)
         p["status"] = "approved"
@@ -2610,8 +2612,8 @@ FAMILY_MODEL_ACTIONS = {"basalt_start", "strata_start", "model_start", "engine_l
 
 
 def device_role(dev: dict | None) -> str:
-    """Devices without a role (paired before v0.2.0) are admins."""
-    r = (dev or {}).get("role") or "admin"
+    """Devices without a role (paired before v0.2.0) get the least-privilege role."""
+    r = (dev or {}).get("role") or "family"
     return r if r in ROLES else "family"
 
 
@@ -10096,7 +10098,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             item = (form.get("id") or [""])[0]
             if path == "/devices/approve":
-                pair_approve(item, (form.get("label") or [""])[0], (form.get("role") or ["admin"])[0])
+                role = (form.get("role") or [""])[0]
+                if role not in ROLES:
+                    self.send_json(400, {"ok": False, "code": "invalid_role"})
+                    return
+                pair_approve(item, (form.get("label") or [""])[0], role)
             elif path == "/devices/role":
                 device_set_role(item, (form.get("role") or [""])[0])
             elif path == "/devices/chat":
