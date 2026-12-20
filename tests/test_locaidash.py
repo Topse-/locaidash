@@ -5232,9 +5232,12 @@ class ManageHttp(unittest.TestCase):
     def test_chat_stop_requires_own_running_run(self):
         tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
         tok_b, sess_b, s_b = self._dev("admin", "PC-Admin-2")
-        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=False)
 
         st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 409, data)
+        self.assertEqual(json.loads(data)["code"], "no_running_chat")
+        st, data = self._post_json("/api/chat/stop", {}, sess_f, s_f, tok_f)
         self.assertEqual(st, 409, data)
         self.assertEqual(json.loads(data)["code"], "no_running_chat")
 
@@ -5255,7 +5258,7 @@ class ManageHttp(unittest.TestCase):
         for dev in store["devices"]:
             if dev["id"] == s_a["device"]:
                 dev["role"] = "family"
-                dev["chat"] = True
+                dev.pop("chat", None)       # neu angelegtes Admin-Geraet hat kein Chat-Feld
         L.devices_save(store)
         st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
         self.assertEqual(st, 403, data)
@@ -5276,6 +5279,18 @@ class ManageHttp(unittest.TestCase):
         st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
         self.assertEqual(st, 409, data)
         self.assertEqual(json.loads(data)["code"], "no_running_chat")
+
+    def test_chat_stop_without_chat_permission_does_not_set_event(self):
+        tok, sess, s = self._dev("family", "Phone", chat=False)
+        event = threading.Event()
+        run = {"event": event, "owner": s["device"], "role": "family", "active": True}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+        self.assertEqual(st, 403, data)
+        self.assertEqual(json.loads(data)["code"], "chat_disabled")
+        self.assertFalse(event.is_set())
 
     def test_admin_run_survives_vanished_client(self):
         # Kern von Punkt 1: der Admin-Client verschwindet mitten im Lauf - der Worker

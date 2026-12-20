@@ -3959,7 +3959,7 @@ def _chat_owner(ctx: dict) -> str:
 
 
 def chat_stop_request(ctx: dict) -> str | None:
-    """Set the stop event only for the caller's own active run with the same role."""
+    """Check the active run and caller before setting its stop event."""
     owner = _chat_owner(ctx)
     role = ctx_role(ctx)
     with CHAT_RUN_LOCK:
@@ -3968,6 +3968,8 @@ def chat_stop_request(ctx: dict) -> str | None:
             return "no_running_chat"
         if run.get("owner") != owner or run.get("role") != role:
             return "chat_not_owner"
+        if not chat_allowed(ctx):
+            return "chat_disabled"
         run["event"].set()
     return None
 
@@ -9828,13 +9830,13 @@ class Handler(BaseHTTPRequestHandler):
             # 18.12., Chat-Punkt 1: the Stopp button marks the run BEFORE it aborts the SSE
             # connection, so the worker can tell "user stopped" (discard, no save) from
             # "client vanished" (admin: keep computing and save in the background)
-            if not chat_allowed(ctx):
-                self.send_json(403, {"ok": False, "code": "chat_disabled",
-                                     "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
-                return
             reason = chat_stop_request(ctx)
             if reason == "no_running_chat":
                 self.send_json(409, {"ok": False, "code": reason})
+                return
+            if reason == "chat_disabled":
+                self.send_json(403, {"ok": False, "code": reason,
+                                     "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
                 return
             if reason == "chat_not_owner":
                 self.send_json(403, {"ok": False, "code": reason})
