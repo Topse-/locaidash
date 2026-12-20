@@ -22,7 +22,7 @@ import time
 import unittest
 import zipfile
 import zlib
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote
@@ -3281,6 +3281,42 @@ class ChatExtras(unittest.TestCase):
             L._searxng_search, L._chat_model_call, L._chat_fetch_articles = saved_s, saved_m, saved_f
             L.CHAT_SEARCH_MAX_ROUNDS = saved_r
 
+    def test_chat_search_rounds_stops_between_article_pages(self):
+        saved_s = L._searxng_search
+        saved_p = L._chat_fetch_page_text
+        stopped = threading.Event()
+        calls = []
+        hits = [
+            {"url": "https://a.example/a", "title": "A", "snippet": "s"},
+            {"url": "https://b.example/b", "title": "B", "snippet": "s"},
+        ]
+
+        def fake_search(q, extra):
+            return hits, None
+
+        def fake_page(url):
+            calls.append(url)
+            stopped.set()
+            return "VOLLTEXT"
+
+        L._searxng_search = fake_search
+        L._chat_fetch_page_text = fake_page
+        try:
+            got_hits, err, articles = L.chat_search_rounds(
+                "frage", "", "", {}, "de", stop_check=stopped.is_set)
+            self.assertIsNone(err)
+            self.assertEqual(calls, ["https://a.example/a"])
+            self.assertEqual(articles, "")
+            self.assertEqual([h["url"] for h in got_hits],
+                             ["https://a.example/a", "https://b.example/b"])
+
+            # Ein bereits gestoppter Lauf startet keinen Seitenabruf.
+            calls.clear()
+            self.assertEqual(L._chat_fetch_articles(hits, stop_check=stopped.is_set), "")
+            self.assertEqual(calls, [])
+        finally:
+            L._searxng_search, L._chat_fetch_page_text = saved_s, saved_p
+
     def test_chat_search_junk_filter_and_social_sort(self):
         # 13.12.: hits without a title never reach the model; social networks sort
         # behind real pages (stable), so event pages stay in front
@@ -5199,6 +5235,22 @@ class ManageHttp(unittest.TestCase):
             buf += part
         return c, buf
 
+    def _post_disconnected(self, body, tok, sess, s):
+        """POST while send_sse_start is patched to fail before any response."""
+        c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+        h = self._hdr(sess, s, tok)
+        h["Content-Type"] = "application/json"
+        h["X-Test-Client-IP"] = "192.168.1.20"
+        c.request("POST", "/api/chat/send", json.dumps(body), h)
+        try:
+            c.getresponse()
+        except (ConnectionError, HTTPException):
+            pass
+        else:
+            self.fail("Der SSE-Startfehler hat keine geschlossene Verbindung ergeben")
+        finally:
+            c.close()
+
     def _job(self):
         with L.CHAT_BG_LOCK:
             return dict(L.CHAT_BG_JOB) if L.CHAT_BG_JOB else None
@@ -5292,6 +5344,564 @@ class ManageHttp(unittest.TestCase):
         self.assertEqual(json.loads(data)["code"], "chat_disabled")
         self.assertFalse(event.is_set())
 
+    def test_chat_stop_closes_active_model_response(self):
+        tok, sess, s = self._dev("admin", "PC-Admin")
+        event = threading.Event()
+
+        class Response:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        response = Response()
+        run = {"event": event, "owner": s["device"], "role": "admin", "active": True,
+               "response": response}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(event.is_set())
+        self.assertTrue(response.closed)
+
+    def test_stop_before_final_save_prevents_write(self):
+        chat = {"id": "stop_before_final_save", "title": "T", "messages": []}
+        event = threading.Event()
+        run = {"event": event, "owner": "local", "role": "admin", "active": True}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        self.assertIsNone(L.chat_stop_request({"local": True}))
+        self.assertTrue(event.is_set())
+        writes = []
+        self.addCleanup(setattr, L, "chat_save", L.chat_save)
+        L.chat_save = writes.append
+
+        saved = L._chat_save_run(chat, run, lambda: event.is_set())
+        self.assertFalse(saved)
+        self.assertEqual(writes, [])
+
+    def test_final_summary_save_finishes_before_stop(self):
+        chat = L.chat_new("Summary race", "frage")
+        chat["messages"] = [
+            {"role": "user" if i % 2 == 0 else "assistant", "content": f"frage {i}"}
+            for i in range(L.CHAT_KEEP_RECENT + 2)
+        ]
+        event = threading.Event()
+        run = {"event": event, "owner": "local", "role": "admin", "active": True}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        entered = threading.Event()
+        release = threading.Event()
+        stop_started = threading.Event()
+        stop_done = threading.Event()
+        self.addCleanup(release.set)
+        original_save = L.chat_save
+        self.addCleanup(setattr, L, "chat_save", original_save)
+
+        def blocked_save(c):
+            entered.set()
+            if not release.wait(10):
+                raise TimeoutError("chat_save wurde nicht freigegeben")
+            original_save(c)
+
+        L.chat_save = blocked_save
+        applied = []
+
+        def apply():
+            applied.append(L.chat_apply_summary(
+                chat, "KURZZUSAMMENFASSUNG", run=run,
+                stop_check=lambda: event.is_set()))
+
+        save_thread = threading.Thread(target=apply, daemon=True)
+        save_thread.start()
+        self.assertTrue(entered.wait(5), "Das Zusammenfassungsspeichern wurde nicht erreicht")
+
+        stop_result = []
+
+        def stop():
+            stop_started.set()
+            stop_result.append(L.chat_stop_request({"local": True}))
+            stop_done.set()
+
+        stop_thread = threading.Thread(target=stop, daemon=True)
+        stop_thread.start()
+        self.assertTrue(stop_started.wait(5))
+        self.assertFalse(stop_done.wait(0.1),
+                         "Der Stopp darf nicht während des Schreibens abschliessen")
+        release.set()
+        save_thread.join(10)
+        stop_thread.join(10)
+        self.assertFalse(save_thread.is_alive())
+        self.assertFalse(stop_thread.is_alive())
+        self.assertEqual(applied, [True])
+        self.assertEqual(stop_result, ["no_running_chat"])
+        self.assertFalse(event.is_set())
+        stored = L.chat_load(chat["id"])
+        self.assertTrue(stored["messages"][0]["marker"])
+
+    def test_stop_during_web_judge_prevents_following_steps(self):
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        later_calls = []
+        eng, base = self._fake_engine(["Unexpected "], pause=0.01)
+        self._engine_mock(base)
+        self.addCleanup(setattr, L, "chat_search_judge", L.chat_search_judge)
+        self.addCleanup(setattr, L, "chat_search_rounds", L.chat_search_rounds)
+
+        def judge(*args, **kwargs):
+            entered.set()
+            release.wait(10)
+            return False
+
+        def rounds(*args, **kwargs):
+            later_calls.append("rounds")
+            return [], None, []
+
+        L.chat_search_judge = judge
+        L.chat_search_rounds = rounds
+        chat = L.chat_new("Stop preprocessing", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        def run():
+            c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+            h = self._hdr(sess_a, s_a, tok_a)
+            h["Content-Type"] = "application/json"
+            h["X-Test-Client-IP"] = "192.168.1.20"
+            c.request("POST", "/api/chat/send", json.dumps(
+                {"chat_id": chat["id"], "message": "Hi", "web_search": True, "rag": False}), h)
+            c.getresponse().read()
+            c.close()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Die Websuche-Vorabfrage wurde nicht erreicht")
+        try:
+            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            self.assertEqual(st, 200, data)
+        finally:
+            release.set()
+        t.join(10)
+        self.assertFalse(t.is_alive())
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        self.assertEqual(later_calls, [])
+        self.assertEqual(eng["requests"], 0)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+
+    def test_stop_during_web_judge_model_call_closes_response(self):
+        self.addCleanup(setattr, L.urllib.request, "urlopen", L.urllib.request.urlopen)
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        class BlockingResponse:
+            def __init__(self):
+                self.closed = threading.Event()
+
+            def read(self):
+                entered.set()
+                while not self.closed.wait(0.05):
+                    if release.is_set():
+                        return b'{"choices":[{"message":{"content":"NO"}}]}'
+                raise OSError("closed")
+
+            def close(self):
+                self.closed.set()
+
+        response = BlockingResponse()
+        self.addCleanup(response.close)
+        L.urllib.request.urlopen = lambda *args, **kwargs: response
+        eng, base = self._fake_engine(["Unexpected "], pause=0.01)
+        self._engine_mock(base)
+        chat = L.chat_new("Stop judge model call", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        finished = threading.Event()
+
+        def run():
+            try:
+                c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+                h = self._hdr(sess_a, s_a, tok_a)
+                h["Content-Type"] = "application/json"
+                h["X-Test-Client-IP"] = "192.168.1.20"
+                c.request("POST", "/api/chat/send", json.dumps(
+                    {"chat_id": chat["id"], "message": "Hi", "web_search": True, "rag": False}), h)
+                c.getresponse().read()
+                c.close()
+            finally:
+                finished.set()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Der Modell-Hilfsaufruf wurde nicht erreicht")
+        st = data = None
+        try:
+            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            self.assertEqual(st, 200, data)
+            self.assertTrue(finished.wait(5),
+                            "Der Lauf wartet noch auf den blockierten Hilfsaufruf")
+        finally:
+            release.set()
+            response.close()
+            t.join(10)
+        self.assertFalse(t.is_alive())
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        self.assertEqual(eng["requests"], 0)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+
+    def test_stop_during_title_model_call_discards_answer(self):
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        eng, base = self._fake_engine(["Antwort"], pause=0.01)
+        self._engine_mock(base)
+        chat = L.chat_new("Stop title", "frage")
+        chat["title"] = ""
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        finished = threading.Event()
+
+        def title(text, base, model, headers, *, run, stop_check):
+            entered.set()
+            while not stop_check():
+                if release.wait(0.05):
+                    break
+            return "Zu spaet"
+
+        L.chat_title_suggest = title
+
+        def run_request():
+            try:
+                c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+                h = self._hdr(sess_a, s_a, tok_a)
+                h["Content-Type"] = "application/json"
+                h["X-Test-Client-IP"] = "192.168.1.20"
+                c.request("POST", "/api/chat/send", json.dumps(
+                    {"chat_id": chat["id"], "message": "Hi", "rag": False}), h)
+                c.getresponse().read()
+                c.close()
+            finally:
+                finished.set()
+
+        t = threading.Thread(target=run_request, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Der Titelaufruf wurde nicht erreicht")
+        try:
+            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            self.assertEqual(st, 200, data)
+            self.assertTrue(finished.wait(5),
+                            "Der Lauf wartet nach dem Stopp noch auf den Titelaufruf")
+        finally:
+            release.set()
+            t.join(10)
+        self.assertFalse(t.is_alive())
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        stored = L.chat_load(chat["id"])
+        self.assertEqual(stored["messages"], [])
+        self.assertEqual(stored["title"], "")
+
+    def test_stop_during_document_extract_prevents_model_start(self):
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        eng, base = self._fake_engine(["Unexpected "], pause=0.01)
+        self._engine_mock(base)
+        self.addCleanup(setattr, L, "chat_doc_extract", L.chat_doc_extract)
+
+        def extract(*args, **kwargs):
+            entered.set()
+            release.wait(10)
+            return "Hallo", None
+
+        L.chat_doc_extract = extract
+        chat = L.chat_new("Stop document", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        def run():
+            c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+            h = self._hdr(sess_a, s_a, tok_a)
+            h["Content-Type"] = "application/json"
+            h["X-Test-Client-IP"] = "192.168.1.20"
+            c.request("POST", "/api/chat/send", json.dumps(
+                {"chat_id": chat["id"], "message": "Hi", "rag": False,
+                 "doc": {"name": "note.txt",
+                         "data": base64.b64encode(b"Hallo").decode()}}), h)
+            c.getresponse().read()
+            c.close()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Die Dokumentvorverarbeitung wurde nicht erreicht")
+        st = data = None
+        try:
+            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        finally:
+            release.set()
+        t.join(10)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(st, 200, data)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        self.assertEqual(eng["requests"], 0)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+
+    def test_stop_during_library_search_prevents_model_start(self):
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        eng, base = self._fake_engine(["Unexpected "], pause=0.01)
+        self._engine_mock(base)
+        self.addCleanup(setattr, L, "RAG_ON", L.RAG_ON)
+        L.RAG_ON = True
+        self.addCleanup(setattr, L, "rag_helper_ready", L.rag_helper_ready)
+        self.addCleanup(setattr, L, "rag_scope_docs", L.rag_scope_docs)
+        self.addCleanup(setattr, L, "rag_search", L.rag_search)
+
+        def search(*args, **kwargs):
+            entered.set()
+            release.wait(10)
+            return []
+
+        L.rag_helper_ready = lambda: True
+        L.rag_scope_docs = lambda role: []
+        L.rag_search = search
+        chat = L.chat_new("Stop library", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        def run():
+            c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+            h = self._hdr(sess_a, s_a, tok_a)
+            h["Content-Type"] = "application/json"
+            h["X-Test-Client-IP"] = "192.168.1.20"
+            c.request("POST", "/api/chat/send", json.dumps(
+                {"chat_id": chat["id"], "message": "Hi", "rag": True}), h)
+            c.getresponse().read()
+            c.close()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Die Bibliothekssuche wurde nicht erreicht")
+        st = data = None
+        try:
+            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        finally:
+            release.set()
+        t.join(10)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(st, 200, data)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        self.assertEqual(eng["requests"], 0)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+
+    def test_stop_during_engine_pick_prevents_model_start(self):
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        eng, base = self._fake_engine(["Unexpected "], pause=0.01)
+        self._engine_mock(base)
+        self.addCleanup(setattr, L, "chat_engine_pick", L.chat_engine_pick)
+
+        def pick():
+            entered.set()
+            release.wait(10)
+            return "Strata", base, "m1", {}
+
+        L.chat_engine_pick = pick
+        chat = L.chat_new("Stop engine pick", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        def run():
+            c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+            h = self._hdr(sess_a, s_a, tok_a)
+            h["Content-Type"] = "application/json"
+            h["X-Test-Client-IP"] = "192.168.1.20"
+            c.request("POST", "/api/chat/send", json.dumps(
+                {"chat_id": chat["id"], "message": "Hi", "rag": False}), h)
+            c.getresponse().read()
+            c.close()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Die Modellauswahl wurde nicht erreicht")
+        st = data = None
+        try:
+            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        finally:
+            release.set()
+        t.join(10)
+        self.assertFalse(t.is_alive())
+        self.assertEqual(st, 200, data)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        self.assertEqual(eng["requests"], 0)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+        with L.CHAT_RUN_LOCK:
+            self.assertIsNone(L.CHAT_RUN)
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        L.CHAT_LOCK.release()
+
+    def test_stop_during_model_open_finishes_before_response(self):
+        entered = threading.Event()
+        release = threading.Event()
+        finished = threading.Event()
+        self.addCleanup(release.set)
+
+        class Response:
+            def __init__(self):
+                self.closed = threading.Event()
+
+            def close(self):
+                self.closed.set()
+
+        response = Response()
+        self.addCleanup(setattr, L.urllib.request, "urlopen", L.urllib.request.urlopen)
+
+        def open_response(*args, **kwargs):
+            entered.set()
+            release.wait(10)
+            return response
+
+        L.urllib.request.urlopen = open_response
+        self._engine_mock("http://model.test")
+        chat = L.chat_new("Stop model open", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        def run():
+            try:
+                c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+                h = self._hdr(sess_a, s_a, tok_a)
+                h["Content-Type"] = "application/json"
+                h["X-Test-Client-IP"] = "192.168.1.20"
+                c.request("POST", "/api/chat/send", json.dumps(
+                    {"chat_id": chat["id"], "message": "Hi", "rag": False}), h)
+                c.getresponse().read()
+                c.close()
+            finally:
+                finished.set()
+
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        self.assertTrue(entered.wait(5), "Das Warten auf die Modellantwort wurde nicht erreicht")
+        st = data = None
+        finished_before_release = False
+        try:
+            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            self.assertEqual(st, 200, data)
+            finished_before_release = finished.wait(3)
+        finally:
+            release.set()
+            t.join(10)
+        self.assertTrue(finished_before_release,
+                        "Der Lauf wartet noch auf die blockierte Modellantwort")
+        self.assertFalse(t.is_alive())
+        self.assertTrue(response.closed.wait(5), "Die spaete Antwort wurde nicht geschlossen")
+        job = self._job_settled()
+        self.assertEqual(job["status"], "stopped", job)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+
+    def test_model_open_error_releases_run_and_lock(self):
+        self.addCleanup(setattr, L.urllib.request, "urlopen", L.urllib.request.urlopen)
+
+        def open_response(*args, **kwargs):
+            raise OSError("offline")
+
+        L.urllib.request.urlopen = open_response
+        self._engine_mock("http://model.test")
+        chat = L.chat_new("Open error", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        st, data = self._post_json("/api/chat/send",
+                                   {"chat_id": chat["id"], "message": "Hi", "rag": False},
+                                   sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertIn(b'"type": "error"', data)
+        self.assertIn(b"OSError", data)
+        job = self._job_settled()
+        self.assertEqual(job["status"], "error", job)
+        self.assertEqual(job["error"], "OSError", job)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+        with L.CHAT_RUN_LOCK:
+            self.assertIsNone(L.CHAT_RUN)
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        L.CHAT_LOCK.release()
+
+    def test_preprocessing_error_releases_run_and_lock(self):
+        def release_test_lock():
+            if L.CHAT_LOCK.locked():
+                L.CHAT_LOCK.release()
+
+        self.addCleanup(release_test_lock)
+        self.addCleanup(setattr, L, "_chat_doc_search", L._chat_doc_search)
+
+        def fail_search(*args):
+            raise RuntimeError("kaputt")
+
+        L._chat_doc_search = fail_search
+        self._engine_mock("http://model.test")
+        chat = L.chat_new("Preprocessing error", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        doc = {"name": "note.txt", "data": base64.b64encode(b"Hallo").decode()}
+
+        st, data = self._post_json("/api/chat/send",
+                                   {"chat_id": chat["id"], "message": "Hi", "rag": False,
+                                    "doc": doc}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 500, data)
+        self.assertEqual(json.loads(data)["code"], "chat_error")
+        self.assertIsNone(self._job())
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+        with L.CHAT_RUN_LOCK:
+            self.assertIsNone(L.CHAT_RUN)
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        L.CHAT_LOCK.release()
+
+    def test_worker_start_error_releases_run_lock_and_finishes_job(self):
+        def release_test_lock():
+            if L.CHAT_LOCK.locked():
+                L.CHAT_LOCK.release()
+
+        self.addCleanup(release_test_lock)
+        real_thread = L.threading.Thread
+        self.addCleanup(setattr, L.threading, "Thread", real_thread)
+
+        def thread_factory(*args, **kwargs):
+            if kwargs.get("name") == "chat-run":
+                raise RuntimeError("start")
+            return real_thread(*args, **kwargs)
+
+        L.threading.Thread = thread_factory
+        self._engine_mock("http://model.test")
+        chat = L.chat_new("Worker start error", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+
+        st, data = self._post_json("/api/chat/send",
+                                   {"chat_id": chat["id"], "message": "Hi", "rag": False},
+                                   sess_a, s_a, tok_a)
+        self.assertEqual(st, 500, data)
+        job = self._job()
+        self.assertEqual(job["status"], "error", job)
+        self.assertEqual(job["error"], "thread_start", job)
+        self.assertIsNotNone(job["finished"], job)
+        self.assertEqual(L.chat_load(chat["id"])["messages"], [])
+        with L.CHAT_RUN_LOCK:
+            self.assertIsNone(L.CHAT_RUN)
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        L.CHAT_LOCK.release()
+
     def test_admin_run_survives_vanished_client(self):
         # Kern von Punkt 1: der Admin-Client verschwindet mitten im Lauf - der Worker
         # rechnet zu Ende und speichert, der Job ist ueber /api/chat/bg findbar.
@@ -5330,6 +5940,140 @@ class ManageHttp(unittest.TestCase):
         self.assertTrue(eng["closed_by_server"],
                         "Familie-Lauf: der Worker muss die Upstream-Verbindung beenden")
         self.assertIsNone(self._job())                   # Familie: kein Hintergrund-Job
+
+    def test_family_detach_closes_blocked_model_response(self):
+        self.addCleanup(setattr, L.urllib.request, "urlopen", L.urllib.request.urlopen)
+        self.addCleanup(setattr, L, "CHAT_BEAT_SECONDS", L.CHAT_BEAT_SECONDS)
+        L.CHAT_BEAT_SECONDS = 0.05
+
+        class BlockingResponse:
+            def __init__(self):
+                self.closed = threading.Event()
+                self.release = threading.Event()
+                self.waiting = threading.Event()
+                self.first = True
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+            def close(self):
+                self.closed.set()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if self.first:
+                    self.first = False
+                    return b'data: {"choices": [{"delta": {"content": "Aa "}}]}\n\n'
+                self.waiting.set()
+                while not self.closed.is_set():
+                    if self.release.wait(0.05):
+                        raise StopIteration
+                raise OSError("closed")
+
+        response = BlockingResponse()
+        self.addCleanup(response.release.set)
+        L.urllib.request.urlopen = lambda *args, **kwargs: response
+        self._engine_mock("http://model.test")
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+
+        c, buf = self._send_sse({"messages": [], "message": "Hi"}, tok_f, sess_f, s_f)
+        self.assertIn(b'"type": "token"', buf)
+        self.assertTrue(response.waiting.wait(5), "Der Stream wurde nicht blockiert")
+        c.close()
+        self.assertTrue(response.closed.wait(5),
+                        "Familie-Detach muss die blockierte Antwort schliessen")
+        response.release.set()
+        end = time.time() + 5
+        while time.time() < end:
+            with L.CHAT_RUN_LOCK:
+                active = L.CHAT_RUN is not None
+            if not active:
+                break
+            time.sleep(0.05)
+        self.assertFalse(active, "Der Familien-Lauf wurde nicht beendet")
+
+    def test_sse_start_error_family_detach_closes_response(self):
+        self.addCleanup(setattr, L.urllib.request, "urlopen", L.urllib.request.urlopen)
+        self.addCleanup(setattr, L.Handler, "send_sse_start", L.Handler.send_sse_start)
+
+        class BlockingResponse:
+            def __init__(self):
+                self.first = True
+                self.closed = threading.Event()
+                self.waiting = threading.Event()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.close()
+
+            def close(self):
+                self.closed.set()
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                if self.first:
+                    self.first = False
+                    return b'data: {"choices": [{"delta": {"content": "Aa "}}]}\n\n'
+                self.waiting.set()
+                while not self.closed.wait(0.05):
+                    pass
+                raise OSError("closed")
+
+        response = BlockingResponse()
+        self.addCleanup(response.closed.set)
+        L.urllib.request.urlopen = lambda *args, **kwargs: response
+        self._engine_mock("http://model.test")
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+
+        def fail_start(handler):
+            response.waiting.wait(5)
+            raise OSError("sse start")
+
+        L.Handler.send_sse_start = fail_start
+        self._post_disconnected({"messages": [], "message": "Hi"}, tok_f, sess_f, s_f)
+        self.assertTrue(response.waiting.is_set(), "Der Modell-Stream wurde nicht blockiert")
+        self.assertTrue(response.closed.wait(5),
+                        "Familie-Detach muss die blockierte Antwort auch beim SSE-Startfehler schliessen")
+        end = time.time() + 5
+        active = True
+        while time.time() < end:
+            with L.CHAT_RUN_LOCK:
+                active = L.CHAT_RUN is not None
+            if not active:
+                break
+            time.sleep(0.05)
+        self.assertFalse(active, "Der Familien-Lauf wurde nicht beendet")
+        self.assertIsNone(self._job())
+
+    def test_sse_start_error_admin_continues_in_background(self):
+        _eng, base = self._fake_engine(["Alpha ", "Beta"], pause=0.01)
+        self._engine_mock(base)
+        chat = L.chat_new("SSE start error", "frage")
+        L.chat_save(chat)
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        self.addCleanup(setattr, L.Handler, "send_sse_start", L.Handler.send_sse_start)
+
+        def fail_start(handler):
+            raise OSError("sse start")
+
+        L.Handler.send_sse_start = fail_start
+        self._post_disconnected({"chat_id": chat["id"], "message": "Hi"}, tok_a, sess_a, s_a)
+        job = self._job_settled()
+        self.assertIsNotNone(job)
+        self.assertEqual(job["status"], "done", job)
+        self.assertEqual(job["tokens"], 2, job)
+        stored = L.chat_load(chat["id"])
+        self.assertEqual([m["role"] for m in stored["messages"]], ["user", "assistant"])
+        self.assertEqual(stored["messages"][1]["content"], "Alpha Beta")
 
     def test_stop_discards_the_run(self):
         # Echter Stopp (/api/chat/stop): der Lauf verwirft die Antwort, es wird

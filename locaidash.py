@@ -3288,6 +3288,12 @@ CHAT_BG_LOCK = threading.Lock()
 CHAT_BG_JOB: dict | None = None
 CHAT_RUN_LOCK = threading.Lock()
 CHAT_RUN: dict | None = None
+
+
+class _ChatStopped(Exception):
+    """Internes Signal fuer einen bereits gesetzten laufbezogenen Stopp."""
+
+
 CHAT_DIR = DATA_DIR / "chats"
 CHAT_MAX_MESSAGES = 40            # admin window: last N messages sent to the model
 CHAT_MAX_CHARS = 48000            # admin window: character budget for the same history
@@ -3787,6 +3793,22 @@ def chat_save(c: dict) -> None:
         pass
 
 
+def _chat_save_run(c: dict, run: dict, stop_check) -> bool:
+    """Save the final answer without racing a stop request.
+
+    The stop request and this final write use CHAT_RUN_LOCK. If the stop wins,
+    no write starts. If the write wins, ``finishing`` makes a later stop request
+    report that there is no stoppable run instead of falsely reporting a stop
+    after the answer was stored.
+    """
+    with CHAT_RUN_LOCK:
+        if stop_check and stop_check():
+            return False
+        run["finishing"] = True
+        chat_save(c)
+        return True
+
+
 def chat_txt_refresh() -> None:
     """Write chat.txt for older chats that have none yet (runs once at startup)."""
     try:
@@ -3970,7 +3992,17 @@ def chat_stop_request(ctx: dict) -> str | None:
             return "chat_not_owner"
         if not chat_allowed(ctx):
             return "chat_disabled"
+        if run.get("finishing"):
+            # The final write already owns the run. A later stop must not claim
+            # that a stored answer was discarded.
+            return "no_running_chat"
         run["event"].set()
+        response = run.get("response")
+    if response is not None:
+        try:
+            response.close()
+        except Exception:
+            pass
     return None
 
 
@@ -4274,14 +4306,19 @@ def _chat_fetch_page_text(url: str) -> str:
 
 
 def _chat_fetch_articles(hits: list[dict], top: int = CHAT_ARTICLE_TOP,
-                         budget: int = CHAT_ARTICLE_TOTAL) -> str:
+                         budget: int = CHAT_ARTICLE_TOTAL, stop_check=None) -> str:
     """Volltexte der Top-'top'-Treffer als ein Kontextblock ('' wenn nichts
     lesbar ist). Jeder Artikel mit Quellenzeile, klar voneinander getrennt.
-    'budget' ist die Gesamtzeichen-Grenze (Recherche-Modus: groesser)."""
+    'budget' ist die Gesamtzeichen-Grenze (Recherche-Modus: groesser).
+    Bei einem gestoppten Lauf wird kein weiterer Seitenabruf gestartet."""
     parts: list[str] = []
     total = 0
     for h in hits[:top]:
+        if stop_check and stop_check():
+            return ""
         t = _chat_fetch_page_text(h.get("url", ""))
+        if stop_check and stop_check():
+            return ""
         if not t:
             continue
         part = f"=== {h.get('title') or h.get('url')} ({h.get('url')}) ===\n{t}"
@@ -4293,17 +4330,19 @@ def _chat_fetch_articles(hits: list[dict], top: int = CHAT_ARTICLE_TOP,
 
 
 def _chat_search_followup(query: str, hits: list[dict], base: str, model: str,
-                          headers: dict, deep: bool = False) -> str | None:
+                          headers: dict, deep: bool = False, run: dict | None = None,
+                          stop_check=None) -> str | None:
     """Idee 4 (begrenzt): Das Modell entscheidet, ob eine weitere Suchrunde sinnvoll ist
     und mit welcher Frage. Neue Suchanfrage oder None, wenn kein Follow-up kommt.
     'deep' (Recherche-Schalter): mehr Treffer als Kontext + Teilfragen-Prompt."""
     lines = "\n".join(f"- {h.get('title') or ''}: {str(h.get('snippet') or '')[:120]}"
                       for h in hits[:12 if deep else 8]) or "-"
+    model_kw = {"run": run, "stop_check": stop_check} if run is not None else {}
     out = _chat_model_call(base, model, headers,
                            [{"role": "system", "content": CHAT_FOLLOWUP_PROMPT_DEEP if deep else CHAT_FOLLOWUP_PROMPT},
                             {"role": "user", "content": f"Frage: {query[:500]}\nBisherige Treffer:\n{lines}"}],
-                           CHAT_FOLLOWUP_MAX_OUT, timeout=CHAT_FOLLOWUP_TIMEOUT)
-    if not out:
+                           CHAT_FOLLOWUP_MAX_OUT, timeout=CHAT_FOLLOWUP_TIMEOUT, **model_kw)
+    if not out or (stop_check and stop_check()):
         return None
     if not re.search(r'"weiter"\s*:\s*(?:true|wahr|yes|ja)\b', out, re.I):
         return None
@@ -4317,7 +4356,8 @@ def _chat_search_followup(query: str, hits: list[dict], base: str, model: str,
 
 
 def chat_search_rounds(query: str, base: str, model: str, headers: dict, lang: str,
-                       emit=None, deep: bool = False) -> tuple[list[dict], str | None, str]:
+                       emit=None, deep: bool = False, run: dict | None = None,
+                       stop_check=None) -> tuple[list[dict], str | None, str]:
     """Mehrrundige Websuche (13.12., Ideen 1+4). Runde 1 laeuft mit der Frage; danach darf
     das Modell bis CHAT_SEARCH_MAX_ROUNDS Runden Gesamtheit verlangen, jeweils mit einer
     konkret anderen Suchanfrage. Treffer werden ueber URL dedupliziert zusammengefuehrt
@@ -4335,10 +4375,14 @@ def chat_search_rounds(query: str, base: str, model: str, headers: dict, lang: s
     fresh = False         # any round asked for something current -> more full texts read
     q = query
     for rnd in range(1, max_r + 1):
+        if stop_check and stop_check():
+            return hits_all[:cap], werr, ""
         if emit:
             emit({"type": "progress", "text": tr("Suche im Web", lang)})
         fresh = fresh or bool(_chat_fresh_range(q))
         hits, werr = chat_websearch(q)
+        if stop_check and stop_check():
+            return hits_all[:cap], werr, ""
         for h in hits:
             u = h.get("url")
             if not u or u in seen:
@@ -4355,7 +4399,12 @@ def chat_search_rounds(query: str, base: str, model: str, headers: dict, lang: s
             hits_all.append(h)
         if rnd >= max_r or not base or not model:
             break
-        nq = _chat_search_followup(q, hits_all, base, model, headers, deep=deep)
+        if stop_check and stop_check():
+            return hits_all[:cap], werr, ""
+        nq = _chat_search_followup(q, hits_all, base, model, headers, deep=deep,
+                                   run=run, stop_check=stop_check)
+        if stop_check and stop_check():
+            return hits_all[:cap], werr, ""
         if not nq:
             break
         q = nq
@@ -4375,33 +4424,106 @@ def chat_search_rounds(query: str, base: str, model: str, headers: dict, lang: s
                 r += 1
         return r
 
+    if stop_check and stop_check():
+        return hits_all[:cap], werr, ""
     hits_all.sort(key=_junk_rank)
     articles = ""
     if hits_all:
         if emit:
             emit({"type": "progress", "text": tr("Artikel lesen", lang)})
+        fetch_kw = {"stop_check": stop_check} if stop_check is not None else {}
         if deep:
             articles = _chat_fetch_articles(hits_all, top=CHAT_ARTICLE_TOP_DEEP,
-                                            budget=CHAT_ARTICLE_TOTAL_DEEP)
+                                            budget=CHAT_ARTICLE_TOTAL_DEEP, **fetch_kw)
         else:
             articles = _chat_fetch_articles(hits_all,
-                                            top=CHAT_ARTICLE_TOP_FRESH if fresh else CHAT_ARTICLE_TOP)
+                                            top=CHAT_ARTICLE_TOP_FRESH if fresh else CHAT_ARTICLE_TOP,
+                                            **fetch_kw)
     return hits_all[:cap], werr, articles
 
 
 def _chat_model_call(base: str, model: str, headers: dict, messages: list, max_tokens: int,
-                     timeout: float = 120) -> str | None:
+                     timeout: float = 120, run: dict | None = None, stop_check=None) -> str | None:
     """One non-streaming completion against the already-picked engine. None on any error
-    (the caller decides how to report it). Keys stay server-side."""
+    (the caller decides how to report it). Keys stay server-side. With a registered run,
+    the request can be cancelled and its response is closed by the stop endpoint."""
     payload = {"model": model, "stream": False, "max_tokens": max_tokens, "messages": messages}
     req = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
                                  headers={**headers, "Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            obj = json.loads(r.read().decode("utf-8", "replace"))
-        return str(obj["choices"][0]["message"].get("content") or "").strip() or None
-    except Exception:
+    if run is None:
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                obj = json.loads(r.read().decode("utf-8", "replace"))
+            return str(obj["choices"][0]["message"].get("content") or "").strip() or None
+        except Exception:
+            return None
+
+    cancelled = threading.Event()
+    result_q: "queue.Queue" = queue.Queue()
+
+    def _stopped() -> bool:
+        try:
+            return (cancelled.is_set() or run["event"].is_set()
+                    or bool(stop_check and stop_check()))
+        except Exception:
+            return True
+
+    def _close_response(response) -> None:
+        if response is None:
+            return
+        try:
+            response.close()
+        except Exception:
+            pass
+
+    def _request():
+        response = None
+        try:
+            response = urllib.request.urlopen(req, timeout=timeout)
+            with CHAT_RUN_LOCK:
+                close = _stopped()
+                if not close:
+                    run["response"] = response
+            if close:
+                _close_response(response)
+                return
+            raw = response.read()
+            obj = json.loads(raw.decode("utf-8", "replace"))
+            value = str(obj["choices"][0]["message"].get("content") or "").strip() or None
+            with CHAT_RUN_LOCK:
+                if run.get("response") is response:
+                    run["response"] = None
+            if not _stopped():
+                result_q.put(("ok", value))
+        except Exception:
+            with CHAT_RUN_LOCK:
+                if response is not None and run.get("response") is response:
+                    run["response"] = None
+            if not _stopped():
+                result_q.put(("error", None))
+        finally:
+            _close_response(response)
+
+    threading.Thread(target=_request, daemon=True, name="chat-model-helper").start()
+    while True:
+        if _stopped():
+            cancelled.set()
+            with CHAT_RUN_LOCK:
+                response = run.get("response")
+            _close_response(response)
+            return None
+        try:
+            kind, value = result_q.get(timeout=0.1)
+            break
+        except queue.Empty:
+            continue
+    if _stopped():
+        cancelled.set()
+        with CHAT_RUN_LOCK:
+            response = run.get("response")
+        _close_response(response)
         return None
+    return value if kind == "ok" else None
 
 
 # Does the question need a web search at all? (13.12.) The loaded model judges:
@@ -4441,7 +4563,8 @@ def _chat_judge_parse(text: str | None) -> bool | None:
     return None
 
 
-def chat_search_judge(query: str, base: str, model: str, headers: dict, context: str = "") -> bool:
+def chat_search_judge(query: str, base: str, model: str, headers: dict, context: str = "",
+                      run: dict | None = None, stop_check=None) -> bool:
     """True when the question needs current information. The model decides from the
     question plus (optionally) the last conversation messages — a short follow-up
     inherits the current-info need of the parent question (13.12.); on any failure
@@ -4451,11 +4574,14 @@ def chat_search_judge(query: str, base: str, model: str, headers: dict, context:
     if not q:
         return False
     ctx = (context or "").strip()[:800]
+    model_kw = {"run": run, "stop_check": stop_check} if run is not None else {}
     verdict = _chat_judge_parse(_chat_model_call(
         base, model, headers,
         [{"role": "system", "content": _CHAT_JUDGE_SYSTEM},
          {"role": "user", "content": (f"Letzte Nachrichten:\n{ctx}\n\n" if ctx else "") + q}],
-        max_tokens=_CHAT_JUDGE_MAX_TOKENS, timeout=_CHAT_JUDGE_TIMEOUT))
+        max_tokens=_CHAT_JUDGE_MAX_TOKENS, timeout=_CHAT_JUDGE_TIMEOUT, **model_kw))
+    if stop_check and stop_check():
+        return False
     return True if verdict is None else verdict
 
 
@@ -4512,7 +4638,7 @@ def _chat_identity_line(engine: str, model: str) -> dict:
                        "model or engine you are."}
 
 
-def chat_summarize(msgs: list) -> str | None:
+def chat_summarize(msgs: list, run: dict | None = None, stop_check=None) -> str | None:
     """Summarize the old page of a chat (plan T3): everything before the last
     CHAT_KEEP_RECENT real messages, older marker summaries included. Very long
     histories are summarized in bounded chunks and the chunk summaries are
@@ -4535,16 +4661,23 @@ def chat_summarize(msgs: list) -> str | None:
         return "\n".join(out)
 
     text = lines(old)
-    if not text:
+    if not text or (stop_check and stop_check()):
         return None
     engine, base, model, headers = chat_engine_pick()
-    if not base or not model:
+    if not base or not model or (stop_check and stop_check()):
         return None
     sys_msg = {"role": "system", "content": CHAT_SUMMARY_PROMPT}
+    model_kw = {"run": run, "stop_check": stop_check} if run is not None else {}
 
     def ask(txt: str) -> str | None:
-        return _chat_model_call(base, model, headers, [sys_msg, {"role": "user", "content": txt}],
-                                CHAT_SUMMARY_MAX_OUT)
+        if stop_check and stop_check():
+            return None
+        out = _chat_model_call(base, model, headers,
+                               [sys_msg, {"role": "user", "content": txt}],
+                               CHAT_SUMMARY_MAX_OUT, **model_kw)
+        if stop_check and stop_check():
+            return None
+        return out
 
     if len(text) <= CHAT_SUMMARY_MAX_IN:
         return ask(text)
@@ -4559,12 +4692,22 @@ def chat_summarize(msgs: list) -> str | None:
         cur_len += t
     if cur:
         chunks.append(cur)
-    parts = [s for s in (ask(lines(ch)) for ch in chunks) if s]
+    parts = []
+    for chunk in chunks:
+        if stop_check and stop_check():
+            return None
+        part = ask(lines(chunk))
+        if stop_check and stop_check():
+            return None
+        if part:
+            parts.append(part)
     if not parts:
         return None
     merged = "\n".join("- " + p for p in parts)
     if len(merged) <= CHAT_SUMMARY_MAX_IN:
         return ask(merged)
+    if stop_check and stop_check():
+        return None
     return merged[:4000]
 
 
@@ -4630,34 +4773,40 @@ def chat_followups(msgs: list) -> list[str]:
     return _chat_followups_parse(out)
 
 
-def chat_title_suggest(text: str, base: str, model: str, headers: dict) -> str | None:
+def chat_title_suggest(text: str, base: str, model: str, headers: dict,
+                       run: dict | None = None, stop_check=None) -> str | None:
     """A short 3-6 word topic title for a new chat (13.12., Strata-style). None when no
     engine is loaded or the model fails; the caller falls back to the first message."""
     t = (text or "").strip()[:CHAT_TITLE_MAX_IN]
-    if not t:
+    if not t or (stop_check and stop_check()):
         return None
+    model_kw = {"run": run, "stop_check": stop_check} if run is not None else {}
     out = _chat_model_call(base, model, headers,
                            [{"role": "system", "content": CHAT_TITLE_PROMPT},
                             {"role": "user", "content": t}],
-                           CHAT_TITLE_MAX_OUT, timeout=CHAT_TITLE_TIMEOUT)
-    if not out:
+                           CHAT_TITLE_MAX_OUT, timeout=CHAT_TITLE_TIMEOUT, **model_kw)
+    if not out or (stop_check and stop_check()):
         return None
     # first line only, strip surrounding quotes, collapse whitespace, hard cap
     title = re.sub(r"\s+", " ", out.strip().splitlines()[0].strip().strip("\"'“”‘’")).strip()[:80]
     return title or None
 
 
-def chat_apply_summary(c: dict, summary: str) -> bool:
+def chat_apply_summary(c: dict, summary: str, run: dict | None = None,
+                       stop_check=None) -> bool:
     """Replace the summarized old page with one marker message (plan T3) and save.
-    Returns True when the chat changed."""
+    Returns True when the chat changed. A registered run also makes the final
+    write stop-aware; direct callers keep the original behavior."""
     if not summary or not chat_has_old(c.get("messages") or []):
         return False
     idx = [i for i, m in enumerate(c["messages"]) if not m.get("marker")]
     cut = idx[-CHAT_KEEP_RECENT]
     c["messages"] = [{"role": "system", "marker": True, "summary": summary[:4000]}] + c["messages"][cut:]
     c["updated"] = now_str()
-    chat_save(c)
-    return True
+    if run is None:
+        chat_save(c)
+        return True
+    return _chat_save_run(c, run, stop_check)
 
 
 # ---------------------------------------------------------------- memory ("Gedaechtnis")
@@ -5195,7 +5344,8 @@ def _chat_doc_wants_overview(question: str) -> bool:
     return any(w in q for w in _CHAT_DOC_OVERVIEW)
 
 
-def _chat_doc_summarize_rest(rest: str, base: str, model: str, headers: dict) -> tuple:
+def _chat_doc_summarize_rest(rest: str, base: str, model: str, headers: dict,
+                             run: dict | None = None, stop_check=None) -> tuple:
     """Chunk summary of a document remainder (13.12., the map-reduce idea): bounded chunks at
     CHAT_SUMMARY_MAX_IN (long lines hard-split), at most CHAT_DOC_SUMMARY_CHUNKS calls, merged
     into one summary. Returns (summary_or_None, chars_covered_of_rest)."""
@@ -5218,16 +5368,31 @@ def _chat_doc_summarize_rest(rest: str, base: str, model: str, headers: dict) ->
     covered = sum(len(c) for c in chunks)
     sys_msg = {"role": "system", "content": CHAT_DOC_SUMMARY_PROMPT}
 
+    model_kw = {"run": run, "stop_check": stop_check} if run is not None else {}
+
     def ask(txt: str):
         return _chat_model_call(base, model, headers,
-                                [sys_msg, {"role": "user", "content": txt}], CHAT_SUMMARY_MAX_OUT)
+                                [sys_msg, {"role": "user", "content": txt}], CHAT_SUMMARY_MAX_OUT,
+                                **model_kw)
 
-    parts = [s for s in (ask(c) for c in chunks) if s]
+    parts = []
+    for chunk in chunks:
+        if stop_check and stop_check():
+            return None, covered
+        part = ask(chunk)
+        if stop_check and stop_check():
+            return None, covered
+        if part:
+            parts.append(part)
     if not parts:
         return None, covered
     merged = "\n".join("- " + p for p in parts)
     if len(merged) > CHAT_SUMMARY_MAX_IN:
+        if stop_check and stop_check():
+            return None, covered
         m2 = ask(merged)
+        if stop_check and stop_check():
+            return None, covered
         if m2:
             merged = m2
     return merged, covered
@@ -8037,7 +8202,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.wfile.write(data)
 
-    def _sse_beats_start(self) -> None:
+    def _sse_beats_start(self, on_error=None) -> None:
         """Heartbeat (13.12., Idee 2): a {"type": "beat"} frame every CHAT_BEAT_SECONDS
         while the answer runs, so a phone that waits through long thinking or slow page
         downloads does not drop the connection. The daemon thread ends on the stop event
@@ -8050,6 +8215,8 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     self.sse({"type": "beat"})
                 except Exception:
+                    if on_error is not None:
+                        on_error()
                     return
 
         threading.Thread(target=loop, daemon=True, name="chat-beat").start()
@@ -8061,8 +8228,9 @@ class Handler(BaseHTTPRequestHandler):
         the fixed system prompt and the hard limits apply, nothing is stored server-side.
         The run lives in a worker thread (18.12., Chat-Punkt 1): a client that vanishes
         mid-stream no longer aborts an admin answer - it computes to the end, is saved and
-        the UI reattaches via /api/chat/bg. Stop = /api/chat/stop (or the abort) -> the
-        upstream connection closes -> the engine aborts and nothing is saved."""
+        the UI reattaches via /api/chat/bg. Stop = /api/chat/stop -> the upstream
+        connection closes -> the engine aborts and nothing is saved. A vanished client
+        is not a stop: admin runs continue in background, family runs abort."""
         global CHAT_BG_JOB, CHAT_RUN
         if not chat_allowed(ctx):
             self.send_json(403, {"ok": False, "code": "chat_disabled",
@@ -8177,13 +8345,44 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_json(400, {"ok": False, "code": "nothing_to_continue",
                                          "message": tr("Es gibt keine Antwort fortzusetzen.", lang)})
                     return
+        if not CHAT_LOCK.acquire(blocking=False):
+            self.send_json(409, {"ok": False, "code": "busy",
+                                 "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+            return
+        # Register the run before model selection and preprocessing so the stop
+        # endpoint can find it while this work is still running.
+        run = {"event": threading.Event(), "owner": _chat_owner(ctx),
+               "role": role, "active": True}
+        with CHAT_RUN_LOCK:
+            CHAT_RUN = run
+
+        def abort_registration() -> None:
+            _chat_run_finish(run, True)
+            CHAT_LOCK.release()
+
+        def preparation_error() -> None:
+            abort_registration()
+            self.send_json(500, {"ok": False, "code": "chat_error",
+                                 "message": tr("Der Chat-Lauf konnte nicht vorbereitet werden.", lang)})
+
+        try:
+            engine, base, model, headers = chat_engine_pick()
+        except Exception:
+            preparation_error()
+            return
+        if not base or not model:
+            abort_registration()
+            self.send_json(503, {"ok": False, "code": "no_model",
+                                 "message": tr("Kein Modell geladen.", lang)})
+            return
+
         # document attachment (txt/md/docx/pdf): extracted text goes in as a system block right
         # before the question. Not stored in the chat file - context for this one answer.
         # Family: the block is capped (CHAT_FAMILY doc_max_chars) so uploads cannot exceed
         # the family context limits (review 13.12.).
         doc = body.get("doc")
         doc_big = None    # admin: (dname, head, search_block, rest, want_summary)
-        if isinstance(doc, dict):
+        if isinstance(doc, dict) and not run["event"].is_set():
             dname = str(doc.get("name") or "")[:120]
             derr_msg = {"bad_ext": "Dokument-Typ nicht unterstuetzt (erlaubt: txt, md, docx, pdf).",
                         "too_large": "Dokument zu gross (max. 2,5 MB).",
@@ -8191,8 +8390,15 @@ class Handler(BaseHTTPRequestHandler):
                         "no_text": "PDF enthaelt keinen Text (vielleicht ein Scan). "
                                    "Bitte als Foto anhaengen - das Modell kann Bilder lesen."}
             if family:
-                dblock, derr = _chat_doc_context(dname, doc.get("data"), family)
+                try:
+                    dblock, derr = _chat_doc_context(dname, doc.get("data"), family)
+                except Exception:
+                    preparation_error()
+                    return
+                if run["event"].is_set():
+                    dblock, derr = "", None
                 if derr:
+                    abort_registration()
                     self.send_json(400, {"ok": False, "code": derr,
                                          "message": tr(derr_msg.get(derr, derr_msg["unreadable"]), lang)})
                     return
@@ -8200,17 +8406,31 @@ class Handler(BaseHTTPRequestHandler):
                     msgs.append({"role": "system", "content": dblock})
             else:
                 q = _chat_msg_text(u0) if u0 else ""
-                dtext, derr = chat_doc_extract(dname, doc.get("data"), cap=_CHAT_DOC_FULL)
+                try:
+                    dtext, derr = chat_doc_extract(dname, doc.get("data"), cap=_CHAT_DOC_FULL)
+                except Exception:
+                    preparation_error()
+                    return
+                if run["event"].is_set():
+                    dtext, derr = "", None
                 if derr:
+                    abort_registration()
                     self.send_json(400, {"ok": False, "code": derr,
                                          "message": tr(derr_msg.get(derr, derr_msg["unreadable"]), lang)})
                     return
-                if dtext:
-                    head = dtext[:CHAT_DOC_MAX]
-                    rest = dtext[CHAT_DOC_MAX:]
-                    sblock, hit = _chat_doc_search(q, dtext, len(head))
-                    doc_big = (dname, head, sblock, rest,
-                               bool(rest) and (not hit or _chat_doc_wants_overview(q)))
+                if dtext and not run["event"].is_set():
+                    try:
+                        head = dtext[:CHAT_DOC_MAX]
+                        rest = dtext[CHAT_DOC_MAX:]
+                        sblock, hit = _chat_doc_search(q, dtext, len(head))
+                        if run["event"].is_set():
+                            doc_big = None
+                        else:
+                            doc_big = (dname, head, sblock, rest,
+                                       bool(rest) and (not hit or _chat_doc_wants_overview(q)))
+                    except Exception:
+                        preparation_error()
+                        return
 
         # attachment archive (13.12., Topse): a follow-up question without a fresh
         # attachment can still reach what the chat folder holds - stored documents get
@@ -8218,7 +8438,7 @@ class Handler(BaseHTTPRequestHandler):
         # everything in the folder, images included. Skipped when this round brings
         # its own document (the fresh pipeline dominates) and for "Weiter".
         stored_msgs: list = []
-        if not family and not cont and cid and doc_big is None:
+        if not run["event"].is_set() and not family and not cont and cid and doc_big is None:
             try:
                 # the previous user question (from the stored history, the current
                 # round is not in it yet) gives a bare pick its search intent;
@@ -8234,16 +8454,6 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 stored_msgs = []
 
-        if not CHAT_LOCK.acquire(blocking=False):
-            self.send_json(409, {"ok": False, "code": "busy",
-                                 "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
-            return
-        engine, base, model, headers = chat_engine_pick()
-        if not base or not model:
-            CHAT_LOCK.release()
-            self.send_json(503, {"ok": False, "code": "no_model",
-                                 "message": tr("Kein Modell geladen.", lang)})
-            return
         # Background machinery (18.12., Chat-Punkt 1): the run below lives in `_run` and the
         # worker thread; its events flow through a queue to this handler, which forwards them
         # to the SSE connection. A client that vanishes mid-run sets `detach`: an admin run
@@ -8252,10 +8462,6 @@ class Handler(BaseHTTPRequestHandler):
         # a fresh stop event, its owner and its starting role. The Stopp button posts
         # /api/chat/stop BEFORE aborting, so "user stopped" (discard) stays distinguishable
         # from "client vanished" (admin: go on).
-        run = {"event": threading.Event(), "owner": _chat_owner(ctx),
-               "role": role, "active": True}
-        with CHAT_RUN_LOCK:
-            CHAT_RUN = run
         q: "queue.Queue" = queue.Queue()
         detach = threading.Event()
         job = None
@@ -8276,6 +8482,14 @@ class Handler(BaseHTTPRequestHandler):
             q.put(obj)
 
         def _run():
+            def _stop_requested():
+                return run["event"].is_set() or (detach.is_set() and family)
+
+            def _stop_result():
+                return {"stopped": True, "err": None, "tokens": None, "finish": None}
+
+            if _stop_requested():
+                return _stop_result()
             # identity + question go in only after the engine is known (the identity
             # line names the active model); the web-search block below inserts its
             # hits right before the question again.
@@ -8321,8 +8535,13 @@ class Handler(BaseHTTPRequestHandler):
                 dname, head, sblock, rest, want = doc_big
                 sumtxt, covered = None, 0
                 if want:
+                    if _stop_requested():
+                        return _stop_result()
                     emit({"type": "progress", "text": tr("Dokument wird zusammengefasst", lang)})
-                    sumtxt, covered = _chat_doc_summarize_rest(rest, base, model, headers)
+                    sumtxt, covered = _chat_doc_summarize_rest(
+                        rest, base, model, headers, run=run, stop_check=_stop_requested)
+                    if _stop_requested():
+                        return _stop_result()
                 msgs.insert(-1, {"role": "system", "content": "Dokument-Anhang: " + dname + "\n" + head})
                 if sblock:
                     msgs.insert(-1, {"role": "system", "content": sblock})
@@ -8352,13 +8571,21 @@ class Handler(BaseHTTPRequestHandler):
             # freigegebenen Teil (familie). Die Treffer kommen als Kontextblock direkt
             # vor die Frage. Jeder Fehler bleibt fuer die Antwort leise: die
             # Bibliothek ist eine Verstaerkung, der Chat darf nie von ihr abhaengen.
+            if _stop_requested():
+                return _stop_result()
             if RAG_ON and (rag_on or rag_only) and not cont and u0 is not None:
                 try:
                     q_rag = _chat_msg_text(u0).strip()
                     if q_rag and rag_helper_ready():
+                        if _stop_requested():
+                            return _stop_result()
                         emit({"type": "progress", "text": tr("Bibliothek durchsucht", lang)})
-                        hits = rag_search(q_rag, rag_scope_docs(
-                            "family" if family else "admin"))
+                        scope = rag_scope_docs("family" if family else "admin")
+                        if _stop_requested():
+                            return _stop_result()
+                        hits = rag_search(q_rag, scope)
+                        if _stop_requested():
+                            return _stop_result()
                         if hits:
                             msgs.insert(-1, {"role": "system",
                                              "content": _rag_context_block(q_rag, hits)})
@@ -8378,9 +8605,20 @@ class Handler(BaseHTTPRequestHandler):
             if body.get("web_search") and not cont:
                 query = _chat_msg_text(u0).strip()
                 if query:
+                    if _stop_requested():
+                        return _stop_result()
                     emit({"type": "progress", "text": tr("Pruefe Frage", lang)})
-                    if chat_search_judge(query, base, model, headers, context=judge_ctx):
-                        ws_info = chat_search_rounds(query, base, model, headers, lang, emit, deep=deep)
+                    needs_search = chat_search_judge(
+                        query, base, model, headers, context=judge_ctx,
+                        run=run, stop_check=_stop_requested)
+                    if _stop_requested():
+                        return _stop_result()
+                    if needs_search:
+                        ws_info = chat_search_rounds(
+                            query, base, model, headers, lang, emit, deep=deep,
+                            run=run, stop_check=_stop_requested)
+                        if _stop_requested():
+                            return _stop_result()
                         hits, werr, articles = ws_info
                         if hits:
                             block = "Websuche (lokal) zur Frage: " + query[:200] + "\n" + "\n".join(
@@ -8407,6 +8645,8 @@ class Handler(BaseHTTPRequestHandler):
                         else:
                             emit({"type": "websearch", "hits": 0,
                                       "message": tr("Websuche brachte keine Treffer.", lang)})
+            if _stop_requested():
+                return _stop_result()
             payload = {"model": model, "stream": True, "stream_options": {"include_usage": True},
                        "messages": msgs}
             if family:
@@ -8430,8 +8670,76 @@ class Handler(BaseHTTPRequestHandler):
             stopped = False
             err_msg = None          # error text for the background job (18.12., Punkt 1)
             finish = None           # "length" when the answer hit max_tokens -> "Weiter" offers
+            r = None
+            open_cancel = threading.Event()
+            open_q: "queue.Queue" = queue.Queue()
+
+            # urlopen can wait for headers longer than the stop event. Open in a
+            # daemon thread and let this worker wait in short intervals instead.
+            def _open_response():
+                try:
+                    response = urllib.request.urlopen(req, timeout=300)
+                except Exception as e:
+                    with CHAT_RUN_LOCK:
+                        if not open_cancel.is_set():
+                            open_q.put(("error", e))
+                    return
+                with CHAT_RUN_LOCK:
+                    if (open_cancel.is_set() or run["event"].is_set()
+                            or (detach.is_set() and family)):
+                        close = True
+                    else:
+                        open_q.put(("response", response))
+                        close = False
+                if close:
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+
+            def _cancel_open():
+                with CHAT_RUN_LOCK:
+                    open_cancel.set()
+                    pending = []
+                    while True:
+                        try:
+                            pending.append(open_q.get_nowait())
+                        except queue.Empty:
+                            break
+                for kind, value in pending:
+                    if kind == "response":
+                        try:
+                            value.close()
+                        except Exception:
+                            pass
+
             try:
-                with urllib.request.urlopen(req, timeout=300) as r:
+                if run["event"].is_set():
+                    raise _ChatStopped()
+                threading.Thread(target=_open_response, daemon=True,
+                                 name="chat-open").start()
+                while True:
+                    if run["event"].is_set() or (detach.is_set() and family):
+                        _cancel_open()
+                        raise _ChatStopped()
+                    try:
+                        kind, value = open_q.get(timeout=0.1)
+                        break
+                    except queue.Empty:
+                        continue
+                if kind == "error":
+                    raise value
+                r = value
+                with CHAT_RUN_LOCK:
+                    if (run["event"].is_set() or (detach.is_set() and family)
+                            or open_cancel.is_set()):
+                        try:
+                            r.close()
+                        except Exception:
+                            pass
+                        raise _ChatStopped()
+                    run["response"] = r
+                with r:
                     for raw in r:
                         # 18.12., Chat-Punkt 1: ein echter Stopp (Stopp-Knopf ->
                         # /api/chat/stop) verwirft den Lauf; ein verschwundener Client
@@ -8471,18 +8779,28 @@ class Handler(BaseHTTPRequestHandler):
                                     first_any = last
                                 answer.append(d["content"])
                                 emit({"type": "token", "text": d["content"]})
+            except _ChatStopped:
+                stopped = True
             except Exception as e:
                 # the upstream connection failed (engine down, HTTP error, ...): the run is
                 # stopped and nothing is saved. A vanished CLIENT no longer lands here -
                 # the worker never writes to the socket (18.12., Chat-Punkt 1).
                 stopped = True
-                err_msg = type(e).__name__
-                if isinstance(e, urllib.error.HTTPError):
-                    err_msg += f" (HTTP {e.code})"
-                emit({"type": "error", "message": err_msg})
+                if run["event"].is_set():
+                    err_msg = None       # explicit stop: closing the response is expected
+                else:
+                    err_msg = type(e).__name__
+                    if isinstance(e, urllib.error.HTTPError):
+                        err_msg += f" (HTTP {e.code})"
+                    emit({"type": "error", "message": err_msg})
+            finally:
+                _cancel_open()
+                with CHAT_RUN_LOCK:
+                    if r is not None and run.get("response") is r:
+                        run["response"] = None
             text = "".join(answer)
             tokens = usage_tokens if usage_tokens is not None else (chunks or None)
-            if not stopped and run["event"].is_set():
+            if not stopped and _stop_requested():
                 stopped = True   # Stopp kam mit dem letzten Chunk: verwerfen, nicht speichern
             if not stopped:
                 # 17.12.: the speed covers the whole completion - thinking chunks are
@@ -8496,6 +8814,8 @@ class Handler(BaseHTTPRequestHandler):
                           "ttft_ms": int((first - t_model) * 1000) if first is not None else None})
                 # admin: append user + answer to the chat file (clean runs only)
                 if chat is not None and text:
+                    if _stop_requested():
+                        return _stop_result()
                     if cont:
                         # seamless merge into the continued answer: the cut happened
                         # mid-sentence/mid-word, so no separator between the parts
@@ -8512,26 +8832,44 @@ class Handler(BaseHTTPRequestHandler):
                     if not cont and not chat.get("title"):
                         # model-named topic first (Strata-style), truncated question as
                         # fallback; a title another chat owns gets a time appended (plan T6)
+                        if _stop_requested():
+                            return _stop_result()
+                        suggested = chat_title_suggest(
+                            _chat_msg_text(u0), base, model, headers,
+                            run=run, stop_check=_stop_requested)
+                        if _stop_requested():
+                            return _stop_result()
                         chat["title"] = chat_auto_title(
-                            cid, _chat_msg_text(u0),
-                            chat_title_suggest(_chat_msg_text(u0), base, model, headers))
+                            cid, _chat_msg_text(u0), suggested)
                     # auto-compact at ~85 % of the window, then send a marker event (plan T3)
+                    if _stop_requested():
+                        return _stop_result()
                     saved = False
                     real = [m for m in chat["messages"] if not m.get("marker")]
                     if (len(real) >= CHAT_MAX_MESSAGES * CHAT_SUMMARY_AT
                             or sum(len(_chat_msg_text(m)) for m in real) >= CHAT_MAX_CHARS * CHAT_SUMMARY_AT):
                         try:
-                            summary = chat_summarize(chat["messages"])
-                            if summary and chat_apply_summary(chat, summary):
+                            if _stop_requested():
+                                return _stop_result()
+                            summary = chat_summarize(
+                                chat["messages"], run=run, stop_check=_stop_requested)
+                            if _stop_requested():
+                                return _stop_result()
+                            if summary and chat_apply_summary(
+                                    chat, summary, run=run, stop_check=_stop_requested):
                                 saved = True
                                 emit({"type": "marker", "summary": summary[:4000]})
                         except Exception:
                             pass
+                    if not saved and _stop_requested():
+                        return _stop_result()
                     if not saved:
                         try:
-                            chat_save(chat)
+                            saved = _chat_save_run(chat, run, _stop_requested)
                         except Exception:
                             pass
+                        if not saved and _stop_requested():
+                            return _stop_result()
                     if not cont:
                         # attachment archive (13.12.): this round's attachments go into
                         # the chat folder, so later questions in the same chat find them
@@ -8573,9 +8911,34 @@ class Handler(BaseHTTPRequestHandler):
         # and the article reads still work - the phone stays connected (Idee 2) and the
         # user sees what happens (Idee 3). 18.12., Chat-Punkt 1: the frames come from the
         # worker's queue, so a vanished client no longer kills the run.
-        self.send_sse_start()
-        self._sse_beats_start()
         detached = False
+
+        def _client_detached():
+            nonlocal detached
+            detached = True
+            detach.set()
+            beat_stop = getattr(self, "_sse_beat_stop", None)
+            if beat_stop is not None:
+                beat_stop.set()
+            if family:
+                # A blocked response iterator cannot see the detach event until another
+                # chunk arrives. Close it here so a vanished family client really aborts.
+                with CHAT_RUN_LOCK:
+                    response = run.get("response")
+                if response is not None:
+                    try:
+                        response.close()
+                    except Exception:
+                        pass
+
+        try:
+            self.send_sse_start()
+            self._sse_beats_start(_client_detached)
+        except Exception:
+            # The worker is already running. A stream start failure is a vanished
+            # client: family runs abort, admin runs continue in the background.
+            _client_detached()
+            return
         while True:
             obj = q.get()
             if obj.get("__end__"):
@@ -8588,9 +8951,7 @@ class Handler(BaseHTTPRequestHandler):
                 # 18.12., Chat-Punkt 1: the client vanished mid-stream (phone locked,
                 # Wi-Fi dropped). Admin: the worker keeps computing and saves; family:
                 # `detach` aborts the upstream run (nothing is stored server-side).
-                detached = True
-                detach.set()
-                self._sse_beat_stop.set()
+                _client_detached()
         self._sse_beat_stop.set()   # no heartbeats during done/save/title (Idee 2)
 
     def chat_summarize_ep(self, body: dict, ctx: dict, lang: str) -> None:
