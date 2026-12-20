@@ -1501,13 +1501,49 @@ class DeviceKeyAuth(unittest.TestCase):
         st, h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": self.pw})
         self.assertEqual((st, h["location"]), (303, "/"))
 
+    def test_device_key_login_respects_lock_and_recovers(self):
+        ph, _pc, _csrf = self.pair(self.PHONE, "admin", "Phone")
+        self.pickup(ph)
+        now = time.time()
+        L.FAILS[self.PHONE] = [now - 10] * 5
+        before = set(L.SESSIONS)
+
+        # Automatischer Geräteschlüssel-Login: Sperre vor session_new().
+        st, _h, d = ph.req("GET", "/login")
+        self.assertEqual(st, 429, d)
+        self.assertEqual(set(L.SESSIONS), before)
+        self.assertNotIn("aib_session", ph.jar)
+        self.assertTrue(b"Too many failed attempts" in d or b"Zu viele Fehlversuche" in d)
+
+        # Formular-Login mit leerem Passwort benutzt denselben Geräteschlüsselpfad.
+        st, _h, _d = ph.post_form("/login", {"lcsrf": ph.jar["aib_lcsrf"], "password": ""})
+        self.assertEqual(st, 429)
+        self.assertEqual(set(L.SESSIONS), before)
+        self.assertNotIn("aib_session", ph.jar)
+
+        # Nach Ablauf der Sperre darf der gültige Schlüssel wieder eine Sitzung erzeugen.
+        L.FAILS[self.PHONE] = [time.time() - 1000] * 5
+        st, h, _d = ph.req("GET", "/login")
+        self.assertEqual((st, h.get("location")), (303, "/"))
+        self.assertIn("aib_session", ph.jar)
+        self.assertEqual(len(L.SESSIONS), len(before) + 1)
+
     def test_thirty_remote_fails_lock_every_remote_but_not_the_pc(self):
         ad, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
         self.pickup(ad)
         self.sign_out_to_password_form(ad)
         # 30 failures from (simulated) other remote IPs in the window lock all remote logins ...
         L.GLOBAL_FAILS[:] = [time.time() - 10] * 30
-        self.assertEqual(L.FAILS.get(self.PHONE), None)              # ... this IP has no fails of its own
+        self.assertFalse(L.FAILS.get(self.PHONE))                  # ... this IP has no fails of its own
+        # Auch der automatische Geräteschlüssel-Login darf unter der globalen Sperre
+        # keine neue Sitzung erzeugen.
+        ad.jar.pop("aib_noauto", None)
+        ad.jar.pop("aib_session", None)
+        before = set(L.SESSIONS)
+        st, _h, _d = ad.req("GET", "/login")
+        self.assertEqual(st, 429)
+        self.assertEqual(set(L.SESSIONS), before)
+        self.assertNotIn("aib_session", ad.jar)
         st, _h, _d = ad.post_form("/login", {"lcsrf": ad.jar["aib_lcsrf"], "password": "wrong-" + self.pw})
         self.assertEqual(st, 429)
         # ... while the PC itself (loopback) is not affected by the global counter
@@ -4875,7 +4911,7 @@ class ManageHttp(unittest.TestCase):
         L.devices_save({"devices": []})
         self._tmp = tempfile.mkdtemp(prefix="locaidash-mgmt-", dir=str(TMP))
         self._saved = (L.RAG_DB, L.RAG_DIR, L.CHAT_DIR, L.CHAT_BG_JOB,
-                       L.CHAT_STOP_EVT.is_set(), L.chat_engine_pick, L.chat_title_suggest,
+                       L.CHAT_RUN, L.chat_engine_pick, L.chat_title_suggest,
                        L.PROMPTS_FILE)
         L.RAG_DB = Path(self._tmp) / "rag.sqlite3"
         L.RAG_DIR = Path(self._tmp) / "rag"
@@ -4884,7 +4920,8 @@ class ManageHttp(unittest.TestCase):
         L.PROMPTS_FILE = Path(self._tmp) / "prompts.json"   # Autocomplete: per-test collection
         L.rag_db_init()
         L.CHAT_BG_JOB = None
-        L.CHAT_STOP_EVT.clear()
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = None
         self._saved_enq = L.rag_index_enqueue
         L.rag_index_enqueue = lambda doc_id: None
 
@@ -4892,10 +4929,8 @@ class ManageHttp(unittest.TestCase):
         L.rag_index_enqueue = self._saved_enq
         (L.RAG_DB, L.RAG_DIR, L.CHAT_DIR) = self._saved[:3]
         L.CHAT_BG_JOB = self._saved[3]
-        if self._saved[4]:
-            L.CHAT_STOP_EVT.set()
-        else:
-            L.CHAT_STOP_EVT.clear()
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = self._saved[4]
         L.chat_engine_pick, L.chat_title_suggest = self._saved[5], self._saved[6]
         L.PROMPTS_FILE = self._saved[7]
         shutil.rmtree(self._tmp, ignore_errors=True)
@@ -5194,23 +5229,53 @@ class ManageHttp(unittest.TestCase):
         st, data = self._req("GET", "/api/chat/bg", headers=self._hdr(sess_f, s_f, tok_f))
         self.assertEqual(st, 403, data)
 
-    def test_chat_stop_sets_event(self):
-        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
-        tok_f, sess_f, s_f = self._dev("family", "Phone")            # ohne Chat-Freigabe
-        tok_c, sess_c, s_c = self._dev("family", "Tablet", chat=True)   # mit Chat-Freigabe
-        self.assertFalse(L.CHAT_STOP_EVT.is_set())
+    def test_chat_stop_requires_own_running_run(self):
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
+        tok_b, sess_b, s_b = self._dev("admin", "PC-Admin-2")
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 409, data)
+        self.assertEqual(json.loads(data)["code"], "no_running_chat")
+
+        event = threading.Event()
+        run = {"event": event, "owner": s_a["device"], "role": "admin", "active": True}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        for tok, sess, s in ((tok_b, sess_b, s_b), (tok_f, sess_f, s_f)):
+            st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+            self.assertEqual(st, 403, data)
+            self.assertEqual(json.loads(data)["code"], "chat_not_owner")
+            self.assertFalse(event.is_set())
+
+        # Ein Rollenwechsel während des Admin-Laufs nimmt dem Besitzer nicht
+        # stillschweigend die Stopp-Berechtigung.
+        store = L.devices_load()
+        for dev in store["devices"]:
+            if dev["id"] == s_a["device"]:
+                dev["role"] = "family"
+                dev["chat"] = True
+        L.devices_save(store)
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 403, data)
+        self.assertEqual(json.loads(data)["code"], "chat_not_owner")
+        self.assertFalse(event.is_set())
+
+        for dev in store["devices"]:
+            if dev["id"] == s_a["device"]:
+                dev["role"] = "admin"
+        L.devices_save(store)
         st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
         self.assertEqual(st, 200, data)
-        self.assertTrue(json.loads(data)["ok"])
-        self.assertTrue(L.CHAT_STOP_EVT.is_set())
-        L.CHAT_STOP_EVT.clear()
-        st, data = self._post_json("/api/chat/stop", {}, sess_f, s_f, tok_f)
-        self.assertEqual(st, 403, data)
-        self.assertEqual(json.loads(data)["code"], "chat_disabled")
-        self.assertFalse(L.CHAT_STOP_EVT.is_set())
-        st, data = self._post_json("/api/chat/stop", {}, sess_c, s_c, tok_c)
-        self.assertEqual(st, 200, data)
-        self.assertTrue(L.CHAT_STOP_EVT.is_set())
+        self.assertTrue(event.is_set())
+
+        with L.CHAT_RUN_LOCK:
+            run["active"] = False
+            L.CHAT_RUN = None
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 409, data)
+        self.assertEqual(json.loads(data)["code"], "no_running_chat")
 
     def test_admin_run_survives_vanished_client(self):
         # Kern von Punkt 1: der Admin-Client verschwindet mitten im Lauf - der Worker
@@ -5280,6 +5345,40 @@ class ManageHttp(unittest.TestCase):
         t.join(10)
         stored = L.chat_load(chat["id"])    # ein gestoppter Lauf speichert nichts
         self.assertEqual(stored["messages"], [])
+
+        # Nach dem Ende ist kein Stopp mehr aktiv; der nächste Lauf bekommt
+        # ein eigenes, zunächst ungesetztens Ereignis.
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 409, data)
+        self.assertEqual(json.loads(data)["code"], "no_running_chat")
+        _next_eng, next_base = self._fake_engine(["Neu "], pause=0.01)
+        self._engine_mock(next_base)
+        next_chat = L.chat_new("Next Run", "frage")
+
+        def run_next():
+            c = HTTPConnection("127.0.0.1", self.port, timeout=20)
+            h = self._hdr(sess_a, s_a, tok_a)
+            h["Content-Type"] = "application/json"
+            h["X-Test-Client-IP"] = "192.168.1.20"
+            c.request("POST", "/api/chat/send",
+                      json.dumps({"chat_id": next_chat["id"], "message": "Hi"}), h)
+            c.getresponse().read()
+            c.close()
+
+        t_next = threading.Thread(target=run_next, daemon=True)
+        t_next.start()
+        end = time.time() + 10
+        while time.time() < end:
+            current = self._job()
+            if current and current.get("chat_id") == next_chat["id"]:
+                break
+            time.sleep(0.05)
+        next_job = self._job_settled()
+        self.assertEqual(next_job["chat_id"], next_chat["id"])
+        self.assertEqual(next_job["status"], "done", next_job)
+        t_next.join(10)
+        next_stored = L.chat_load(next_chat["id"])
+        self.assertEqual(next_stored["messages"][-1]["content"], "Neu ")
 
 
 class RagHttp(unittest.TestCase):

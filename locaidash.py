@@ -3283,11 +3283,11 @@ CHAT_LOCK = threading.Lock()
 # from the HTTP connection. A client that vanishes mid-run (phone locked, Wi-Fi dropped) no
 # longer kills an admin answer - the worker computes to the end and saves it to the chat file.
 # CHAT_BG_JOB mirrors the latest run (status/question/tokens) so the UI can reattach via
-# /api/chat/bg; CHAT_STOP_EVT marks an intentional stop (the Stopp button posts /api/chat/stop
-# before aborting, so "user stopped" stays distinguishable from "client vanished").
+# /api/chat/bg. CHAT_RUN describes the one active run and owns its stop event, owner and role.
 CHAT_BG_LOCK = threading.Lock()
 CHAT_BG_JOB: dict | None = None
-CHAT_STOP_EVT = threading.Event()
+CHAT_RUN_LOCK = threading.Lock()
+CHAT_RUN: dict | None = None
 CHAT_DIR = DATA_DIR / "chats"
 CHAT_MAX_MESSAGES = 40            # admin window: last N messages sent to the model
 CHAT_MAX_CHARS = 48000            # admin window: character budget for the same history
@@ -3952,6 +3952,33 @@ def chat_allowed(ctx: dict) -> bool:
     if ctx_role(ctx) == "admin":
         return True
     return bool((ctx.get("device") or {}).get("chat"))
+
+
+def _chat_owner(ctx: dict) -> str:
+    return "local" if ctx["local"] else str((ctx.get("device") or {}).get("id") or "")
+
+
+def chat_stop_request(ctx: dict) -> str | None:
+    """Set the stop event only for the caller's own active run with the same role."""
+    owner = _chat_owner(ctx)
+    role = ctx_role(ctx)
+    with CHAT_RUN_LOCK:
+        run = CHAT_RUN
+        if not run or not run.get("active"):
+            return "no_running_chat"
+        if run.get("owner") != owner or run.get("role") != role:
+            return "chat_not_owner"
+        run["event"].set()
+    return None
+
+
+def _chat_run_finish(run: dict, stopped: bool) -> str:
+    global CHAT_RUN
+    with CHAT_RUN_LOCK:
+        run["active"] = False
+        if CHAT_RUN is run:
+            CHAT_RUN = None
+        return "done" if not stopped else ("stopped" if run["event"].is_set() else "error")
 
 
 def chat_engine_pick() -> tuple[str | None, str, str | None, dict]:
@@ -8034,12 +8061,13 @@ class Handler(BaseHTTPRequestHandler):
         mid-stream no longer aborts an admin answer - it computes to the end, is saved and
         the UI reattaches via /api/chat/bg. Stop = /api/chat/stop (or the abort) -> the
         upstream connection closes -> the engine aborts and nothing is saved."""
-        global CHAT_BG_JOB
+        global CHAT_BG_JOB, CHAT_RUN
         if not chat_allowed(ctx):
             self.send_json(403, {"ok": False, "code": "chat_disabled",
                                  "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
             return
-        family = ctx_role(ctx) != "admin"
+        role = ctx_role(ctx)
+        family = role != "admin"
         # "Weiter" (13.12.): continue the last answer that was cut mid-sentence
         # (finish_reason=length). No new user message — the model gets the stored
         # answer plus CHAT_CONTINUE_PROMPT and the new text merges into it.
@@ -8218,10 +8246,14 @@ class Handler(BaseHTTPRequestHandler):
         # worker thread; its events flow through a queue to this handler, which forwards them
         # to the SSE connection. A client that vanishes mid-run sets `detach`: an admin run
         # then keeps computing and saves the full answer (the UI reattaches via /api/chat/bg),
-        # a family run aborts - nothing is stored server-side there anyway. CHAT_STOP_EVT
-        # marks an intentional stop: the Stopp button posts /api/chat/stop BEFORE aborting, so
-        # "user stopped" (discard) stays distinguishable from "client vanished" (admin: go on).
-        CHAT_STOP_EVT.clear()
+        # a family run aborts - nothing is stored server-side there anyway. CHAT_RUN owns
+        # a fresh stop event, its owner and its starting role. The Stopp button posts
+        # /api/chat/stop BEFORE aborting, so "user stopped" (discard) stays distinguishable
+        # from "client vanished" (admin: go on).
+        run = {"event": threading.Event(), "owner": _chat_owner(ctx),
+               "role": role, "active": True}
+        with CHAT_RUN_LOCK:
+            CHAT_RUN = run
         q: "queue.Queue" = queue.Queue()
         detach = threading.Event()
         job = None
@@ -8403,7 +8435,7 @@ class Handler(BaseHTTPRequestHandler):
                         # /api/chat/stop) verwirft den Lauf; ein verschwundener Client
                         # (detach) bricht nur Familien-Laeufe ab - Admin-Laeufe rechnen
                         # weiter und speichern im Hintergrund.
-                        if CHAT_STOP_EVT.is_set() or (detach.is_set() and family):
+                        if run["event"].is_set() or (detach.is_set() and family):
                             stopped = True
                             break
                         line = raw.decode("utf-8", "replace").strip()
@@ -8448,7 +8480,7 @@ class Handler(BaseHTTPRequestHandler):
                 emit({"type": "error", "message": err_msg})
             text = "".join(answer)
             tokens = usage_tokens if usage_tokens is not None else (chunks or None)
-            if not stopped and CHAT_STOP_EVT.is_set():
+            if not stopped and run["event"].is_set():
                 stopped = True   # Stopp kam mit dem letzten Chunk: verwerfen, nicht speichern
             if not stopped:
                 # 17.12.: the speed covers the whole completion - thinking chunks are
@@ -8517,8 +8549,8 @@ class Handler(BaseHTTPRequestHandler):
                 # a crash inside the run must never leave the job "running" nor leak the lock
                 res = {"stopped": True, "err": type(e).__name__, "tokens": None, "finish": None}
             stopped = bool((res or {}).get("stopped"))
-            bg_set(status=("done" if not stopped else
-                           ("stopped" if CHAT_STOP_EVT.is_set() else "error")),
+            status = _chat_run_finish(run, stopped)
+            bg_set(status=status,
                    finished=time.time(),
                    tokens=(res or {}).get("tokens"),
                    finish=(res or {}).get("finish"),
@@ -8529,6 +8561,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             threading.Thread(target=worker, daemon=True, name="chat-run").start()
         except Exception:
+            _chat_run_finish(run, True)       # no event: report an error, not a user stop
             CHAT_LOCK.release()
             bg_set(status="error", error="thread_start", finished=time.time())
             self.send_json(500, {"ok": False,
@@ -9494,6 +9527,14 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 if not self.cookie(COOKIE_NOAUTO):
                     # paired device: its own random key (cookie) is the credential, no password
+                    wait = login_locked(ctx["ip"], False)
+                    if wait:
+                        nonce = secrets.token_urlsafe(16)
+                        lc, ck = self.lcsrf()
+                        self.send_html(429, login_page(
+                            lang, nonce, lc, T[lang]["err_lock"].format(s=max(1, wait // 60)),
+                            mode=login_mode(ctx)), nonce, ck)
+                        return
                     token, _s = session_new(False, ctx["device"]["id"])
                     log_action(f"Anmeldung per Geraetekey von {ctx['ip']} ({ctx['device'].get('label', '')})")
                     self.redirect("/", [self.mk_cookie(COOKIE_SESSION, token, SESSION_TTL)])
@@ -9791,7 +9832,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(403, {"ok": False, "code": "chat_disabled",
                                      "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
                 return
-            CHAT_STOP_EVT.set()
+            reason = chat_stop_request(ctx)
+            if reason == "no_running_chat":
+                self.send_json(409, {"ok": False, "code": reason})
+                return
+            if reason == "chat_not_owner":
+                self.send_json(403, {"ok": False, "code": reason})
+                return
             self.send_json(200, {"ok": True})
             return
         if path == "/api/chat/transcribe":
@@ -10130,6 +10177,11 @@ class Handler(BaseHTTPRequestHandler):
             dev = ctx["device"]
             if not pw:
                 # sign in with this device's own key (already checked by the gate); role comes from the device record
+                wait = login_locked(ip, local)
+                if wait:
+                    self.send_html(429, login_page(
+                        lang, nonce, lc, T[lang]["err_lock"].format(s=max(1, wait // 60)), mode), nonce, ck)
+                    return
                 token, _s = session_new(False, dev["id"])
                 log_action(f"Anmeldung per Geraetekey von {ip} ({dev.get('label', '')})")
                 self.redirect("/", [self.mk_cookie(COOKIE_SESSION, token, SESSION_TTL), self.mk_cookie(COOKIE_NOAUTO, "", 0)])
