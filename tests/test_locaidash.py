@@ -1344,6 +1344,41 @@ class DeviceKeyAuth(unittest.TestCase):
         st, h, _d = other.req("GET", "/")
         self.assertEqual((st, h["location"]), (303, "/login"))
 
+    def test_ip_change_within_allowed_nets_needs_no_new_pairing(self):
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
+        self.pickup(ph)
+        key = ph.jar["aib_device"]
+        ph.req("GET", "/login")                                   # key sign-in -> session
+        self.assertIn("aib_session", ph.jar)
+        sess = ph.jar["aib_session"]
+        first = L.devices_load()["devices"][0]
+        self.assertEqual(first["last_ip"], self.PHONE)
+
+        # same key, same session, new IP inside the allowed network: the session stays valid,
+        # last_ip follows, and nothing new is paired
+        mv = self.client(self.TABLET)
+        mv.jar["aib_device"] = key
+        mv.jar["aib_session"] = sess
+        st, _h, _d = mv.req("GET", "/")
+        self.assertEqual(st, 200)
+        store = L.devices_load()
+        self.assertEqual(len(store["devices"]), 1)                # no second device, no pending approval
+        self.assertFalse(L.PENDING)
+        self.assertEqual(store["devices"][0]["id"], first["id"])
+        self.assertEqual(store["devices"][0]["last_ip"], self.TABLET)
+
+        # an IP outside the allowed networks: 403 from the gate, no session cookie, last_ip stays
+        far = self.client("203.0.113.5")                          # TEST-NET-3, never allowed here
+        far.jar["aib_device"] = key
+        far.jar["aib_session"] = sess
+        st, _h, _d = far.req("GET", "/")
+        self.assertEqual(st, 403)
+        self.assertNotIn("aib_session", [c.split("=")[0] for c in far.set_cookies()])
+        store = L.devices_load()
+        self.assertEqual(len(store["devices"]), 1)
+        self.assertEqual(store["devices"][0]["last_ip"], self.TABLET)
+        self.assertFalse(L.PENDING)
+
     def test_password_is_only_an_admin_fallback_and_never_raises_the_role(self):
         from urllib.parse import urlencode
         ad, pc, csrf = self.pair(self.PHONE, "admin", "Admin")
@@ -2877,6 +2912,28 @@ class ChatExtras(unittest.TestCase):
         self.assertIn("chatAccessApply(CHAT.access || {}, true)", deny)
         locked = html.split("function chatAccessLocked(){", 1)[1].split("\nfunction ", 1)[0]
         self.assertIn("access_denied", locked)
+
+    def test_chat_stop_waits_for_server_confirmation(self):
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        html = ui.read_text(encoding="utf-8")
+        stop = html.split("async function chatStopRun(){", 1)[1].split("\n}", 1)[0]
+        self.assertIn("const ctrl = chatCtrl;", stop)
+        self.assertIn("if (chatStopPending && chatStopPending.ctrl === ctrl) return;", stop)
+        self.assertIn("chatStopPending = {ctrl: ctrl, runId: ctrl.runId};", stop)
+        self.assertIn("const r = await fetch(\"/api/chat/stop\"", stop)
+        self.assertIn("body: JSON.stringify({run_id: ctrl.runId}),", stop)
+        self.assertIn("if (!ok) { msg(t(\"err_conn\"), false); return; }", stop)
+        self.assertIn("if (chatCtrl !== ctrl) return;", stop)
+        self.assertIn("ctrl.abort();", stop)
+        self.assertNotIn("chatCtrl.abort()", stop)
+        self.assertLess(stop.index("const r = await fetch"), stop.rindex("ctrl.abort();"))
+
+        send = html.split("async function chatSend(", 1)[1].split("\nfunction ", 1)[0]
+        self.assertIn("if (!ctrl.signal.aborted && !chatFam && !st.done && !st.err && st.cid) st.bg = true;", send)
+        self.assertIn("else if (!ctrl.signal.aborted) msg(t(\"err_conn\"), false);", send)
+        finish = html.split("async function chatFinish(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("if (st.bg || st.cut)", finish)
+        self.assertIn("chatBgPoll(st, 0);", finish)
 
     # ---- memory update / delete ----
     def test_memory_update_delete(self):

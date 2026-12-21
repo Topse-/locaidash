@@ -3607,23 +3607,35 @@ async function chatInit(){
   chatSysDefLoad();   // personal standard prompt (admin; family has no settings box)
   chatWebStatus();    // web-search hint + one SearXNG auto-start per session (admin)
 }
+let chatStopPending = null;
 // 18.12., Chat-Punkt 1: dem Server "Nutzer hat gestoppt" sagen, BEVOR der Stream
 // abgebrochen wird - so unterscheidet der Worker Stopp (verwerfen) von verschwundenem
 // Client (Admin: im Hintergrund weiterrechnen und speichern)
-function chatStopRun(){
+async function chatStopRun(){
   // Without a run id there is no safe server-side stop. Only abort the local
   // stream; never send a generic stop that could hit a newer run.
-  if (!chatCtrl || !chatCtrl.runId) {
-    if (chatCtrl) chatCtrl.abort();
+  const ctrl = chatCtrl;
+  if (!ctrl || !ctrl.runId) {
+    if (ctrl) ctrl.abort();
     return;
   }
+  if (chatStopPending && chatStopPending.ctrl === ctrl) return;   // double stop click
+  chatStopPending = {ctrl: ctrl, runId: ctrl.runId};
+  let ok = false;
   try {
-    fetch("/api/chat/stop", {method: "POST", cache: "no-store", keepalive: true,
+    const r = await fetch("/api/chat/stop", {method: "POST", cache: "no-store", keepalive: true,
       headers: {"Content-Type": "application/json", "X-CSRF-Token": BOOT.csrf},
-      body: JSON.stringify({run_id: chatCtrl.runId}),
-    }).catch(() => {});
-  } catch(e) {}
-  chatCtrl.abort();
+      body: JSON.stringify({run_id: ctrl.runId}),
+    });
+    ok = r.ok;
+  } catch(e) {
+    ok = false;
+  }
+  chatStopPending = null;
+  if (!ok) { msg(t("err_conn"), false); return; }
+  // A newer run has replaced this one: never abort the newer stream.
+  if (chatCtrl !== ctrl) return;
+  ctrl.abort();
 }
 $("chatSend").addEventListener("click", () => { if (chatCtrl) chatStopRun(); else chatSendFromInput(); });
 // refresh button in the input row, next to the web-search check (Topse 13.12.: was a
