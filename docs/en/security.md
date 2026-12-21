@@ -106,7 +106,7 @@ to the Public profile.
 
 Paired devices sign in with their own key (see [Security model](#security-model));
 the shared password is used by the PC itself (`127.0.0.1`) and as an optional
-fallback for admin devices. Use a long password (at least 16 characters) stored in
+fallback for admin devices. Use a long password (at least 24 characters) stored in
 the file pointed to by `password_file`.
 
 - 5 failed password attempts from one IP lock that IP for 15 minutes.

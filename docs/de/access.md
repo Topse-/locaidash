@@ -57,8 +57,8 @@ an, damit du die öffentliche CA auf dem Phone installieren kannst (siehe
 
 ## Rollen
 
-Jedes gekoppelte Gerät hat eine Rolle. Du wählst sie bei der Freigabe und kannst
-sie später auf `/devices` ändern:
+Jedes gekoppelte Gerät hat eine Rolle, die du bei der Freigabe ausdrücklich
+wählst; du kannst sie später auf `/devices` ändern:
 
 - **Admin**: alles.
 - **Familie**: sieht Status, Grafiken und das geladene Modell. Kann nicht
@@ -68,8 +68,10 @@ sie später auf `/devices` ändern:
   (`roles.family_can_speedtest`); beides ist standardmäßig aus.
 
 Der Server prüft die Rolle bei jeder Anfrage; ausgeblendete Knöpfe sind nur
-Komfort. Geräte, die vor v0.2.0 gekoppelt wurden, sind Admins. Der PC selbst
-(localhost) ist immer Admin.
+Komfort. Geräte ohne gespeicherte Rolle (einschließlich Geräte, die vor
+v0.2.0 gekoppelt wurden) erhalten die Rolle *Familie* mit den geringsten
+Rechten. Ein Admin kann sie auf `/devices` ändern. Der PC selbst (`localhost`)
+ist immer Admin.
 
 ## Als App installieren
 

@@ -19,7 +19,7 @@ Related pages: [Configuration](configuration.md) · [Security](security.md) ·
    addresses, and links. Use your real LAN or VPN subnet in `allowed_networks`
    and the addresses you will type in the browser in `allowed_hosts` (for example
    `192.168.1.10` or `my-pc`). All keys: [Configuration](configuration.md).
-2. Create a password file (at least 16 characters) **outside** this folder and
+2. Create a password file (at least 24 characters) **outside** this folder and
    point `password_file` to it. Do not put the password in `config.json` or in
    this repository.
 3. Create the certificate (PowerShell):
@@ -61,7 +61,8 @@ AI Full Stop.
 
 **The service scripts are not installed automatically.** Neutral templates ship in the repository, but you or an AI
 assistant (see [Install with an AI assistant](#install-with-an-ai-assistant)) have to copy them into the folders the
-dashboard reads. Existing scripts are never overwritten:
+dashboard reads. Existing scripts are not silently overwritten; a backup is required before a template replaces
+one:
 
 | Service | Template in the repo | Where locAIdash expects it on the user's computer |
 | --- | --- | --- |

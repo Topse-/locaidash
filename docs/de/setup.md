@@ -20,7 +20,7 @@ Verwandte Seiten: [Konfiguration](configuration.md) · [Sicherheit](security.md)
    oder VPN-Subnetz eintragen, in `allowed_hosts` die Adressen, die du im
    Browser eintippst (zum Beispiel `192.168.1.10` oder `my-pc`). Alle Schlüssel:
    [Konfiguration](configuration.md).
-2. Eine Passwortdatei anlegen (mindestens 16 Zeichen) **außerhalb** dieses
+2. Eine Passwortdatei anlegen (mindestens 24 Zeichen) **außerhalb** dieses
    Ordners und `password_file` darauf zeigen lassen. Das Passwort gehört nicht
    in `config.json` und nicht in dieses Repository.
 3. Zertifikat erzeugen (PowerShell):
@@ -64,9 +64,10 @@ bei AI Full Stop mit gestoppt.
 
 **Die Dienste-Skripte werden nicht automatisch installiert.** Neutrale Vorlagen liegen im Repo, aber du oder ein
 KI-Assistent (siehe [Installation mit KI-Assistent](#installation-mit-ki-assistent)) musst sie in die Ordner
-kopieren, in denen das Dashboard sie sucht. Vorhandene Skripte werden nie überschrieben:
+kopieren, in denen das Dashboard sie sucht. Vorhandene Skripte werden nicht still überschrieben; vor einer
+Ersetzung durch eine Vorlage ist eine Sicherung erforderlich:
 
-| Dienst | Vorlage im Repo | Wo locAIdash sie auf dem Rechner des Users erwartet |
+| Dienst | Vorlage im Repo | Wo locAIdash sie auf dem Rechner des Anwenders erwartet |
 | --- | --- | --- |
 | OpenCode Phone | `templates/opencode/OpenCode-Server-start.ps1`, `OpenCode-Server-stop.ps1` | `paths.tools_dir` |
 | SearXNG | `templates/searxng/SearXNG-start.ps1`, `SearXNG-stop.ps1` | `paths.tools_dir` |

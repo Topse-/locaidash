@@ -51,8 +51,8 @@ the phone (see [HTTPS](security.md#https)).
 
 ## Roles
 
-Each paired device has a role, chosen when you approve it and changeable later on
-`/devices`:
+Each paired device has an explicitly chosen role when you approve it; you can
+change it later on `/devices`:
 
 - **admin**: everything.
 - **family**: sees the status, graphs and the loaded model. It cannot shut down,
@@ -61,7 +61,9 @@ Each paired device has a role, chosen when you approve it and changeable later o
   (`roles.family_can_speedtest`); both are off by default.
 
 The server checks the role on every request; hidden buttons are only a convenience.
-Devices paired before v0.2.0 are admins. The PC itself (localhost) is always admin.
+Devices without a stored role (including devices paired before v0.2.0) get the
+least-privilege *family* role. An admin can change it on `/devices`. The PC itself
+(localhost) is always admin.
 
 ## Install as an app
 

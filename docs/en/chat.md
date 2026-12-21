@@ -22,6 +22,12 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   <sub><b>Gear menu</b> — all entries fully visible on the phone</sub>
 </p>
 <p align="center">
+  <img src="../../docs/screenshots/chat-account-settings.png" alt="Chat and account settings in the gear menu" width="700">
+</p>
+<p align="center">
+  <sub><b>Account settings</b> — chat and display settings in the same menu</sub>
+</p>
+<p align="center">
   <img src="../../docs/screenshots/chat-picker.png" alt="File picker at the chat input (German interface in this shot): the chat's stored documents listed for the next message" width="700">
 </p>
 <p align="center">
@@ -75,8 +81,9 @@ Related pages: [Library](library.md) · [Services](services.md) ·
     short-and-clear default;
   - *CJK filter* hard-bans Chinese/Japanese/Korean characters in the answer
     (Basalt ≥ 0.7.2, per-request `script_filter: ban-cjk`; older engines ignore
-    it). It only applies to German-like questions — a genuine Chinese question
-    keeps its Chinese answer.
+    it). It applies only when the last user question is detected as German-like;
+    a genuine Chinese question keeps its Chinese answer, and English questions
+    are not affected.
   - *Follow-ups* (18.12., default on): after an answer the model suggests two
     or three follow-up questions as tappable chips under it (admin and family
     chats both);

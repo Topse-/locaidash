@@ -1,10 +1,15 @@
 # Library (local RAG)
 
-The library is an **admin-only, optional** document store with local search
-(RAG). It is **one shared store for all chats**: every chat searches it in
-full; subfolders are themes. The files live under `data\rag\bibliothek`. It
-complements the chat's attachments (2.5 MB cap): everything bigger — and whole
-folders — lives here. See the [Chat](chat.md) page for the chat side.
+> [!WARNING]
+> The local library (RAG) is still **not fully tested**. Treat it as
+> experimental.
+
+The library is an **admin-managed, optional** document store with local search
+(RAG). It is **one shared store for all chats**: admins search the full library;
+family devices search only documents released for everyone. Subfolders are
+themes. The files live under `data\rag\bibliothek`. It complements the chat's
+attachments (2.5 MB cap): larger files and whole folders live here. See the
+[Chat](chat.md) page for the chat side.
 
 Related pages: [Chat](chat.md) · [Setup](setup.md) · [Configuration](configuration.md)
 
@@ -84,14 +89,16 @@ answered from the library.
 
 ## Family devices
 
-Family devices only see documents explicitly released for everyone (the
-per-document sharing switch in the library dialog — gear menu → *RAG*).
+Family devices can search only documents explicitly released for everyone. The
+library management panel remains admin-only; the per-document sharing switch is
+in the library dialog (gear menu → *RAG*).
 
 ## Setup (once)
 
 `templates/rag/README.md` (own venv + one-time model download ~1.1 GB — the
-only internet use during setup; afterwards the library stays local), then
-`chat.rag` in `config.json`; off by default. For searchable photos and scans
+only internet use during setup; indexed files stay local. The separately marked
+*Fetch link* feature can still load a public page), then `chat.rag` in
+`config.json`; off by default. For searchable photos and scans
 set up `templates/ocr/README.md` as well (own venv; the models ship with the
 RapidOCR package) and configure `chat.ocr` — also off by default. All components are installed
 separately by the user under permissive licenses (MIT / Apache / BSD); nothing

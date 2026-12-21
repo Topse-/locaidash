@@ -1,11 +1,16 @@
 # Bibliothek (lokales RAG)
 
-Die Bibliothek ist ein **nur für Admins** optionaler Dokumentenspeicher mit
-lokaler Suche (RAG). Sie ist **eine gemeinsame Ablage für alle Chats**: Jeder
-Chat durchsucht sie vollständig; Unterordner sind Themen. Die Dateien liegen
-unter `data\rag\bibliothek`. Sie ergänzt die Anhänge des Chats (Limit 2,5 MB):
-Alles Größere — und ganze Ordner — liegen hier. Die Chat-Seite ist unter
-[Chat](chat.md).
+> [!WARNING]
+> Die lokale Bibliothek (RAG) ist noch **nicht vollständig getestet**.
+> Behandle sie als experimentell.
+
+Die Bibliothek ist ein **von Admins verwalteter**, optionaler Dokumentenspeicher
+mit lokaler Suche (RAG). Sie ist **eine gemeinsame Ablage für alle Chats**:
+Admins durchsuchen die vollständige Bibliothek; Familien-Geräte durchsuchen
+nur Dokumente, die für alle freigegeben sind. Unterordner sind Themen. Die
+Dateien liegen unter `data\rag\bibliothek`. Sie ergänzt die Anhänge des Chats
+(Limit 2,5 MB): Größere Dateien und ganze Ordner liegen hier. Die Chat-Seite
+ist unter [Chat](chat.md).
 
 Verwandte Seiten: [Chat](chat.md) · [Einrichtung](setup.md) ·
 [Konfiguration](configuration.md)
@@ -39,7 +44,7 @@ frei.
 
 Findet die OCR in einem Bild keinen Text (oder ist OCR nicht eingerichtet) und
 ist auf dem PC ein **bildfähiges Modell** geladen (Basalt meldet `images` in
-`/health`), schreibt dieses Modell als letzte Zuflucht eine kurze, sachliche
+`/health`), schreibt dieses Modell als letzte Ausweichmöglichkeit eine kurze, sachliche
 Bildbeschreibung — so bleibt auch ein Bild ohne Text durchsuchbar. Die
 Beschreibung wird wie normaler Text indexiert (so handhaben es auch andere RAG-
 Systeme). Ohne bildfähiges Modell bleibt es bei der klaren Meldung. Nie Cloud:
@@ -94,15 +99,18 @@ wird.
 
 ## Familien-Geräte
 
-Familien-Geräte sehen nur Dokumente, die ausdrücklich für alle freigegeben
-sind (der Freischalt-Schalter pro Dokument im Dialog „Bibliothek" — Zahnrad-
-Menü → RAG).
+Familien-Geräte können nur Dokumente durchsuchen, die ausdrücklich für alle
+freigegeben sind. Die Verwaltung der Bibliothek bleibt nur Admins vorbehalten;
+der Freischalt-Schalter pro Dokument liegt im Bibliotheks-Dialog (Zahnrad-Menü
+→ RAG).
 
 ## Einrichtung (einmalig)
 
-`templates/rag/README.de.md` (eigene venv + einmaliger Modell-Download ~1,1 GB —
-die einzige Internetnutzung beim Einrichten; danach bleibt die Bibliothek
-lokal), dann `chat.rag` in `config.json`; standardmäßig aus. Wer Fotos und
+`templates/rag/README.de.md` (eigene Python-Umgebung + einmaliger
+Modell-Download ~1,1 GB — die einzige Internetnutzung beim Einrichten;
+indexierte Dateien bleiben lokal. Der gesondert gekennzeichnete Knopf „Link
+laden" kann weiterhin eine öffentliche Seite laden), dann `chat.rag` in
+`config.json`; standardmäßig aus. Wer Fotos und
 Scans durchsuchbar will, richtet zusätzlich `templates/ocr/README.de.md` ein
 (eigene venv; die Modelle sind im RapidOCR-Paket enthalten) und setzt `chat.ocr` — auch das standardmäßig
 aus. Alle Bausteine werden getrennt vom Nutzer installiert und stehen unter

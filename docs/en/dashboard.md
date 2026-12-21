@@ -77,6 +77,13 @@ The *Sources* page (`/settings`, admins only) detects which sources are installe
 — Basalt, Strata, Open WebUI, SearXNG and OpenCode — by checking their known
 files and ports (read-only).
 
+<p align="center">
+  <img src="../../docs/screenshots/sources-masked-version.png" alt="Sources page with installation paths and masked version values" width="700">
+</p>
+<p align="center">
+  <sub><b>Sources</b> — installation paths and version values, masked in this screenshot</sub>
+</p>
+
 - **From any admin device (also the phone):** turn sources on or off and change
   their order. A disabled source disappears from the dashboard and its actions are
   refused by the server.

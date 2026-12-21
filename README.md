@@ -7,8 +7,8 @@
 > [!WARNING]
 > locAIdash is built and tested for **Basalt and Strata**. The additional
 > engine types (Ollama, llama.cpp / llama-swap, LM Studio, OpenAI-compatible),
-> custom status tiles and the switchable one-engine lock are
-> **experimental and not yet sufficiently tested**.
+> custom status tiles, the local library (RAG) and the switchable one-engine
+> lock are **experimental and not yet sufficiently tested**.
 
 <p align="center">
   <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-banner.svg" alt="Support me on Ko-fi" width="223"></a>
@@ -132,7 +132,7 @@ The short route; the full details and the AI-assistant route live in
 
 1. Copy `config.example.json` to `config.json` and adjust paths, subnet, host
    addresses and links ([Configuration](docs/en/configuration.md)).
-2. Create a password file (at least 16 characters) **outside** this folder and
+2. Create a password file (at least 24 characters) **outside** this folder and
    point `password_file` to it.
 3. Create the certificate (PowerShell):
 

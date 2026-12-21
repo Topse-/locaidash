@@ -39,7 +39,7 @@ das öffentliche Internet.
    die Sitzung und schaltet die automatische Anmeldung aus, bis du dich wieder
    anmeldest. Abwägung: Wer das Schlüssel-Cookie eines Geräts kopiert (zum
    Beispiel von einem entsperrten, unverschlüsselten Phone), ist dieses Gerät,
-   bis du es sperrst. Geräte also gesperrt halten und verlorene sofort sperren.
+   bis du es sperrst. Halte Geräte gesperrt und sperre verlorene Geräte sofort.
 4. **CSRF** — jeder POST braucht ein CSRF-Token der Sitzung; Anmeldung und
    Kopplung nutzen ein Double-Submit-Token; POSTs von anderen Origins werden
    abgelehnt. Dazu kommt eine strenge Content-Security-Policy mit Script-Nonces.
@@ -116,7 +116,7 @@ das Profil Öffentlich umstellen.
 Gekoppelte Geräte melden sich mit ihrem eigenen Schlüssel an (siehe
 [Sicherheitsmodell](#sicherheitsmodell)); das gemeinsame Passwort nutzt der PC selbst (`127.0.0.1`) und
 es dient als optionaler Ersatz für Admin-Geräte. Ein langes Passwort verwenden
-(mindestens 16 Zeichen), gespeichert in der Datei, auf die `password_file` zeigt.
+(mindestens 24 Zeichen), gespeichert in der Datei, auf die `password_file` zeigt.
 
 - 5 falsche Passwort-Versuche von einer IP sperren diese IP für 15 Minuten.
 - 30 falsche Passwort-Versuche insgesamt sperren alle Passwort-Anmeldungen, die

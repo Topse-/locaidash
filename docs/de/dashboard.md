@@ -26,7 +26,7 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
 
 ## Live-Werte und Übersicht
 
-- **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM und GPU- +
+- **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM sowie GPU- und
   CPU-Last, GPU-Temperatur und Aufnahme im Kopfbereich; die GPU-Last-Sparkline
   und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
 - **Aktuelles Modell** groß im Kopfbereich (Name und Engine), dazu der
@@ -78,6 +78,13 @@ Kacheln wie den übrigen Status nur lesend.
 Die Seite *Quellen* (`/settings`, nur Admins) erkennt, welche Quellen installiert
 sind — Basalt, Strata, Open WebUI, SearXNG und OpenCode — anhand ihrer bekannten
 Dateien und Ports (nur lesend).
+
+<p align="center">
+  <img src="../../docs/screenshots/sources-masked-version.png" alt="Seite Quellen mit Installationspfaden und maskierten Versionsangaben" width="700">
+</p>
+<p align="center">
+  <sub><b>Quellen</b> — Installationspfade und Versionsangaben, in dieser Aufnahme maskiert</sub>
+</p>
 
 - **Von jedem Admin-Gerät (auch vom Phone):** Quellen an- und ausschalten und die
   Reihenfolge ändern. Eine ausgeschaltete Quelle verschwindet aus dem Dashboard,

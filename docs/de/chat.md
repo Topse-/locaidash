@@ -22,6 +22,12 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   <sub><b>Zahnrad-Menü</b> — alle Einträge am Phone komplett sichtbar</sub>
 </p>
 <p align="center">
+  <img src="../../docs/screenshots/chat-account-settings.png" alt="Chat- und Konto-Einstellungen im Zahnrad-Menü" width="700">
+</p>
+<p align="center">
+  <sub><b>Konto-Einstellungen</b> — Chat- und Darstellungseinstellungen im selben Menü</sub>
+</p>
+<p align="center">
   <img src="../../docs/screenshots/chat-picker.png" alt="Datei-Wähler an der Chat-Eingabe: die abgelegten Dokumente des Chats für die nächste Nachricht" width="700">
 </p>
 <p align="center">
@@ -43,10 +49,11 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   Zwischenablage) und eine Datei aufs Chat-Feld ziehen hängen an wie der
   📎-Knopf. Für Dokumente gilt dasselbe Limit von 2,5 MB; größere JPEG-,
   PNG- und WebP-Bilder werden vor dem Upload verkleinert (siehe *Bilder* unten).
-- **Spracheingabe** (nur Admin): Der Mikrophon-Knopf neben „+" nimmt auf dem
-  Phone Sprache auf; ein lokales faster-whisper-venv schreibt sie um, und der
-  Text steht im Eingabefeld — zum Korrigieren, bevor er abgeschickt wird. Das
-  Tonfile verlässt den PC nicht — keine Browser-Spracherkennung, keine Cloud.
+- **Spracheingabe** (nur Admin): Der Mikrofon-Knopf neben „+" nimmt auf dem
+  Phone Sprache auf; eine lokale faster-whisper-Umgebung schreibt sie um, und
+  der Text steht im Eingabefeld — zum Korrigieren, bevor er abgeschickt wird.
+  Die Audio-Datei verlässt den PC nicht — keine Browser-Spracherkennung, keine
+  Cloud.
   Einmalig einrichten: `templates/whisper/README.de.md` (eigene venv + Modell-
   Download, dann `chat.whisper` in `config.json`; standardmäßig aus). Alle
   Bausteine werden getrennt vom Nutzer installiert und stehen unter laxen
@@ -78,8 +85,9 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
     kurz-und-knappen Vorgabe;
   - „CJK-Filter" verbietet chinesische/japanische/koreanische Zeichen in der
     Antwort (Basalt ≥ 0.7.2, pro Anfrage `script_filter: ban-cjk`; ältere
-    Engines ignorieren das Feld). Er wirkt nur bei deutschsprachigen Fragen —
-    eine echte chinesische Frage behält ihre chinesische Antwort.
+    Engines ignorieren das Feld). Er wirkt nur, wenn die letzte Nutzerfrage als
+    deutschsprachig erkannt wird — eine echte chinesische Frage behält ihre
+    chinesische Antwort; englische Fragen bleiben unberührt.
   - „Folgefragen" (18.12., standardmäßig an): Nach einer Antwort schlägt das
     Modell zwei bis drei Folgefragen als antippbare Chips unter die Antwort
     (Admin- und Familien-Chats gleich).
@@ -165,11 +173,11 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   Treffer mit Zeilennummern, ohne Treffer nur genannt). Liegen mehrere
   Dokumente im Ordner und die Frage benennt keines, wird gar nicht erst
   gesucht, sondern das Modell fragt zuerst, welches gemeint ist — benennt die
-  Frage ein File, nimmt sie dieses eine, und eine knappe Auswahl („die
+  Frage eine Datei, nimmt sie diese, und eine knappe Auswahl („die
   zweite") behält das Thema der vorherigen Frage bei. Neben dem Chat-Eingabefeld
   listet ein kleiner Datei-Wähler die abgelegten Dokumente des Chats — die
   Auswahl wandert mit der nächsten Nachricht mit, das Modell befragt dann
-  genau dieses File. Bilder werden beim Namen
+  genau diese Datei. Bilder werden beim Namen
   genannt (ihre Daten nie erneut gesendet), und eine ehrliche Marker-Zeile sagt
   dem Modell genau, was es sieht. Nur Admin-Chats — Familien-Chats bleiben im
   Browser, es wird nichts serverseitig gespeichert.

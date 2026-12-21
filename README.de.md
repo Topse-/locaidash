@@ -7,8 +7,8 @@
 > [!WARNING]
 > locAIdash ist für **Basalt und Strata** gebaut und getestet. Die zusätzlichen
 > Engine-Typen (Ollama, llama.cpp / llama-swap, LM Studio, OpenAI-kompatibel),
-> eigene Status-Kacheln und die abschaltbare Sperre „nur eine Engine" sind
-> **experimentell und noch nicht ausreichend getestet**.
+> eigene Status-Kacheln, die lokale Bibliothek (RAG) und die abschaltbare Sperre
+> „nur eine Engine" sind **experimentell und noch nicht ausreichend getestet**.
 
 <p align="center">
   <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-banner.svg" alt="Spendiere Topse einen Kaffee auf Ko-fi" width="223"></a>
@@ -135,7 +135,7 @@ der [Einrichtung](docs/de/setup.md).
 
 1. `config.example.json` nach `config.json` kopieren und Pfade, Subnetz,
    Host-Adressen und Links anpassen ([Konfiguration](docs/de/configuration.md)).
-2. Eine Passwortdatei anlegen (mindestens 16 Zeichen) **außerhalb** dieses
+2. Eine Passwortdatei anlegen (mindestens 24 Zeichen) **außerhalb** dieses
    Ordners und `password_file` darauf zeigen lassen.
 3. Zertifikat erzeugen (PowerShell):
 

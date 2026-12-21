@@ -2,6 +2,60 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
+## [0.10.0] - 2026-12-21
+
+> **Testing status:** the new chat controls and safety fixes are covered by the local
+> unit and HTTP tests. The library (RAG) is still **not yet fully tested** — treat it
+> as experimental.
+
+### Added
+- **Persistent chat access switches** (21.12., admin only): the gear menu's *Account*
+  section now has *Chat off for everyone* and *Chat off for family*. They hide and
+  disable chat, stop an affected active run and are stored in
+  `data/chat-settings.json`. Admins can reopen the switch and turn chat back on even
+  while it is locked. New endpoint `GET/POST /api/chat/access`.
+- **Git version on the Sources page** (21.12.): the settings page shows the Git
+  version and commit. If Git or repository metadata is unavailable, it shows
+  `unknown` / `unbekannt`.
+
+### Changed
+- **Legacy devices without a stored role now get the least-privilege role** (21.12.):
+  devices paired before v0.2.0 without a role are **family**, not admin. Pairing now
+  also requires an explicit valid role instead of silently defaulting to admin.
+  **Migration:** after updating, set the role of an old admin device to *admin* on
+  `/devices` if it should keep admin rights. The local PC remains admin.
+- **The login lock also covers device-key sign-in** (21.12.): automatic sign-in with
+  an already paired device's key now respects the same IP and global locks as the
+  password form; after the lock expires, a valid key works again.
+- **Documentation corrected (EN/DE)** (21.12.): topic pages and template guides now
+  match the current tab names, speed-test model order and endpoint, image upload
+  limits, certificate download, paired-admin password fallback and interface
+  wording. RAG, OCR, Whisper and OpenCode guides were corrected; RAG, OCR and
+  Whisper are split into English and German, and the test harness guide now matches
+  the OpenCode-only tests.
+
+### Fixed
+- **Chat stop is run-specific and reliable** (21.12.): each run has an id; the server
+  checks id, owner and role, and the UI waits for confirmation before aborting the
+  local stream. Duplicate stops and delayed stops cannot abort a newer run. Stop
+  checks now cover library search, web search, article reads, document extraction,
+  OCR, title and summary work, so a stopped run does not start further work or save
+  a late answer. A vanished family client closes a blocked model response; an admin
+  run can still finish in the background.
+- **Chat locks and device changes stop affected runs safely** (21.12.): turning chat
+  off, changing a device role or revoking a device stops its active run. Role and
+  chat permission are rechecked under lock, and a final save or `done` event cannot
+  race a stop or lock.
+- **Chat save failures are reported** (21.12.): final saves and summary writes no
+  longer fail silently or show a successful `done`; the run ends with an error and
+  releases its locks.
+- **Deleting a busy chat is refused** (21.12.): deleting while the chat is being
+  saved, renamed or streamed returns `409 busy`; wait for the answer or stop it first.
+- **Input and configuration validation is stricter** (21.12.): action requests must
+  contain a JSON object; the device chat form accepts only a missing value (off) or
+  exactly `1` (on); boolean configuration flags must be JSON `true` or `false`.
+  Invalid configuration stops startup with a clear message before the listener opens.
+
 ## [0.9.0] - 2026-12-19
 
 > **Testing status:** the new chat features of this cycle (autocomplete, follow-up chips,
