@@ -326,6 +326,29 @@ class T(unittest.TestCase):
 
 
 
+    def test_settings_version_and_commit(self):
+        from unittest import mock
+
+        with mock.patch.object(L.subprocess, "run", side_effect=[
+                mock.Mock(returncode=0, stdout="v1.2.3\n"),
+                mock.Mock(returncode=0, stdout="abc123\n")]) as run:
+            info = L.git_version_info()
+        self.assertEqual(info, {"version": "v1.2.3", "commit": "abc123"})
+        self.assertEqual(run.call_args_list[0].args[0][:2], ["git", "describe"])
+        self.assertEqual(run.call_args_list[1].args[0], ["git", "rev-parse", "HEAD"])
+
+        with mock.patch.object(L, "git_version_info", return_value=info):
+            page = L.settings_page("de", "n", "c", True)
+        self.assertIn('id="version-info"', page)
+        self.assertIn("v1.2.3", page)
+        self.assertIn("abc123", page)
+
+        with mock.patch.object(L, "git_version_info", return_value={"version": "", "commit": ""}):
+            page = L.settings_page("en", "n", "c", True)
+        self.assertIn("unknown", page)
+        with mock.patch.object(L.subprocess, "run", side_effect=OSError("no git")):
+            self.assertEqual(L.git_version_info(), {"version": "", "commit": ""})
+
     def test_own_ips_and_pair_hint(self):
         self.assertTrue(L.ip_is_own("127.0.0.1"))
         self.assertTrue(L.ip_is_own("::1"))

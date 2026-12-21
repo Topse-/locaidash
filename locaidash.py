@@ -8316,8 +8316,30 @@ def devices_page(lang: str, nonce: str, csrf: str) -> str:
     return page_shell(lang, t["dev_title"], body, nonce, script, wide=True)
 
 
+def git_version_info() -> dict[str, str]:
+    """Read the repository version and commit without showing Git errors."""
+    def git_text(args: list[str]) -> str:
+        try:
+            p = subprocess.run(
+                ["git", *args], cwd=APP_DIR, capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=5,
+                creationflags=NO_WINDOW if os.name == "nt" else 0)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return p.stdout.strip() if p.returncode == 0 else ""
+
+    return {
+        "version": git_text(["describe", "--tags", "--always", "--dirty"]),
+        "commit": git_text(["rev-parse", "HEAD"]),
+    }
+
+
 def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
     t = T[lang]
+    info = git_version_info()
+    unknown = "unbekannt" if lang == "de" else "unknown"
+    version = htmlmod.escape(info["version"] or unknown)
+    commit = htmlmod.escape(info["commit"] or unknown)
     keys = ("set_found", "set_missing", "set_hint_owui", "set_port_up", "set_port_down", "set_on", "set_up", "set_down",
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
@@ -8326,6 +8348,8 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_hide_chat", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
+            f'<div class="card" id="version-info"><p><strong>Version (Git):</strong> <code>{version}</code><br>'
+            f'<strong>Commit:</strong> <code>{commit}</code></p></div>'
             f'<p id="exp" style="border:1px solid #b98a1e;border-radius:10px;padding:8px 10px;color:#f0c35a">⚠ {t["set_exp"]}</p>'
             f'<div class="card"><div id="list"></div><button class="primary" id="save" type="button">{t["set_save"]}</button>'
             f'<div class="err" id="msg"></div></div>'
