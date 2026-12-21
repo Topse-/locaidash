@@ -39,7 +39,8 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   short note and a *Memory* button suggests an entry worth keeping (see below).
 - **Attachments without the picker**: Ctrl+V (a screenshot or file from the
   clipboard) and dragging a file onto the chat pane attach it like the 📎
-  button does (same 2.5 MB cap).
+  button does. Documents use the same 2.5 MB cap; larger JPEG, PNG and WebP
+  images are resized before upload (see *Images* below).
 - **Voice input** (admin only): the microphone button next to the „+" button
   records speech on the Phone; a local faster-whisper venv transcribes it and
   the text lands in the input field, ready to edit before sending. The audio
@@ -173,6 +174,8 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   and the memory text area. Nothing is replaced automatically.
 - **Images**: the image button only appears when the loaded model is listed in
   `chat.vision_models` in `config.json`. Accepted formats: `.jpg`, `.jpeg`,
-  `.png`, `.gif`, `.webp`, `.bmp` — max 8 MB each.
+  `.png`, `.gif`, `.webp`, `.bmp`. Files up to 2.5 MB are sent unchanged.
+  Larger JPEG, PNG and WebP images are resized and re-encoded as JPEG before
+  upload; larger GIF and BMP files are refused.
 - **One answer at a time**: while an answer runs, a second send is refused with
   a *busy* hint (no queue). With no model loaded the tab points to *Engines*.

@@ -41,7 +41,8 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   unten).
 - **Anhängen ohne Auswahler**: Strg+V (Screenshot oder Datei aus der
   Zwischenablage) und eine Datei aufs Chat-Feld ziehen hängen an wie der
-  📎-Knopf (gleiches Limit von 2,5 MB).
+  📎-Knopf. Für Dokumente gilt dasselbe Limit von 2,5 MB; größere JPEG-,
+  PNG- und WebP-Bilder werden vor dem Upload verkleinert (siehe *Bilder* unten).
 - **Spracheingabe** (nur Admin): Der Mikrophon-Knopf neben „+" nimmt auf dem
   Phone Sprache auf; ein lokales faster-whisper-venv schreibt sie um, und der
   Text steht im Eingabefeld — zum Korrigieren, bevor er abgeschickt wird. Das
@@ -181,7 +182,10 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   Prompt-Feld und im Memory-Textfeld. Ersetzt wird nie automatisch.
 - **Bilder**: Der Bild-Knopf erscheint nur, wenn das geladene Modell in
   `chat.vision_models` in `config.json` steht. Akzeptiert werden `.jpg`,
-  `.jpeg`, `.png`, `.gif`, `.webp` und `.bmp` — max. 8 MB pro Bild.
+  `.jpeg`, `.png`, `.gif`, `.webp` und `.bmp`. Dateien bis 2,5 MB werden
+  unverändert gesendet. Größere JPEG-, PNG- und WebP-Bilder werden vor dem
+  Upload verkleinert und als JPEG neu kodiert; größere GIF- und BMP-Dateien
+  werden abgelehnt.
 - **Eine Antwort gleichzeitig**: Läuft eine Antwort, wird ein zweiter Versand
   mit „Belegt"-Hinweis abgelehnt (keine Warteschlange). Ohne geladenes Modell
   zeigt der Tab den Weg zu „Engines".
