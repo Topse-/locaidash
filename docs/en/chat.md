@@ -1,10 +1,10 @@
 # Chat
 
-A native chat tab between *Services* and *History*: it talks directly to the
-model that is loaded right now (Basalt → Strata → your added engines) — no Open
-WebUI needed. Everything stays on your PC and inside your LAN/VPN — with one
-exception the chat can trigger itself: the web search may download the full
-text of its hits from the internet (marked below).
+A native chat tab between *Controls* and *History + Logs*: it talks directly
+to the model that is loaded right now (Basalt → Strata → your added engines) —
+no Open WebUI needed. Everything stays on your PC and inside your LAN/VPN —
+with one exception the chat can trigger itself: the web search may download
+the full text of its hits from the internet (marked below).
 
 Related pages: [Library](library.md) · [Services](services.md) ·
 [Phone and access](access.md) · [Security](security.md)

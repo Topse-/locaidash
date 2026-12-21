@@ -154,9 +154,10 @@ Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
   gleichzeitig laufen. Die VRAM-Prüfung läuft weiter: Übersteigen belegter VRAM
   plus Schätzung des neuen Modells den GPU-Speicher, gibt es eine Warnung (keine
   Sperre).
-- **Speed-Test** funktioniert mit jeder Engine, die den OpenAI-kompatiblen
-  Endpunkt `/v1/chat/completions` bereitstellt, wenn kein Basalt- oder
-  Strata-Modell geladen ist.
+- **Speed-Test** verwendet zuerst das geladene Basalt-Modell, dann das
+  geladene Strata-Modell und sonst ein geladenes Modell einer hinzugefügten
+  Engine. Jede Engine muss den OpenAI-kompatiblen Endpunkt
+  `/v1/chat/completions` bereitstellen.
 - **Strata bleibt unverändert**: aktuelles Modell, Start-Knopf, Stopp über das
   bestehende Skript, keine Modellauswahl.
 - Rollen gelten wie gewohnt: Laden braucht Admin oder Familie mit

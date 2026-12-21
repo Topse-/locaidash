@@ -30,9 +30,9 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
   CPU-Last, GPU-Temperatur und Aufnahme im Kopfbereich; die GPU-Last-Sparkline
   und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
 - **Aktuelles Modell** groß im Kopfbereich (Name und Engine), dazu der
-  eingebaut **Speed-Test** (tok/s) gegen den OpenAI-kompatiblen `/v1`-Endpunkt
-  der aktiven Engine im Tab *Verlauf*. Die letzten 50 Ergebnisse werden lokal
-  in `data/speedtests.json` gespeichert und dort als Verlauf angezeigt. Ein
+  eingebaut **Speed-Test** (tok/s) im Tab *Verlauf + Protokoll*, mit
+  `/v1/chat/completions`. Die letzten 50 Ergebnisse werden lokal in
+  `data/speedtests.json` gespeichert und dort als Verlauf angezeigt. Ein
   tok/s-Wert, den die Engine nicht exakt gemessen hat, bekommt den Zusatz
   „· geschätzt".
 - **Dienstleiste** (Kopfbereich): kompakter Zustand von Basalt, Strata,

@@ -147,8 +147,9 @@ reorder them like other sources.
   Basalt and Strata may run at the same time. The VRAM check still runs: if the
   VRAM in use plus the new model's estimate exceeds the GPU memory, you get a
   warning (no block).
-- **Speed test** works with every engine that serves the OpenAI-compatible
-  `/v1/chat/completions` endpoint, when no Basalt or Strata model is loaded.
+- **Speed test** uses the loaded Basalt model first, then the loaded Strata
+  model, and otherwise a loaded model from an added engine. Every engine must
+  serve the OpenAI-compatible `/v1/chat/completions` endpoint.
 - **Strata is unchanged**: current model shown, start button, stop through the
   existing script, no model selection.
 - Roles apply as usual: loading needs admin, or family with

@@ -1,10 +1,10 @@
 # Chat
 
-Ein nativer Chat-Tab zwischen „Dienste" und „Verlauf": Er spricht direkt mit dem
-Modell, das gerade geladen ist (Basalt → Strata → deine eigenen Engines) — ohne
-Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN — mit einer
-Ausnahme, die der Chat selbst auslösen kann: Die Websuche darf die Volltexte
-ihrer Treffer aus dem Internet laden (unten gekennzeichnet).
+Ein nativer Chat-Tab zwischen „Steuerung" und „Verlauf + Protokoll": Er spricht
+direkt mit dem Modell, das gerade geladen ist (Basalt → Strata → deine eigenen
+Engines) — ohne Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN —
+mit einer Ausnahme, die der Chat selbst auslösen kann: Die Websuche darf die
+Volltexte ihrer Treffer aus dem Internet laden (unten gekennzeichnet).
 
 Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md) ·
 [Phone und Zugang](access.md) · [Sicherheit](security.md)

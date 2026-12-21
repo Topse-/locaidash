@@ -27,10 +27,10 @@ Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
 
 - **Live performance** (`nvidia-smi`): dual rings for VRAM + RAM and GPU + CPU
   load, GPU temperature and power draw in the header; the GPU-load sparkline
-  and the history graphs live on the *History* tab.
+  and the history graphs live on the *History + Logs* tab.
 - **Active model** shown large in the header (name and engine), with a built-in
-  **speed test** (tok/s) against the active engine's OpenAI-compatible `/v1`
-  endpoint on the *History* tab. The last 50 results are stored locally in
+  **speed test** (tok/s) on the *History + Logs* tab, using
+  `/v1/chat/completions`. The last 50 results are stored locally in
   `data/speedtests.json` and shown as a history there. A tok/s value the
   engine could not measure exactly is labelled „· estimated".
 - **Service strip** (header): a compact status of Basalt, Strata, Open WebUI,
