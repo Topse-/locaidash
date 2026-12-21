@@ -1,8 +1,10 @@
 # Knowledge library (RAG) — Template
 
-Large documents (PDF, txt, md, docx) can be attached to the chat and searched by
-question — **fully local**. Never cloud — the document never leaves the PC.
-Embedding runs on the **CPU** (the GPU stays free).
+Large documents can be attached to the chat and searched by question. The library
+accepts PDF, txt, md, docx, htm and html files. Documents you attach are processed
+**fully local** and never leave the PC. Importing a public link is the exception:
+locAIdash downloads that page from the internet. Embedding runs on the **CPU**
+(the GPU stays free).
 
 Requirements: Python 3.10–3.12 (e.g. `py -3.12`) and internet **only** for the
 one-time model download (~1.1 GB, `multilingual-e5-base`, MIT). The dashboard
@@ -37,20 +39,22 @@ Expected from the smoke test: one line `{"ok": true, "count": 1, "dim": 768}`.
 }
 ```
 
-- `max_upload_mb`: limit for large files in chat uploads. Up to **500**
-  (effective 1–500; higher or invalid values are capped).
+- `max_upload_mb`: limit for large documents in library imports and uploads. Up to
+  **500** (effective 1–500; higher or invalid values are capped).
 - `timeout_s`: time limit per document while indexing (default 1800).
-- Without `enabled: true` and without `python_exe` the library stays off; the
-  chat then rejects large files with the familiar size limit.
+- The library stays off unless both `enabled: true` and a valid `python_exe` are
+  set; the chat then rejects large files with the familiar size limit.
 
 ## Commands (mostly used by the dashboard only)
 
 | Command | Input | Output |
 | --- | --- | --- |
-| `extract --in FILE --out PAGES.json [--max-bytes N]` | .pdf/.txt/.md/.docx | `{"pages": [{"page": 1 or null, "text": "..."}]}` |
+| `extract --in FILE --out PAGES.json [--max-bytes N]` | .pdf/.txt/.md/.docx/.htm/.html | `{"pages": [{"page": null, "text": "..."}]}` |
 | `embed --in CHUNKS.json --out VEC.bin --model-dir D` | `{"chunks": [{"text": "..."}]}` | vector file (header: count + dimension, then float32) |
 | `query --question QUESTION --out VEC.bin --model-dir D` | one question | one vector file (same shape) |
 | `check --model-dir D` | — | load/check the model and its downloads |
+
+PDF pages are numbered from 1; other formats use `page: null`.
 
 Errors come back as `{"ok": false, "error": "bad_ext|too_large|unreadable|no_text|failed"}`.
 `no_text` means: the document has no text layer (e.g. a scan) — there is no OCR
@@ -66,4 +70,4 @@ The E5 model convention requires the prefixes `"passage: "` (documents) and
 - `multilingual-e5-base` (intfloat, Hugging Face): MIT — downloaded once to
   `model_dir`, not part of the repository
 
-The main license entry lives in `THIRD_PARTY_NOTICES.md`.
+The main license entry lives in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

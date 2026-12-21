@@ -1,7 +1,7 @@
-# Sprach-Eingabe (Whisper) — Template
+# Sprach-Eingabe (Whisper) — Vorlage
 
 Der Chat bekommt einen Mikrofon-Knopf: aufnehmen, **lokal** umschreiben, der Text steht
-im Eingabefeld. Nie Cloud — das Tonfile verlässt den PC nicht.
+im Eingabefeld. Niemals in der Cloud — die Audiodatei verlässt den PC nicht.
 
 Voraussetzungen: Python 3.10–3.12 (z. B. `py -3.12`) und Internet **nur** für den
 einmaligen Modell-Download. Das Dashboard selbst bleibt paketfrei.
@@ -9,11 +9,11 @@ einmaligen Modell-Download. Das Dashboard selbst bleibt paketfrei.
 ## Einrichtung (einmalig, PowerShell)
 
 ```powershell
-# 1. eigene Python-Umgebung (das Dashboard bleibt unberuehrt)
+# 1. eigene Python-Umgebung (das Dashboard bleibt unberührt)
 py -3.12 -m venv C:\whisper\.venv
 C:\whisper\.venv\Scripts\python.exe -m pip install faster-whisper
 
-# 2. Sprachmodell laden (einmal, ~470 MB fuer "small"; "base" ~140 MB ist schneller
+# 2. Sprachmodell laden (einmal, ~470 MB für "small"; "base" ~140 MB ist schneller
 #    aber bei Deutsch deutlich schlechter)
 C:\whisper\.venv\Scripts\python.exe <pfad>\templates\whisper\transcribe.py `
     --download-only --model small --model-dir C:\whisper\models

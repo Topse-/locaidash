@@ -1,6 +1,6 @@
 # Text recognition (OCR) — Template
 
-Scanned PDFs and photos (jpg, png, webp, bmp, gif) become searchable text —
+Scanned PDFs and photos (jpg, jpeg, png, webp, bmp, gif) become searchable text —
 **fully local**. The images never leave the PC; recognition runs on the
 **CPU** (RapidOCR + PP-OCRv6 models, ONNX Runtime), the GPU stays free. The
 dashboard itself stays package-free: the helper runs in its own venv as a
@@ -51,9 +51,9 @@ Expected from the smoke test: one line `{"ok": true, "text": "OCR Smoke-Test 123
 - `max_bytes`: file limit for photos (default 100 MB, independent of the
   library's document limit).
 - `timeout_s`: time limit per file (default 300 seconds).
-- Without `enabled: true` and without `python_exe` OCR stays off: the chat
-  reports scanned PDFs as "no text" like before. Photos in the library are
-  still searchable when a vision-capable model is loaded on the PC (last
+- OCR stays off unless both `enabled: true` and a valid `python_exe` are set:
+  the chat reports scanned PDFs as "no text" like before. Photos in the library
+  are still searchable when a vision-capable model is loaded on the PC (last
   resort, see below).
 
 ## What the dashboard uses it for
@@ -65,7 +65,7 @@ Expected from the smoke test: one line `{"ok": true, "text": "OCR Smoke-Test 123
   layer is empty.
 - **Last resort (vision)**: when OCR finds no text in an image — or OCR is
   not set up — the currently loaded vision-capable model writes a short
-  description so the image stays searchable. Strictly gated: only when Basalt
+  description so the image stays searchable. Strictly limited: only when Basalt
   reports `images: true` in `/health`; without that signal the clear message
   stays. The image never leaves the PC.
 
@@ -73,8 +73,10 @@ Expected from the smoke test: one line `{"ok": true, "text": "OCR Smoke-Test 123
 
 | Command | Input | Output |
 | --- | --- | --- |
-| `ocr --in FILE --out PAGES.json [--model-dir D] [--lang L] [--max-bytes N]` | .pdf or image | `{"pages": [{"page": 1 or null, "text": "..."}]}` |
+| `ocr --in FILE --out PAGES.json [--model-dir D] [--lang L] [--max-bytes N]` | .pdf/.jpg/.jpeg/.png/.webp/.bmp/.gif | `{"pages": [{"page": null, "text": "..."}]}` |
 | `check [--model-dir D] [--lang L]` | — | build the engine + recognize a test image |
+
+PDF pages are numbered from 1; images use `page: null`.
 
 Errors come back as `{"ok": false, "error": "bad_ext|too_large|unreadable|no_text|failed"}`.
 A broken PDF page only costs that page's text, not the whole document.
@@ -88,4 +90,4 @@ A broken PDF page only costs that page's text, not the whole document.
 - RapidOCR helper libraries (incl. `opencv-python-headless`, `shapely`,
   `pyclipper`, `omegaconf`): Apache-2.0 / BSD-3 / MIT
 
-The main license entry lives in `THIRD_PARTY_NOTICES.md`.
+The main license entry lives in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

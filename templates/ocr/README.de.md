@@ -1,6 +1,6 @@
-# Texterkennung (OCR) — Template
+# Texterkennung (OCR) — Vorlage
 
-Gescannte PDFs und Fotos (jpg, png, webp, bmp, gif) werden durchsuchbarer Text —
+Gescannte PDFs und Fotos (jpg, jpeg, png, webp, bmp, gif) werden durchsuchbarer Text —
 **komplett lokal**. Die Bilder verlassen den PC nie; die Erkennung läuft auf der
 **CPU** (RapidOCR + PP-OCRv6-Modelle, ONNX Runtime), die GPU bleibt frei. Das
 Dashboard selbst bleibt paketfrei: der Helfer läuft in einer eigenen venv als
@@ -14,7 +14,7 @@ RapidOCR-Paket enthalten und werden nicht extra heruntergeladen.
 ## Einrichtung (einmalig, PowerShell)
 
 ```powershell
-# 1. eigene Python-Umgebung (das Dashboard bleibt unberuehrt)
+# 1. eigene Python-Umgebung (das Dashboard bleibt unberührt)
 py -3.12 -m venv C:\ocr\.venv
 C:\ocr\.venv\Scripts\python.exe -m pip install rapidocr onnxruntime pypdfium2 pillow
 
@@ -23,7 +23,7 @@ C:\ocr\.venv\Scripts\python.exe <pfad>\templates\ocr\ocr.py check
 ```
 
 Erwartet beim Smoke-Test eine Zeile `{"ok": true, "text": "OCR Smoke-Test 12345"}`
-(kann leicht abweichen — entscheidend ist, dass die Engine laeuft).
+(kann leicht abweichen — entscheidend ist, dass die Engine läuft).
 
 ## config.json
 
@@ -49,21 +49,21 @@ Erwartet beim Smoke-Test eine Zeile `{"ok": true, "text": "OCR Smoke-Test 12345"
 - `max_bytes`: Dateilimit für Fotos (Standard 100 MB, unabhängig vom
   Dokumenten-Limit der Bibliothek).
 - `timeout_s`: Zeitlimit pro Datei (Standard 300 Sekunden).
-- Ohne `enabled: true` und ohne `python_exe` bleibt OCR aus: gescannte PDFs
-  meldet der Chat wie bisher mit "kein Text". Fotos in der Bibliothek sind
-  trotzdem durchsuchbar, wenn auf dem PC ein bildfähiges Modell geladen ist
-  (letzte Zuflucht, siehe unten).
+- OCR bleibt aus, sofern nicht beide Einstellungen `enabled: true` und ein
+  gültiger `python_exe` vorhanden sind: gescannte PDFs meldet der Chat wie bisher
+  mit "kein Text". Fotos in der Bibliothek sind trotzdem durchsuchbar, wenn auf
+  dem PC ein bildfähiges Modell geladen ist (letzte Zuflucht, siehe unten).
 
 ## Wofür das Dashboard ihn nutzt
 
-- **Chat**: ein gescanntes PDF (ohne Textlayer) wird per OCR gelesen statt
+- **Chat**: ein gescanntes PDF (ohne Textschicht) wird per OCR gelesen statt
   abgelehnt — wenn OCR eingerichtet ist.
 - **Bibliothek**: Fotos (jpg, jpeg, png, webp, bmp, gif) werden als Dokumente
-  angenommen und per OCR indexiert; gescannte PDFs fallen auf OCR zurueck,
-  wenn der Textlayer leer ist.
+  angenommen und per OCR indexiert; gescannte PDFs fallen auf OCR zurück,
+  wenn die Textschicht leer ist.
 - **Letzte Zuflucht (Vision)**: Findet die OCR in einem Bild keinen Text — oder
   ist OCR nicht eingerichtet — schreibt das gerade geladene bildfähige Modell
-  eine kurze Beschreibung, damit das Bild durchsuchbar bleibt. Streng gated:
+  eine kurze Beschreibung, damit das Bild durchsuchbar bleibt. Streng begrenzt:
   nur wenn Basalt in `/health` `images: true` meldet; ohne Signal bleibt es
   bei der klaren Meldung. Das Bild verlässt dabei den PC nicht.
 
@@ -71,14 +71,16 @@ Erwartet beim Smoke-Test eine Zeile `{"ok": true, "text": "OCR Smoke-Test 12345"
 
 | Befehl | Eingabe | Ausgabe |
 | --- | --- | --- |
-| `ocr --in DATEI --out SEITEN.json [--model-dir D] [--lang L] [--max-bytes N]` | .pdf oder Bild | `{"pages": [{"page": 1 oder null, "text": "..."}]}` |
-| `check [--model-dir D] [--lang L]` | — | Engine aufbauen + Testbild erkennen |
+| `ocr --in DATEI --out SEITEN.json [--model-dir D] [--lang L] [--max-bytes N]` | .pdf/.jpg/.jpeg/.png/.webp/.bmp/.gif | `{"pages": [{"page": null, "text": "..."}]}` |
+| `check [--model-dir D] [--lang L]` | — | Engine aufbauen und Testbild erkennen |
+
+PDF-Seiten sind ab 1 nummeriert; Bilder verwenden `page: null`.
 
 Fehler kommen als `{"ok": false, "error": "bad_ext|too_large|unreadable|no_text|failed"}`
-zurueck. Eine kaputte PDF-Seite kostet nur diesen Seiten-Text, nicht das ganze
+zurück. Eine kaputte PDF-Seite kostet nur diesen Seiten-Text, nicht das ganze
 Dokument.
 
-## Lizenzen (alles dependency, nichts wird mit ausgeliefert)
+## Lizenzen (alle Abhängigkeiten, nichts wird mit ausgeliefert)
 
 - `rapidocr`: Apache-2.0 · PP-OCRv6-Modelle (PaddlePaddle-Team): Apache-2.0
 - `onnxruntime`: MIT
@@ -87,4 +89,4 @@ Dokument.
 - Hilfsbibliotheken von RapidOCR (u. a. `opencv-python-headless`, `shapely`,
   `pyclipper`, `omegaconf`): Apache-2.0 / BSD-3 / MIT
 
-Der Haupt-Lizenz-Eintrag kommt in `THIRD_PARTY_NOTICES.md`.
+Der Haupt-Lizenz-Eintrag steht in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
