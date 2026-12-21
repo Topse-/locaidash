@@ -56,11 +56,58 @@ def _x(p: str) -> Path:
     return q if q.is_absolute() else (APP_DIR / q)
 
 
+# plan T6 (R15): these boolean config flags fail closed - they must be real JSON
+# true/false (or absent, then the default at each read applies). Text/number values
+# ("false", 0, 1, ...) are never converted, startup stops with a clear message.
+_BOOL_FLAGS = (
+    ("searxng_autostart",),
+    ("tls", "enabled"),
+    ("dry_run",),
+    ("roles", "family_can_start_models"),
+    ("roles", "family_can_speedtest"),
+    ("chat", "whisper", "enabled"),
+    ("chat", "ocr", "enabled"),
+    ("chat", "rag", "enabled"),
+    ("engine_exclusive",),
+    ("wsl", "enabled"),
+)
+
+
+def _config_problem(cfg) -> str:
+    """'' when the config has object shape and every boolean flag is a real bool or
+    absent; otherwise a clear message naming the offending key. Checked in
+    load_config(), before any global flag is read and before the listener opens."""
+    if not isinstance(cfg, dict):
+        return "config.json must contain a JSON object"
+    for path in _BOOL_FLAGS:
+        name = ".".join(path)
+        node, skip = cfg, False
+        for depth, key in enumerate(path[:-1]):
+            if not isinstance(node, dict):
+                return f"config.json: '{'.'.join(path[:depth])}' must be an object"
+            node = node.get(key)
+            if node is None:            # absent or null section: defaults apply (as before)
+                skip = True
+                break
+        if skip:
+            continue
+        if not isinstance(node, dict):
+            return f"config.json: '{'.'.join(path[:-1])}' must be an object"
+        if path[-1] in node and not isinstance(node[path[-1]], bool):
+            return f"config.json: '{name}' must be true or false"
+    return ""
+
+
 def load_config() -> dict:
     if not CONFIG_FILE.exists():
         print(f"ERROR: {CONFIG_FILE} not found. Copy config.example.json to config.json and adjust it.")
         sys.exit(1)
-    return json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+    cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+    problem = _config_problem(cfg)
+    if problem:
+        print(f"ERROR: {CONFIG_FILE}: {problem}")
+        sys.exit(1)
+    return cfg
 
 
 CFG = load_config()
@@ -10540,6 +10587,11 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(body_raw or b"{}")
             except Exception:
                 body = {}
+            if not isinstance(body, dict):
+                # plan T5 (R14): only real JSON objects. Lists, null and scalar values
+                # are rejected here - no action runs and nothing is logged for them.
+                self.send_json(400, {"ok": False, "message": "Ungueltiges JSON: Objekt erwartet."})
+                return
             name = str(body.get("action") or "")
             if name not in ACTIONS:
                 self.send_json(400, {"ok": False, "message": "Unbekannte Aktion."})
@@ -10871,7 +10923,20 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 self.send_json(200, {"ok": True, "chat": c})
                 return
-            if op == "delete" and cid and chat_delete(cid):
+            if op == "delete" and cid:
+                # plan T7 (R16): same non-blocking lock as save/rename - a chat that a
+                # running stream is appending to must not be deleted (or rewritten).
+                if not CHAT_LOCK.acquire(blocking=False):
+                    self.send_json(409, {"ok": False, "code": "busy",
+                                         "message": tr("Belegt: erst die laufende Antwort abwarten oder stoppen.", lang)})
+                    return
+                try:
+                    deleted = chat_delete(cid)
+                finally:
+                    CHAT_LOCK.release()
+                if not deleted:
+                    self.send_json(404, {"ok": False, "message": "not_found"})
+                    return
                 self.send_json(200, {"ok": True})
                 return
             self.send_json(404, {"ok": False, "message": "not_found"})
@@ -10969,7 +11034,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/devices/role":
                 device_set_role(item, (form.get("role") or [""])[0])
             elif path == "/devices/chat":
-                device_set_chat(item, bool((form.get("chat") or [""])[0]))
+                raw = (form.get("chat") or [""])[0]
+                if raw not in ("", "1"):
+                    self.send_json(400, {"ok": False, "code": "invalid_chat"})
+                    return
+                device_set_chat(item, raw == "1")
             elif path == "/devices/reject":
                 pair_reject(item)
             elif path == "/devices/revoke":

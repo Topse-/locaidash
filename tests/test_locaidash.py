@@ -1614,6 +1614,67 @@ class DeviceKeyAuth(unittest.TestCase):
 
 
 
+    def test_devices_chat_form_value_is_strict(self):
+        # T4/R11: nur fehlender Wert (aus) und exakt "1" (an) sind gueltig, alles andere ist 400
+        dev_id = "dev-chat-strict"
+        L.devices_save({"devices": [{"id": dev_id, "label": "Phone", "hash": "x",
+                                     "created": "x", "created_ip": self.PHONE, "last_seen": "",
+                                     "last_seen_ts": 0, "last_ip": self.PHONE,
+                                     "role": "family", "chat": False}]})
+        pc, csrf = self.pc_session()
+
+        def chat_of():
+            return L.devices_load()["devices"][0].get("chat")
+
+        st, _h, _d = pc.post_form("/devices/chat", {"csrf": csrf, "id": dev_id})
+        self.assertEqual(st, 303)                                   # fehlend = aus
+        self.assertFalse(chat_of())
+        st, _h, _d = pc.post_form("/devices/chat", {"csrf": csrf, "id": dev_id, "chat": "1"})
+        self.assertEqual(st, 303)                                   # genau 1 = an
+        self.assertTrue(chat_of())
+
+        calls = []
+        real_save = L.devices_save
+        L.devices_save = lambda d: calls.append(d)
+        try:
+            for bad in ("0", "false", "ja", "2", "TRUE", "on"):
+                st, _h, d = pc.post_form("/devices/chat", {"csrf": csrf, "id": dev_id, "chat": bad})
+                self.assertEqual(st, 400, bad)
+                self.assertFalse(json.loads(d)["ok"], bad)
+        finally:
+            L.devices_save = real_save
+        self.assertEqual(calls, [])                                 # devices_save wurde nicht aufgerufen
+        self.assertTrue(chat_of())                                  # gespeicherter Wert unverändert
+
+    def test_api_action_only_accepts_json_objects(self):
+        # T5/R14: listen, null und skalare JSON-Bodys -> 400 und keine Aktion laeuft;
+        # ein gueltiges Objekt funktioniert weiter; ein unleserlicher Body behaelt
+        # die alte kontrollierte Behandlung (leeres Objekt -> unbekannte Aktion -> 400).
+        ph, pc, csrf = self.pair(self.PHONE, "admin", "Phone")
+        self.pickup(ph)
+        ph.req("GET", "/login")
+        boot = self.role_of(ph)
+        calls = []
+        saved = L.run_action_ex
+        L.run_action_ex = lambda name, body, client: calls.append(name) or {"ok": True, "message": "x"}
+        try:
+            for bad in ([1, 2], None, "text", 42, True):
+                st, _h, d = ph.post_json("/api/action", bad, boot["csrf"])
+                self.assertEqual(st, 400, repr(bad))
+                self.assertFalse(json.loads(d)["ok"], repr(bad))
+            self.assertEqual(calls, [])                             # keine Aktion ausgefuehrt
+            st, _h, d = ph.req("POST", "/api/action", b"kaputt",
+                               {"Content-Type": "application/json", "X-CSRF-Token": boot["csrf"],
+                                "Origin": f"http://{self.host}"})
+            self.assertEqual(st, 400)                               # unleserlich: alter Weg
+            self.assertEqual(calls, [])
+            st, _h, d = ph.post_json("/api/action", {"action": "power_shutdown"}, boot["csrf"])
+            self.assertEqual(st, 200, d)
+            self.assertEqual(calls, ["power_shutdown"])             # gueltiges Objekt wirkt weiter
+        finally:
+            L.run_action_ex = saved
+
+
 class CaDownload(unittest.TestCase):
     """ /ca.crt serves only the public CA certificate, without login, never the private key. """
     PHONE = "192.168.1.30"
@@ -7156,6 +7217,92 @@ class RagHttp(unittest.TestCase):
         self.assertEqual(st, 200, data)
         self.assertEqual(json.loads(data)["chat"]["title"], "Frei")
         self.assertEqual(L.chat_load(b["id"])["title"], "Frei")
+
+    def test_chat_delete_while_locked_is_409_busy(self):
+        # plan T7 (R16): Loeschen nimmt dieselbe nicht blockierende Sperre wie Speichern
+        # und Umbenennen. Halten ein Test-Worker die CHAT_LOCK, bleibt der Chat erhalten
+        # (409 busy); nach Freigabe der Sperre geht das Loeschen durch.
+        chat = L.chat_new("Sperre", "frage")
+        sess_l, s_l = L.session_new(True, None)
+        cid = quote(chat["id"])
+        self.assertTrue(L.CHAT_LOCK.acquire(blocking=False))
+        try:
+            st, data = self._post_json(f"/api/chats/{cid}/delete", {}, sess_l, s_l)
+            self.assertEqual(st, 409, data)
+            self.assertEqual(json.loads(data)["code"], "busy")
+            self.assertTrue(L.chat_load(chat["id"]))                # Chat unverändert
+        finally:
+            L.CHAT_LOCK.release()
+        st, data = self._post_json(f"/api/chats/{cid}/delete", {}, sess_l, s_l)
+        self.assertEqual(st, 200, data)
+        self.assertFalse((L.CHAT_DIR / chat["id"]).exists())        # wirklich weg
+        self.assertIsNone(L.chat_load(chat["id"]))
+        # unbekannter Chat nach Freigabe der Sperre: weiterhin 404
+        st, data = self._post_json("/api/chats/gibts_nicht_2026-12-21_00-00/delete", {}, sess_l, s_l)
+        self.assertEqual(st, 404, data)
+
+
+class ConfigFlags(unittest.TestCase):
+    """plan T6 (R15): fail-closed config validation. Nur temporäre Testkonfigurationen -
+    die echte config.json wird nie geoeffnet und kein Listener gestartet."""
+
+    def _load(self, text):
+        """Point CONFIG_FILE at a temp file with the given JSON text and load it."""
+        saved = L.CONFIG_FILE
+        self.addCleanup(setattr, L, "CONFIG_FILE", saved)
+        d = Path(tempfile.mkdtemp(prefix="locaidash-cfg-", dir=str(TMP)))
+        p = d / "config.json"
+        p.write_text(text, encoding="utf-8")
+        L.CONFIG_FILE = p
+        return L.load_config()
+
+    def test_valid_and_missing_flags_pass(self):
+        # jedes Flag fehlt: die Konfiguration kommt unverändert zurück (Defaults später)
+        self.assertEqual(self._load('{"port": 8098}'), {"port": 8098})
+        # gültige Boolesche Werte bleiben unverändert, Abschnitte als Objekte
+        cfg = {"dry_run": True, "searxng_autostart": False, "engine_exclusive": False,
+               "tls": {"enabled": True}, "roles": {"family_can_speedtest": True},
+               "wsl": {"enabled": True},
+               "chat": {"whisper": {"enabled": True}, "ocr": {"enabled": False},
+                        "rag": {"enabled": True}}}
+        self.assertEqual(self._load(json.dumps(cfg)), cfg)
+        # ein null-Abschnitt verhält sich wie ein fehlender (die "or {}"-Lesarten bleiben)
+        out = self._load('{"tls": null, "wsl": null, "chat": {"whisper": null}}')
+        self.assertIsNone(out["tls"])
+
+    def test_invalid_flag_types_abort_before_listener(self):
+        cases = (
+            ("dry_run", '{"dry_run": "false"}'),
+            ("dry_run", '{"dry_run": 0}'),
+            ("searxng_autostart", '{"searxng_autostart": "an"}'),
+            ("engine_exclusive", '{"engine_exclusive": 1}'),
+            ("tls.enabled", '{"tls": {"enabled": "true"}}'),
+            ("roles.family_can_start_models", '{"roles": {"family_can_start_models": "ja"}}'),
+            ("roles.family_can_speedtest", '{"roles": {"family_can_speedtest": 0}}'),
+            ("chat.whisper.enabled", '{"chat": {"whisper": {"enabled": "false"}}}'),
+            ("chat.ocr.enabled", '{"chat": {"ocr": {"enabled": []}}}'),
+            ("chat.rag.enabled", '{"chat": {"rag": {"enabled": {}}}}'),
+            ("wsl.enabled", '{"wsl": {"enabled": "wahr"}}'),
+            ("tls", '{"tls": "kaputt"}'),                 # Abschnitt muss ein Objekt sein
+            ("chat.rag", '{"chat": {"rag": []}}'),
+            ("", '[1, 2]'),                              # Wurzel muss ein Objekt sein
+            ("", '"text"'),
+        )
+        for name, text in cases:
+            with self.subTest(text=text):
+                buf = io.StringIO()
+                old = sys.stdout
+                sys.stdout = buf
+                try:
+                    with self.assertRaises(SystemExit) as cm:
+                        self._load(text)
+                finally:
+                    sys.stdout = old
+                self.assertEqual(cm.exception.code, 1)
+                msg = buf.getvalue()
+                self.assertIn("ERROR", msg)
+                if name:
+                    self.assertIn(name, msg)              # klare Meldung nennt das Flag
 
 
 class Standby(unittest.TestCase):
