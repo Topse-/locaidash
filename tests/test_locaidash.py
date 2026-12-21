@@ -2749,6 +2749,135 @@ class ChatExtras(unittest.TestCase):
         self.assertNotIn("temperature",
                          json.loads(L.CHAT_SETTINGS_FILE.read_text(encoding="utf-8")))
 
+    # ---- persistent chat access switches ----
+    def test_chat_access_switches_roundtrip_and_preserve_settings(self):
+        L.chat_settings_set({"default_prompt": "Keep this prompt"})
+        expected = {"chat_off": True, "family_chat_off": True}
+        self.assertEqual(L.chat_access_set(expected), expected)
+        self.assertEqual(L.chat_access_get(), expected)
+        self.assertEqual(L.chat_settings_get()["default_prompt"], "Keep this prompt")
+        stored = json.loads(L.CHAT_SETTINGS_FILE.read_text(encoding="utf-8"))
+        self.assertIs(stored["chat_off"], True)
+        self.assertIs(stored["family_chat_off"], True)
+        # Invalid values are ignored instead of accidentally unlocking or locking chat.
+        self.assertEqual(L.chat_access_set({"chat_off": "yes"}), expected)
+        self.assertEqual(L.chat_access_set({"chat_off": False, "family_chat_off": False}),
+                         {"chat_off": False, "family_chat_off": False})
+
+    def test_chat_access_roles_and_device_permission(self):
+        admin = {"local": True}
+        family = {"local": False, "device": {"role": "family", "chat": True}}
+        no_chat = {"local": False, "device": {"role": "family", "chat": False}}
+        L.chat_access_set({"chat_off": False, "family_chat_off": False})
+        self.assertTrue(L.chat_allowed(admin))
+        self.assertTrue(L.chat_allowed(family))
+        self.assertFalse(L.chat_allowed(no_chat))
+        L.chat_access_set({"family_chat_off": True})
+        self.assertTrue(L.chat_allowed(admin))       # family lock leaves admin chats on
+        self.assertFalse(L.chat_allowed(family))
+        self.assertFalse(L.chat_allowed(no_chat))
+        L.chat_access_set({"chat_off": True, "family_chat_off": False})
+        self.assertFalse(L.chat_allowed(admin))      # global lock includes local admins
+        self.assertFalse(L.chat_allowed(family))
+
+    def test_chat_access_stop_active_run(self):
+        with L.CHAT_RUN_LOCK:
+            previous = L.CHAT_RUN
+
+        def restore():
+            with L.CHAT_RUN_LOCK:
+                L.CHAT_RUN = previous
+        self.addCleanup(restore)
+
+        class Response:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        event = threading.Event()
+        response = Response()
+        admin_run = {"event": event, "role": "admin", "active": True, "response": response}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = admin_run
+        # A directly supplied snapshot may be stale. The saved state wins.
+        L.chat_access_set({"chat_off": False, "family_chat_off": True})
+        self.assertEqual(L.chat_stop_disabled_runs({"chat_off": True, "family_chat_off": False}), 0)
+        self.assertFalse(event.is_set())
+        L.chat_access_set({"chat_off": True, "family_chat_off": False})
+        self.assertEqual(L.chat_stop_disabled_runs({"chat_off": False, "family_chat_off": True}), 1)
+        self.assertTrue(event.is_set())
+        self.assertTrue(response.closed)
+
+        family_event = threading.Event()
+        family_run = {"event": family_event, "role": "family", "active": True}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = family_run
+        L.chat_access_set({"chat_off": False, "family_chat_off": True})
+        self.assertEqual(L.chat_stop_disabled_runs(), 1)
+        self.assertTrue(family_event.is_set())
+
+    def test_chat_access_stop_finishing_run_blocks_final_done(self):
+        with L.CHAT_RUN_LOCK:
+            previous = L.CHAT_RUN
+
+        def restore():
+            with L.CHAT_RUN_LOCK:
+                L.CHAT_RUN = previous
+        self.addCleanup(restore)
+
+        event = threading.Event()
+        run = {"event": event, "role": "admin", "active": True, "finishing": True}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        access, stopped = L.chat_access_update({"chat_off": True})
+        self.assertEqual(access, {"chat_off": True, "family_chat_off": False})
+        self.assertEqual(stopped, 1)
+        self.assertTrue(event.is_set())
+        self.assertFalse(L._chat_begin_final_done(run, lambda: False))
+        self.assertEqual(L._chat_run_finish(run, True), "stopped")
+
+    def test_chat_access_lock_blocks_later_final_save(self):
+        event = threading.Event()
+        run = {"event": event, "role": "admin", "active": True, "finishing": True}
+        L.chat_access_set({"chat_off": True})  # saved without stopping, as another writer could do
+        writes = []
+        self.addCleanup(setattr, L, "chat_save", L.chat_save)
+        L.chat_save = writes.append
+
+        self.assertFalse(L._chat_save_run({"id": "locked_final_save", "messages": []}, run, lambda: False))
+        self.assertEqual(writes, [])
+        self.assertTrue(event.is_set())
+
+    def test_chat_access_unlock_allows_final_done(self):
+        event = threading.Event()
+        run = {"event": event, "role": "admin", "active": True}
+        L.chat_access_set({"chat_off": True})
+        L.chat_access_set({"chat_off": False})
+
+        self.assertTrue(L._chat_begin_final_done(run, lambda: False))
+        self.assertTrue(run["finishing"])
+        self.assertFalse(event.is_set())
+
+    def test_chat_access_ui_controls_and_tab_lock(self):
+        html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
+        for token in ("chatAccessControls", "chatOffAll", "chatOffFamily", "chatAccessLocked",
+                      "chatAccessApply", "chat_access_saved", "function chatAccessApply(access, force = false)",
+                      "force || document.activeElement !== all", "chatAccessApply(CHAT.access || {}, true)",
+                      "BOOT.chat.access_denied = true", "BOOT.chat.access_denied = false",
+                      "const disabled = chatAccessLocked() || CHAT.enabled === false;"):
+            self.assertIn(token, html)
+        self.assertIn('data-tab="chat"', html)
+        self.assertIn('b.dataset.tab === "chat" && chatAccessLocked()', html)
+        apply = html.split("function chatAccessApply(", 1)[1].split("\nfunction ", 1)[0]
+        self.assertNotIn("else if (chatInited)", apply)
+        deny = html.split("function chatAccessDeny(){", 1)[1].split("\nfunction ", 1)[0]
+        self.assertIn("access_denied", deny)
+        self.assertIn("chatAccessApply(CHAT.access || {}, true)", deny)
+        locked = html.split("function chatAccessLocked(){", 1)[1].split("\nfunction ", 1)[0]
+        self.assertIn("access_denied", locked)
+
     # ---- memory update / delete ----
     def test_memory_update_delete(self):
         a = L.memory_add("Erster Eintrag.", "test_2026-12-13_10-00")
@@ -3765,6 +3894,49 @@ class ChatAttachments(unittest.TestCase):
     def test_blocks_empty(self):
         self.assertEqual(L.chat_attach_blocks(self.CID, "frage"), [])
         self.assertEqual(L.chat_attach_blocks("ungueltig!!", "frage"), [])
+        self.assertEqual(L.chat_attach_blocks(self.CID, "frage", stop_check=lambda: True), [])
+
+    def test_blocks_stop_during_read(self):
+        doc = {"name": "notiz.txt",
+               "data": base64.b64encode(b"Merksatz X: Die Eule fliegt nachts.").decode()}
+        L.chat_store_attachments(self.CID, doc, None)
+        sidecar = self.d / "attachments" / "text" / "01_notiz.txt"
+        stopped = threading.Event()
+        original_read_text = Path.read_text
+        self.addCleanup(setattr, Path, "read_text", original_read_text)
+
+        def read_text(path, *args, **kwargs):
+            text = original_read_text(path, *args, **kwargs)
+            if path == sidecar:
+                stopped.set()
+            return text
+
+        Path.read_text = read_text
+        self.assertEqual(
+            L.chat_attach_blocks(self.CID, "Was steht da?", stop_check=stopped.is_set), [])
+
+    def test_blocks_stop_during_search(self):
+        saved_max = L.CHAT_DOC_MAX
+        self.addCleanup(setattr, L, "CHAT_DOC_MAX", saved_max)
+        L.CHAT_DOC_MAX = 100
+        text = "\n".join(["Kopfzeile %04d" % i for i in range(10)] +
+                         ["", "Merksatz Z: Die Eule fliegt nachts."])
+        doc = {"name": "gross.txt", "data": base64.b64encode(text.encode()).decode()}
+        L.chat_store_attachments(self.CID, doc, None)
+        stopped = threading.Event()
+        calls = []
+        original_search = L._chat_doc_search
+        self.addCleanup(setattr, L, "_chat_doc_search", original_search)
+
+        def search(question, text, head_len):
+            calls.append(question)
+            stopped.set()
+            return original_search(question, text, head_len)
+
+        L._chat_doc_search = search
+        self.assertEqual(
+            L.chat_attach_blocks(self.CID, "Was ist Merksatz Z?", stop_check=stopped.is_set), [])
+        self.assertEqual(len(calls), 1)
 
 
 class Rag(unittest.TestCase):
@@ -4948,12 +5120,13 @@ class ManageHttp(unittest.TestCase):
         self._tmp = tempfile.mkdtemp(prefix="locaidash-mgmt-", dir=str(TMP))
         self._saved = (L.RAG_DB, L.RAG_DIR, L.CHAT_DIR, L.CHAT_BG_JOB,
                        L.CHAT_RUN, L.chat_engine_pick, L.chat_title_suggest,
-                       L.PROMPTS_FILE)
+                       L.PROMPTS_FILE, L.CHAT_SETTINGS_FILE)
         L.RAG_DB = Path(self._tmp) / "rag.sqlite3"
         L.RAG_DIR = Path(self._tmp) / "rag"
         L.CHAT_DIR = Path(self._tmp) / "chats"
         L.CHAT_DIR.mkdir(parents=True, exist_ok=True)
         L.PROMPTS_FILE = Path(self._tmp) / "prompts.json"   # Autocomplete: per-test collection
+        L.CHAT_SETTINGS_FILE = Path(self._tmp) / "chat-settings.json"
         L.rag_db_init()
         L.CHAT_BG_JOB = None
         with L.CHAT_RUN_LOCK:
@@ -4969,6 +5142,7 @@ class ManageHttp(unittest.TestCase):
             L.CHAT_RUN = self._saved[4]
         L.chat_engine_pick, L.chat_title_suggest = self._saved[5], self._saved[6]
         L.PROMPTS_FILE = self._saved[7]
+        L.CHAT_SETTINGS_FILE = self._saved[8]
         shutil.rmtree(self._tmp, ignore_errors=True)
 
     def _dev(self, role, label, ip="192.168.1.20", chat=False):
@@ -5003,6 +5177,13 @@ class ManageHttp(unittest.TestCase):
         h = self._hdr(sess, s, tok)
         h["Content-Type"] = "application/json"
         return self._req("POST", path, json.dumps(obj), h, ip=ip)
+
+    def _stop_current(self, sess, s, tok=None):
+        """Stop the currently registered run by its unambiguous id."""
+        with L.CHAT_RUN_LOCK:
+            run = L.CHAT_RUN
+            run_id = (run or {}).get("run_id") or "no-active-run"
+        return self._post_json("/api/chat/stop", {"run_id": run_id}, sess, s, tok)
 
     # ---- Punkt 4: Bibliotheks-Verwaltung ----
 
@@ -5281,25 +5462,145 @@ class ManageHttp(unittest.TestCase):
         st, data = self._req("GET", "/api/chat/bg", headers=self._hdr(sess_f, s_f, tok_f))
         self.assertEqual(st, 403, data)
 
-    def test_chat_stop_requires_own_running_run(self):
+    def test_chat_access_global_lock_and_reenable(self):
         tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
-        tok_b, sess_b, s_b = self._dev("admin", "PC-Admin-2")
-        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=False)
-
-        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
-        self.assertEqual(st, 409, data)
-        self.assertEqual(json.loads(data)["code"], "no_running_chat")
-        st, data = self._post_json("/api/chat/stop", {}, sess_f, s_f, tok_f)
-        self.assertEqual(st, 409, data)
-        self.assertEqual(json.loads(data)["code"], "no_running_chat")
-
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+        chat = L.chat_new("Unverändert", "Frage")
+        chat_file = L.CHAT_DIR / chat["id"] / "chat.json"
+        original_chat = chat_file.read_bytes()
         event = threading.Event()
         run = {"event": event, "owner": s_a["device"], "role": "admin", "active": True}
         with L.CHAT_RUN_LOCK:
             L.CHAT_RUN = run
 
+        st, data = self._post_json("/api/chat/access", {"chat_off": True}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        self.assertEqual(json.loads(data)["stopped"], 1)
+        self.assertTrue(event.is_set())
+        self.assertEqual(chat_file.read_bytes(), original_chat)  # locking never changes history
+
+        st, data = self._req("GET", "/api/chats", headers=self._hdr(sess_a, s_a, tok_a))
+        self.assertEqual(st, 403, data)
+        self.assertEqual(json.loads(data)["code"], "chat_disabled")
+        # The access endpoint remains available to an admin while the global lock is on.
+        st, data = self._req("GET", "/api/chat/access", headers=self._hdr(sess_a, s_a, tok_a))
+        self.assertEqual(st, 200, data)
+        st, data = self._req("GET", "/api/chat/access", headers=self._hdr(sess_f, s_f, tok_f))
+        self.assertEqual(st, 403, data)
+        st, data = self._post_json("/api/chat/access", {"chat_off": False}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        st, data = self._req("GET", "/api/chats", headers=self._hdr(sess_a, s_a, tok_a))
+        self.assertEqual(st, 200, data)
+        self.assertEqual(chat_file.read_bytes(), original_chat)
+
+    def test_family_access_switch_keeps_admin_chat_api(self):
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=True)
+        st, data = self._post_json("/api/chat/access", {"family_chat_off": True}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        # An empty web-search request is rejected before any external service is called.
+        st, data = self._post_json("/api/chat/websearch", {}, sess_f, s_f, tok_f)
+        self.assertEqual(st, 403, data)
+        self.assertEqual(json.loads(data)["code"], "chat_disabled")
+        st, data = self._post_json("/api/chat/websearch", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 400, data)              # admin chat API remains available
+        st, data = self._post_json("/api/chat/access", {"family_chat_off": False}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 200, data)
+        st, data = self._post_json("/api/chat/websearch", {}, sess_f, s_f, tok_f)
+        self.assertEqual(st, 400, data)              # device chat permission still applies
+
+    def test_device_role_change_and_revoke_stop_only_their_own_run(self):
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin")
+        tok_b, sess_b, s_b = self._dev("admin", "PC-Admin-2")
+
+        class Response:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        event = threading.Event()
+        response = Response()
+        run = {"event": event, "owner": s_a["device"], "role": "admin",
+               "active": True, "run_id": "role-run", "response": response}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+        self.assertTrue(L.device_set_role(s_a["device"], "family"))
+        self.assertTrue(event.is_set())
+        self.assertTrue(response.closed)
+
+        # Ein Rollenwechsel an einem anderen Geraet beendet dessen Lauf nicht.
+        other_event = threading.Event()
+        other_run = {"event": other_event, "owner": s_b["device"], "role": "admin",
+                     "active": True, "run_id": "other-run"}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = other_run
+        self.assertTrue(L.device_set_role(s_a["device"], "admin"))
+        self.assertFalse(other_event.is_set())
+
+        # Der Entzug beendet den Lauf des entfernten Geraets und schliesst dessen
+        # Modellantwort. Die lokale Admin-Lauf-ID wird nie als Geraete-ID matched.
+        revoke_event = threading.Event()
+        revoke_response = Response()
+        revoke_run = {"event": revoke_event, "owner": s_a["device"], "role": "admin",
+                      "active": True, "run_id": "revoke-run", "response": revoke_response}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = revoke_run
+        self.assertTrue(L.device_revoke(s_a["device"]))
+        self.assertTrue(revoke_event.is_set())
+        self.assertTrue(revoke_response.closed)
+        self.assertNotIn(sess_a, L.SESSIONS)
+
+        local_event = threading.Event()
+        local_run = {"event": local_event, "owner": "local", "role": "admin",
+                     "active": True, "run_id": "local-run"}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = local_run
+        self.assertTrue(L.device_revoke(s_b["device"]))
+        self.assertFalse(local_event.is_set())
+
+    def test_sse_heartbeat_stops_before_done_and_stays_stopped(self):
+        handler = object.__new__(L.Handler)
+        handler.wfile = io.BytesIO()
+        handler._sse_lock = threading.Lock()
+        handler._sse_beat_stop = threading.Event()
+        handler._sse_beat_stop.set()
+
+        # done darf trotz gestopptem Herzschlag geschrieben werden. Ein spaeter
+        # wartender Herzschlag darf danach keinen Frame mehr schreiben.
+        handler.sse({"type": "done"})
+        handler.sse({"type": "beat"})
+        data = handler.wfile.getvalue().decode("utf-8")
+        self.assertIn('"type": "done"', data)
+        self.assertNotIn('"type": "beat"', data)
+
+    def test_chat_stop_requires_own_running_run(self):
+        tok_a, sess_a, s_a = self._dev("admin", "PC-Admin", chat=True)
+        tok_b, sess_b, s_b = self._dev("admin", "PC-Admin-2")
+        tok_f, sess_f, s_f = self._dev("family", "Phone", chat=False)
+
+        # Ein leerer Stopp ist auch ohne laufenden Lauf ein Fehler, nicht ein
+        # stillschweigend erlaubter Wildcard-Stopp.
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 400, data)
+        self.assertEqual(json.loads(data)["code"], "run_id_required")
+        st, data = self._post_json("/api/chat/stop", {}, sess_f, s_f, tok_f)
+        self.assertEqual(st, 400, data)
+        self.assertEqual(json.loads(data)["code"], "run_id_required")
+
+        event = threading.Event()
+        run = {"event": event, "owner": s_a["device"], "role": "admin",
+               "active": True, "run_id": "test-run"}
+        with L.CHAT_RUN_LOCK:
+            L.CHAT_RUN = run
+
+        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        self.assertEqual(st, 400, data)
+        self.assertEqual(json.loads(data)["code"], "run_id_required")
+        self.assertFalse(event.is_set())
+
         for tok, sess, s in ((tok_b, sess_b, s_b), (tok_f, sess_f, s_f)):
-            st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+            st, data = self._stop_current(sess, s, tok)
             self.assertEqual(st, 403, data)
             self.assertEqual(json.loads(data)["code"], "chat_not_owner")
             self.assertFalse(event.is_set())
@@ -5312,7 +5613,7 @@ class ManageHttp(unittest.TestCase):
                 dev["role"] = "family"
                 dev.pop("chat", None)       # neu angelegtes Admin-Geraet hat kein Chat-Feld
         L.devices_save(store)
-        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        st, data = self._stop_current(sess_a, s_a, tok_a)
         self.assertEqual(st, 403, data)
         self.assertEqual(json.loads(data)["code"], "chat_not_owner")
         self.assertFalse(event.is_set())
@@ -5321,25 +5622,26 @@ class ManageHttp(unittest.TestCase):
             if dev["id"] == s_a["device"]:
                 dev["role"] = "admin"
         L.devices_save(store)
-        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        st, data = self._stop_current(sess_a, s_a, tok_a)
         self.assertEqual(st, 200, data)
         self.assertTrue(event.is_set())
 
         with L.CHAT_RUN_LOCK:
             run["active"] = False
             L.CHAT_RUN = None
-        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        st, data = self._stop_current(sess_a, s_a, tok_a)
         self.assertEqual(st, 409, data)
         self.assertEqual(json.loads(data)["code"], "no_running_chat")
 
     def test_chat_stop_without_chat_permission_does_not_set_event(self):
         tok, sess, s = self._dev("family", "Phone", chat=False)
         event = threading.Event()
-        run = {"event": event, "owner": s["device"], "role": "family", "active": True}
+        run = {"event": event, "owner": s["device"], "role": "family",
+               "active": True, "run_id": "test-run"}
         with L.CHAT_RUN_LOCK:
             L.CHAT_RUN = run
 
-        st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+        st, data = self._stop_current(sess, s, tok)
         self.assertEqual(st, 403, data)
         self.assertEqual(json.loads(data)["code"], "chat_disabled")
         self.assertFalse(event.is_set())
@@ -5356,11 +5658,11 @@ class ManageHttp(unittest.TestCase):
 
         response = Response()
         run = {"event": event, "owner": s["device"], "role": "admin", "active": True,
-               "response": response}
+               "run_id": "test-run", "response": response}
         with L.CHAT_RUN_LOCK:
             L.CHAT_RUN = run
 
-        st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+        st, data = self._stop_current(sess, s, tok)
         self.assertEqual(st, 200, data)
         self.assertTrue(event.is_set())
         self.assertTrue(response.closed)
@@ -5368,11 +5670,12 @@ class ManageHttp(unittest.TestCase):
     def test_stop_before_final_save_prevents_write(self):
         chat = {"id": "stop_before_final_save", "title": "T", "messages": []}
         event = threading.Event()
-        run = {"event": event, "owner": "local", "role": "admin", "active": True}
+        run = {"event": event, "owner": "local", "role": "admin",
+               "active": True, "run_id": "local-run"}
         with L.CHAT_RUN_LOCK:
             L.CHAT_RUN = run
 
-        self.assertIsNone(L.chat_stop_request({"local": True}))
+        self.assertIsNone(L.chat_stop_request({"local": True}, run_id="local-run"))
         self.assertTrue(event.is_set())
         writes = []
         self.addCleanup(setattr, L, "chat_save", L.chat_save)
@@ -5389,7 +5692,8 @@ class ManageHttp(unittest.TestCase):
             for i in range(L.CHAT_KEEP_RECENT + 2)
         ]
         event = threading.Event()
-        run = {"event": event, "owner": "local", "role": "admin", "active": True}
+        run = {"event": event, "owner": "local", "role": "admin",
+               "active": True, "run_id": "local-run"}
         with L.CHAT_RUN_LOCK:
             L.CHAT_RUN = run
 
@@ -5423,7 +5727,7 @@ class ManageHttp(unittest.TestCase):
 
         def stop():
             stop_started.set()
-            stop_result.append(L.chat_stop_request({"local": True}))
+            stop_result.append(L.chat_stop_request({"local": True}, run_id="local-run"))
             stop_done.set()
 
         stop_thread = threading.Thread(target=stop, daemon=True)
@@ -5481,7 +5785,7 @@ class ManageHttp(unittest.TestCase):
         t.start()
         self.assertTrue(entered.wait(5), "Die Websuche-Vorabfrage wurde nicht erreicht")
         try:
-            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            st, data = self._stop_current(sess_a, s_a, tok_a)
             self.assertEqual(st, 200, data)
         finally:
             release.set()
@@ -5541,7 +5845,7 @@ class ManageHttp(unittest.TestCase):
         self.assertTrue(entered.wait(5), "Der Modell-Hilfsaufruf wurde nicht erreicht")
         st = data = None
         try:
-            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            st, data = self._stop_current(sess_a, s_a, tok_a)
             self.assertEqual(st, 200, data)
             self.assertTrue(finished.wait(5),
                             "Der Lauf wartet noch auf den blockierten Hilfsaufruf")
@@ -5593,7 +5897,7 @@ class ManageHttp(unittest.TestCase):
         t.start()
         self.assertTrue(entered.wait(5), "Der Titelaufruf wurde nicht erreicht")
         try:
-            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            st, data = self._stop_current(sess_a, s_a, tok_a)
             self.assertEqual(st, 200, data)
             self.assertTrue(finished.wait(5),
                             "Der Lauf wartet nach dem Stopp noch auf den Titelaufruf")
@@ -5642,7 +5946,7 @@ class ManageHttp(unittest.TestCase):
         self.assertTrue(entered.wait(5), "Die Dokumentvorverarbeitung wurde nicht erreicht")
         st = data = None
         try:
-            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            st, data = self._stop_current(sess_a, s_a, tok_a)
         finally:
             release.set()
         t.join(10)
@@ -5692,7 +5996,7 @@ class ManageHttp(unittest.TestCase):
         self.assertTrue(entered.wait(5), "Die Bibliothekssuche wurde nicht erreicht")
         st = data = None
         try:
-            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            st, data = self._stop_current(sess_a, s_a, tok_a)
         finally:
             release.set()
         t.join(10)
@@ -5736,7 +6040,7 @@ class ManageHttp(unittest.TestCase):
         self.assertTrue(entered.wait(5), "Die Modellauswahl wurde nicht erreicht")
         st = data = None
         try:
-            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            st, data = self._stop_current(sess_a, s_a, tok_a)
         finally:
             release.set()
         t.join(10)
@@ -5797,7 +6101,7 @@ class ManageHttp(unittest.TestCase):
         st = data = None
         finished_before_release = False
         try:
-            st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+            st, data = self._stop_current(sess_a, s_a, tok_a)
             self.assertEqual(st, 200, data)
             finished_before_release = finished.wait(3)
         finally:
@@ -6097,7 +6401,7 @@ class ManageHttp(unittest.TestCase):
         t = threading.Thread(target=run, daemon=True)
         t.start()
         time.sleep(0.4)                     # der Lauf hat gestartet (Stop leer geloescht)
-        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        st, data = self._stop_current(sess_a, s_a, tok_a)
         self.assertEqual(st, 200, data)
         job = self._job_settled()
         self.assertEqual(job["status"], "stopped", job)
@@ -6107,7 +6411,7 @@ class ManageHttp(unittest.TestCase):
 
         # Nach dem Ende ist kein Stopp mehr aktiv; der nächste Lauf bekommt
         # ein eigenes, zunächst ungesetztens Ereignis.
-        st, data = self._post_json("/api/chat/stop", {}, sess_a, s_a, tok_a)
+        st, data = self._stop_current(sess_a, s_a, tok_a)
         self.assertEqual(st, 409, data)
         self.assertEqual(json.loads(data)["code"], "no_running_chat")
         _next_eng, next_base = self._fake_engine(["Neu "], pause=0.01)
@@ -6319,7 +6623,7 @@ class ManageHttp(unittest.TestCase):
         t = threading.Thread(target=run, daemon=True)
         t.start()
         self.assertTrue(entered.wait(5), "Der finale Lauf wurde nicht pausiert")
-        st, data = self._post_json("/api/chat/stop", {}, sess, s, tok)
+        st, data = self._stop_current(sess, s, tok)
         self.assertEqual(st, 200, data)
         release.set()
         t.join(10)

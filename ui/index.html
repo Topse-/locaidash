@@ -1009,6 +1009,10 @@ a.menu-item{text-decoration:none}
   <div class="grp">
     <h4 data-i18n="gear_account">Konto</h4>
     <div class="menu-list">
+      <div id="chatAccessControls" data-admin="1">
+        <label class="chk menu-check"><input type="checkbox" id="chatOffAll"> <span data-i18n="chat_off_all">Chat für alle aus</span></label>
+        <label class="chk menu-check"><input type="checkbox" id="chatOffFamily"> <span data-i18n="chat_off_family">Chat für Familie aus</span></label>
+      </div>
       <button class="menu-item" id="logoutBtn" type="button" data-i18n="logout">Abmelden</button>
       <button class="menu-item" id="langBtn" type="button">EN</button>
       <a class="menu-item" id="setLink" href="/settings" hidden data-i18n="settings">Quellen</a>
@@ -1181,7 +1185,7 @@ const I18N = {
     chat_rag_doc_del_q:"Dokument „{name}“ löschen? Datei und Index-Einträge werden entfernt.",
     chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
     chat_rag_sum:"Bibliothek: {n} Dokumente · {mb} MB",
-   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
+   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
@@ -1315,7 +1319,7 @@ const I18N = {
     chat_rag_doc_del_q:"Delete document “{name}”? The file and its index entries will be removed.",
     chat_rag_doc_rename_ph:"New name for this document:",
     chat_rag_sum:"Library: {n} documents · {mb} MB",
-   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
+   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",chat_off_all:"Chat off for everyone",chat_off_family:"Chat off for family",chat_access_saved:"Chat setting saved.",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
  };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -1392,6 +1396,7 @@ function pushHist(v){
 }
 function renderS(s){
   lastS = s;
+  if (s.chat_access) chatAccessApply(s.chat_access);
   const sv = s.services || {}, lk = s.lock || {};
   // keep the model picker labels ("· loaded") in sync: reload the picker as soon as
   // the held-model state changes (Full Stop, engine buttons, or changes outside the dashboard).
@@ -1817,6 +1822,20 @@ $("speedBtn").addEventListener("click", async () => {
   } catch(e) { msg(t("err_conn"), false); } finally { b.disabled = false; }
 });
 $("logoutBtn").addEventListener("click", async () => { try { await api("/logout", {}); } catch(e) {} location.href = "/login"; });
+async function chatAccessChange(key, value){
+  try {
+    const r = await api("/api/chat/access", {[key]: value});
+    if (!r.ok) { chatAccessApply(CHAT.access || {}, true); msg(r.message || t("err_conn"), false); return; }
+    BOOT.chat.access_denied = false;
+    chatAccessApply(r.access || {}, true);
+    msg(t("chat_access_saved"), true);
+  } catch(e) {
+    chatAccessApply(CHAT.access || {}, true);
+    msg(t("err_conn"), false);
+  }
+}
+$("chatOffAll").addEventListener("change", function(){ chatAccessChange("chat_off", this.checked); });
+$("chatOffFamily").addEventListener("change", function(){ chatAccessChange("family_chat_off", this.checked); });
 // tabs: one area at a time; the last used tab is remembered (localStorage aib_tab).
 // Areas hidden via config.json ("ui": {"hide"}) disappear here; if all are hidden, only the hero remains.
 // 19.12.: "engines" und "services" sind zu "steuerung" verschmolzen; TAB_ALIAS haelt
@@ -1824,8 +1843,13 @@ $("logoutBtn").addEventListener("click", async () => { try { await api("/logout"
 const TABS = ["steuerung", "chat", "history"];
 const TAB_ALIAS = {engines: "steuerung", services: "steuerung"};
 const HIDDEN = new Set((BOOT.ui_hide || []).map(x => TAB_ALIAS[x] || x));
-const VISIBLE = TABS.filter(t => !HIDDEN.has(t));
-document.querySelectorAll(".tab").forEach(b => { if (HIDDEN.has(b.dataset.tab)) b.hidden = true; });
+function chatAccessLocked(){
+  const a = (BOOT.chat && BOOT.chat.access) || {};
+  const denied = !!(BOOT.chat && BOOT.chat.access_denied);
+  return denied || !!a.chat_off || (BOOT.role !== "admin" && !!a.family_chat_off);
+}
+let VISIBLE = TABS.filter(t => !HIDDEN.has(t) && !(t === "chat" && chatAccessLocked()));
+document.querySelectorAll(".tab").forEach(b => { if (HIDDEN.has(b.dataset.tab) || (b.dataset.tab === "chat" && chatAccessLocked())) b.hidden = true; });
 $("tabs").hidden = VISIBLE.length === 0;
 if (!VISIBLE.length) document.querySelectorAll(".pane").forEach(p => p.hidden = true);
 function showTab(id){
@@ -1919,6 +1943,46 @@ const CHAT = BOOT.chat || {};
 const chatFam = BOOT.role !== "admin";
 let chatInited = false, chatList = [], chatCur = null, chatCtrl = null, chatPendingImg = null, chatPendingDoc = null, chatRenderTimer = 0, chatPinned = true, chatPickFile = null;
 let chatCut = false;   // last answer ended finish_reason=length -> "Weiter" button under it
+
+function chatAccessDeny(){
+  // A 403 can arrive while BOOT.chat.access is still stale. Keep this local lock
+  // until a successful switch change; status polls and the send finally block
+  // must not re-enable the fields or show the chat tab again.
+  BOOT.chat.access_denied = true;
+  chatAccessApply(CHAT.access || {}, true);
+}
+
+function chatAccessApply(access, force = false){
+  const a = access || {};
+  BOOT.chat.access = {chat_off: a.chat_off === true, family_chat_off: a.family_chat_off === true};
+  CHAT.access = BOOT.chat.access;
+  const locked = chatAccessLocked();
+  VISIBLE = TABS.filter(x => !HIDDEN.has(x) && !(x === "chat" && locked));
+  document.querySelectorAll(".tab").forEach(b => {
+    b.hidden = HIDDEN.has(b.dataset.tab) || (b.dataset.tab === "chat" && locked);
+  });
+  $("tabs").hidden = VISIBLE.length === 0;
+  if (!VISIBLE.length) document.querySelectorAll(".pane").forEach(p => p.hidden = true);
+  const all = $("chatOffAll"), family = $("chatOffFamily");
+  if (all && (force || document.activeElement !== all)) all.checked = !!a.chat_off;
+  if (family && (force || document.activeElement !== family)) family.checked = !!a.family_chat_off;
+  const enabled = CHAT.device_enabled !== false && !locked;
+  CHAT.enabled = enabled;
+  if (locked) {
+    if (chatCtrl && !chatCtrl.accessAbort) { chatCtrl.accessAbort = true; chatStopRun(); }
+    $("chatDisabled").hidden = false;
+    $("chatInput").disabled = true; $("chatSend").disabled = true; $("chatPrint").disabled = true;
+    if (!$("pane-chat").hidden) {
+      if (VISIBLE.length) showTab(VISIBLE[0]);
+      else document.querySelectorAll(".pane").forEach(p => p.hidden = true);
+    }
+  } else {
+    // Also before the lazy chat initialization: re-enabling must re-enable the
+    // existing controls instead of leaving the locked state visible.
+    $("chatDisabled").hidden = enabled;
+    $("chatInput").disabled = !enabled; $("chatSend").disabled = !enabled; $("chatPrint").disabled = !enabled;
+  }
+}
 
 function chatLsGet(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e) { return d; } }
 function chatLsSet(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} }
@@ -2577,7 +2641,7 @@ async function chatSend(userMsg, doc, cont, regen){
       let j = {}; try { j = await r.json(); } catch(e) {}
       if (r.status === 409) $("chatBusy").hidden = false;
       else if (j.code === "no_model") $("chatEmpty").hidden = false;
-      else if (j.code === "chat_disabled") $("chatDisabled").hidden = false;
+      else if (j.code === "chat_disabled") chatAccessDeny();
       else msg(j.message || t("err_conn"), false);
       ad.remove(); if (ud) ud.remove();     // nothing was sent: drop the local bubbles
       return;
@@ -2611,7 +2675,8 @@ async function chatSend(userMsg, doc, cont, regen){
   } finally {
     chatCtrl = null;
     sendBtn.textContent = t("chat_send"); sendBtn.classList.remove("btn-red"); sendBtn.classList.add("btn-cyan");
-    $("chatInput").disabled = false;
+    const disabled = chatAccessLocked() || CHAT.enabled === false;
+    $("chatInput").disabled = disabled; sendBtn.disabled = disabled; $("chatPrint").disabled = disabled;
     await chatFinish(st, ctrl.signal.aborted);
     chatPickClear();   // the round is done: drop the pick and refresh the list (a fresh
                        // attachment was stored server-side during this round)
@@ -3546,13 +3611,19 @@ async function chatInit(){
 // abgebrochen wird - so unterscheidet der Worker Stopp (verwerfen) von verschwundenem
 // Client (Admin: im Hintergrund weiterrechnen und speichern)
 function chatStopRun(){
+  // Without a run id there is no safe server-side stop. Only abort the local
+  // stream; never send a generic stop that could hit a newer run.
+  if (!chatCtrl || !chatCtrl.runId) {
+    if (chatCtrl) chatCtrl.abort();
+    return;
+  }
   try {
     fetch("/api/chat/stop", {method: "POST", cache: "no-store", keepalive: true,
       headers: {"Content-Type": "application/json", "X-CSRF-Token": BOOT.csrf},
-      body: JSON.stringify(chatCtrl && chatCtrl.runId ? {run_id: chatCtrl.runId} : {}),
+      body: JSON.stringify({run_id: chatCtrl.runId}),
     }).catch(() => {});
   } catch(e) {}
-  if (chatCtrl) chatCtrl.abort();
+  chatCtrl.abort();
 }
 $("chatSend").addEventListener("click", () => { if (chatCtrl) chatStopRun(); else chatSendFromInput(); });
 // refresh button in the input row, next to the web-search check (Topse 13.12.: was a
@@ -4472,7 +4543,7 @@ let t0 = "steuerung"; try { t0 = localStorage.getItem("aib_tab") || "steuerung";
 // Manifest-Verknüpfungen (18.12.): /?tab=chat usw. öffnet direkt den passenden Reiter.
 // Alte Namen (engines/services) mappt TAB_ALIAS seit 19.12. auf "steuerung".
 try { const qtab = new URLSearchParams(location.search).get("tab"); if (qtab && (TABS.indexOf(qtab) >= 0 || TAB_ALIAS[qtab])) t0 = qtab; } catch(e) {}
-showTab(t0); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
+showTab(t0); chatAccessApply(CHAT.access || {}); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/", updateViaCache: "none"}).then(reg => {
   // Update-Hinweis (18.12.): läuft schon ein alter Worker? Dann nur melden, nie allein neu laden.

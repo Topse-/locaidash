@@ -2302,7 +2302,8 @@ def status_payload(max_age: float = 8.0) -> dict:
                 model = {"engine": held["name"], "name": held["loaded"][0], "ctx": None}
         data = {"time": now_str(), "services": sv, "lock": holders, "exclusive": ENGINE_EXCLUSIVE, "model": model, "engines": engines,
                 "tiles": tiles_status(),
-                "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str()}
+                "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str(),
+                "chat_access": chat_access_get()}
         _ST.update(t=time.time(), data=data)
         return data
 
@@ -2648,6 +2649,23 @@ def ctx_role(ctx: dict) -> str:
     return "admin" if ctx["local"] else device_role(ctx.get("device"))
 
 
+def _device_context_valid_locked(ctx: dict) -> bool:
+    """Check the device snapshot again while _DEV_LOCK is held.
+
+    A request can pass the gate just before a role change or revoke.  Registration
+    must not resurrect that request with the old role or with a revoked device.
+    """
+    if ctx["local"]:
+        return True
+    old = ctx.get("device") or {}
+    current = next((d for d in devices_load()["devices"] if d.get("id") == old.get("id")), None)
+    if current is None or device_role(current) != device_role(old):
+        return False
+    # Admin devices always have chat.  For family devices a changed permission
+    # also invalidates a request that was in flight during the gate check.
+    return device_role(current) == "admin" or bool(current.get("chat")) == bool(old.get("chat"))
+
+
 def role_allows(role: str, what: str) -> bool:
     """Server-side permission check. what = action name, "speedtest" or "backup"."""
     if role == "admin":
@@ -2660,13 +2678,21 @@ def role_allows(role: str, what: str) -> bool:
 def device_set_role(dev_id: str, role: str) -> bool:
     if role not in ROLES:
         return False
-    with _DEV_LOCK:
+    response = None
+    # The same lock order as chat registration: device lock, then run lock.
+    # A role change invalidates both an already running run and an in-flight
+    # request that has not registered its run yet.
+    with _DEV_LOCK, CHAT_RUN_LOCK:
         d = devices_load()
         hit = [x for x in d["devices"] if x.get("id") == dev_id]
         if not hit:
             return False
+        changed = hit[0].get("role") != role
         hit[0]["role"] = role
         devices_save(d)
+        if changed:
+            response = _chat_stop_device_run_locked(dev_id)
+    _chat_close_run_response(response)
     log_action(f"Geraete-Rolle geaendert: {hit[0].get('label')} -> {role}")
     return True
 
@@ -2686,7 +2712,8 @@ def device_set_chat(dev_id: str, allowed: bool) -> bool:
 
 
 def device_revoke(dev_id: str) -> bool:
-    with _DEV_LOCK:
+    response = None
+    with _DEV_LOCK, CHAT_RUN_LOCK:
         d = devices_load()
         before = len(d["devices"])
         gone = [x for x in d["devices"] if x.get("id") == dev_id]
@@ -2694,6 +2721,8 @@ def device_revoke(dev_id: str) -> bool:
         if len(d["devices"]) == before:
             return False
         devices_save(d)
+        response = _chat_stop_device_run_locked(dev_id)
+    _chat_close_run_response(response)
     with LOCK:
         for k in [k for k, s in SESSIONS.items() if s.get("device") == dev_id]:
             SESSIONS.pop(k, None)
@@ -3443,6 +3472,7 @@ PROMPT_ENTRY_MAX = 300            # characters per entry (one question)
 # gear-menu chat settings (personal, stored in data/chat-settings.json - not config.json):
 # personal standard prompt for new chats + web-search source lists.
 CHAT_SETTINGS_FILE = DATA_DIR / "chat-settings.json"
+_CHAT_SETTINGS_LOCK = threading.Lock()
 # temperature slider bounds (13.12.): Qwen4's official thinking-mode setting is 1.0;
 # capped at 1.5 so the slider stays sensible, floor 0.0 = greedy
 _CHAT_TEMP_MIN, _CHAT_TEMP_MAX = 0.0, 1.5
@@ -3820,16 +3850,37 @@ def chat_save(c: dict) -> None:
         pass
 
 
-def _chat_save_run(c: dict, run: dict, stop_check) -> bool:
-    """Save the final answer without racing a stop request.
+def _chat_run_access_locked(run: dict, access: dict | None = None) -> bool:
+    """Whether the persistent switches disable this run's role.
 
-    The stop request and this final write use CHAT_RUN_LOCK. If the stop wins,
-    no write starts. If the write wins, ``finishing`` makes a later stop request
-    report that there is no stoppable run instead of falsely reporting a stop
-    after the answer was stored.
+    The caller normally holds CHAT_RUN_LOCK. Reading the saved state again there
+    prevents a stale access snapshot from letting a finishing run save afterwards.
+    """
+    a = chat_access_get() if access is None else access
+    if a.get("chat_off") is True:
+        return True
+    return (run.get("role") or "family") != "admin" and a.get("family_chat_off") is True
+
+
+def _chat_run_stop_requested(run: dict, stop_check) -> bool:
+    """Check both the run event and the current persistent lock under CHAT_RUN_LOCK."""
+    if stop_check and stop_check():
+        return True
+    if _chat_run_access_locked(run):
+        run["event"].set()
+        return True
+    return False
+
+
+def _chat_save_run(c: dict, run: dict, stop_check) -> bool:
+    """Save the final answer without racing a stop or an access change.
+
+    The stop request, access update and this final write use CHAT_RUN_LOCK. If the
+    stop or lock wins, no write starts. If the write wins, the access update still
+    sets the event for a ``finishing`` run, so the later done confirmation is blocked.
     """
     with CHAT_RUN_LOCK:
-        if stop_check and stop_check():
+        if _chat_run_stop_requested(run, stop_check):
             return False
         run["finishing"] = True
         try:
@@ -3841,9 +3892,9 @@ def _chat_save_run(c: dict, run: dict, stop_check) -> bool:
 
 
 def _chat_begin_final_done(run: dict, stop_check) -> bool:
-    """Make a successful finish win the race with a late stop request."""
+    """Make a successful, still enabled finish win the race with a late stop."""
     with CHAT_RUN_LOCK:
-        if stop_check and stop_check():
+        if _chat_run_stop_requested(run, stop_check):
             return False
         run["finishing"] = True
         return True
@@ -4008,12 +4059,38 @@ def chat_rename(cid: str, title) -> dict | None:
     return c
 
 
-def chat_allowed(ctx: dict) -> bool:
-    """Chat access: admin devices always; family devices only with the per-device 'chat'
-    flag (default off, set on /devices by an admin)."""
+def chat_access_locked(ctx: dict) -> bool:
+    """The persistent admin switches take precedence over the per-device chat flag.
+    The global switch also covers the local PC and every network admin."""
+    access = chat_access_get()
+    if access["chat_off"]:
+        return True
+    return ctx_role(ctx) != "admin" and access["family_chat_off"]
+
+
+def chat_request_locked(path: str, ctx: dict) -> bool:
+    """Block chat APIs while a persistent lock is active. Access management and stop
+    remain available so an admin can re-enable the chat or stop a remaining run."""
+    if path in ("/api/chat/access", "/api/chat/stop"):
+        return False
+    if not (path == "/api/chats" or path.startswith("/api/chats/") or path.startswith("/api/chat/")):
+        return False
+    return chat_access_locked(ctx)
+
+
+def chat_device_allowed(ctx: dict) -> bool:
+    """The device permission without the two persistent admin switches."""
     if ctx_role(ctx) == "admin":
         return True
     return bool((ctx.get("device") or {}).get("chat"))
+
+
+def chat_allowed(ctx: dict) -> bool:
+    """Chat access: the persistent locks first, then admin devices always and family
+    devices only with the per-device 'chat' flag (default off, set on /devices)."""
+    if chat_access_locked(ctx):
+        return False
+    return chat_device_allowed(ctx)
 
 
 def _chat_owner(ctx: dict) -> str:
@@ -4029,7 +4106,16 @@ def _chat_normalize_run_id(value) -> str | None:
 
 
 def chat_stop_request(ctx: dict, run_id: str | None = None) -> str | None:
-    """Stop only the caller's active run, optionally requiring its exact run id."""
+    """Stop only the caller's active run with its exact, normalized run id.
+
+    A missing id is never a wildcard: a delayed or generic stop must not hit a
+    different run (or the next run) merely because it belongs to the same owner.
+    """
+    if run_id is None:
+        return "run_id_required"
+    run_id = _chat_normalize_run_id(run_id)
+    if run_id is None:
+        return "bad_run_id"
     owner = _chat_owner(ctx)
     role = ctx_role(ctx)
     with CHAT_RUN_LOCK:
@@ -4038,14 +4124,17 @@ def chat_stop_request(ctx: dict, run_id: str | None = None) -> str | None:
             return "no_running_chat"
         if run.get("owner") != owner or run.get("role") != role:
             return "chat_not_owner"
-        if run_id is not None and run.get("run_id") != run_id:
+        if run.get("run_id") != run_id:
             return "stale_run"
-        if not chat_allowed(ctx):
+        locked = chat_access_locked(ctx)
+        if not chat_device_allowed(ctx) and not locked:
             return "chat_disabled"
-        if run.get("finishing"):
-            # The final write already owns the run. A later stop must not claim
-            # that a stored answer was discarded.
+        if run.get("finishing") and not locked:
+            # Without a persistent lock, the final write already owns the run. A
+            # later stop must not claim that a stored answer was discarded.
             return "no_running_chat"
+        # A persistent lock may stop even a finishing run: its final done and any
+        # later save must observe the event set here.
         run["event"].set()
         response = run.get("response")
     if response is not None:
@@ -4056,9 +4145,75 @@ def chat_stop_request(ctx: dict, run_id: str | None = None) -> str | None:
     return None
 
 
+def _chat_stop_disabled_run(access: dict) -> tuple[int, object]:
+    """Return the stop count and response while CHAT_RUN_LOCK is held."""
+    stop_admin = bool(access.get("chat_off"))
+    stop_family = stop_admin or bool(access.get("family_chat_off"))
+    run = CHAT_RUN
+    if not run or not run.get("active"):
+        return 0, None
+    role = run.get("role") or "family"
+    if role == "admin" and not stop_admin:
+        return 0, None
+    if role != "admin" and not stop_family:
+        return 0, None
+    run["event"].set()
+    return 1, run.get("response")
+
+
+def _chat_close_run_response(response) -> None:
+    if response is not None:
+        try:
+            response.close()
+        except Exception:
+            pass
+
+
+def _chat_stop_device_run_locked(dev_id: str):
+    """Mark only this device's active run stopped; CHAT_RUN_LOCK is held.
+
+    The returned response is closed by the caller after releasing both locks.
+    Local admin runs have owner 'local' and therefore are never matched here.
+    """
+    run = CHAT_RUN
+    if not run or not run.get("active") or run.get("owner") != dev_id:
+        return None
+    run["event"].set()
+    return run.get("response")
+
+
+def chat_stop_disabled_runs(access: dict | None = None) -> int:
+    """Stop the active run when the saved access state disables its role.
+
+    The optional snapshot is kept for older callers but deliberately not trusted:
+    a stale or directly supplied value must not override the current saved state.
+    This is an administrative lock, not an owner stop request.
+    """
+    with CHAT_RUN_LOCK:
+        stopped, response = _chat_stop_disabled_run(chat_access_get())
+    _chat_close_run_response(response)
+    return stopped
+
+
+def chat_access_update(body: dict) -> tuple[dict, int]:
+    """Persist access and stop affected runs as one serialized operation.
+
+    The run lock also covers the settings write. A final chat save therefore
+    either finishes before this operation or observes the stop event afterwards;
+    it can never write after a lock has become visible.
+    """
+    with CHAT_RUN_LOCK:
+        access = chat_access_set(body)
+        stopped, response = _chat_stop_disabled_run(access)
+    _chat_close_run_response(response)
+    return access, stopped
+
+
 def _chat_run_finish(run: dict, stopped: bool) -> str:
     global CHAT_RUN
     with CHAT_RUN_LOCK:
+        if _chat_run_access_locked(run):
+            run["event"].set()
         run["active"] = False
         if CHAT_RUN is run:
             CHAT_RUN = None
@@ -5082,52 +5237,86 @@ def _chat_domain_clean(x) -> str:
     return "" if (not s or " " in s) else s
 
 
-def chat_settings_get() -> dict:
-    """The gear's chat settings (personal standard prompt + web-search source lists) from
-    data/chat-settings.json. A missing/broken file simply means the defaults (all empty)."""
+def _chat_settings_read() -> dict:
+    """Read the existing settings file without creating a chat or a new storage area."""
     try:
         d = json.loads(CHAT_SETTINGS_FILE.read_text(encoding="utf-8"))
     except Exception:
         d = {}
-    if not isinstance(d, dict):
-        d = {}
+    return d if isinstance(d, dict) else {}
+
+
+def _chat_settings_write(d: dict) -> None:
+    CHAT_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)   # data dir may not exist yet (tests)
+    tmp = CHAT_SETTINGS_FILE.with_name(CHAT_SETTINGS_FILE.name + ".tmp")
+    tmp.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, CHAT_SETTINGS_FILE)
+
+
+def _chat_settings_normalized(d: dict) -> dict:
     return {"default_prompt": str(d.get("default_prompt") or "").strip()[:4000],
             "web_preferred": [c for c in (_chat_domain_clean(x) for x in (d.get("web_preferred") or [])) if c][:20],
             "web_excluded": [c for c in (_chat_domain_clean(x) for x in (d.get("web_excluded") or [])) if c][:20],
             "temperature": _chat_temp_norm(d.get("temperature"))}
 
 
+def chat_settings_get() -> dict:
+    """The gear's chat settings (personal standard prompt + web-search source lists) from
+    data/chat-settings.json. A missing/broken file simply means the defaults (all empty)."""
+    with _CHAT_SETTINGS_LOCK:
+        d = _chat_settings_read()
+    return _chat_settings_normalized(d)
+
+
 def chat_settings_set(body: dict) -> dict:
     """Write the gear settings (admin). Only the known keys are stored; unknown keys
     are ignored. Source lists are normalised to bare hostnames (review 13.12.);
     the temperature is clamped to [0.0, 1.5] (13.12.). Returns the fresh settings."""
-    d = {}
-    try:
-        d = json.loads(CHAT_SETTINGS_FILE.read_text(encoding="utf-8"))
-        if not isinstance(d, dict):
-            d = {}
-    except Exception:
-        d = {}
-    if "default_prompt" in body:
-        d["default_prompt"] = str(body.get("default_prompt") or "").strip()[:4000]
-    if "web_preferred" in body:
-        v = body.get("web_preferred")
-        d["web_preferred"] = [c for c in (_chat_domain_clean(x) for x in (v if isinstance(v, list) else [])) if c][:20]
-    if "web_excluded" in body:
-        v = body.get("web_excluded")
-        d["web_excluded"] = [c for c in (_chat_domain_clean(x) for x in (v if isinstance(v, list) else [])) if c][:20]
-    if "temperature" in body:
-        tv = _chat_temp_norm(body.get("temperature"))
-        if tv is None:
-            d.pop("temperature", None)   # invalid/unset: back to the model's own default
-        else:
-            d["temperature"] = tv
-    try:
-        CHAT_SETTINGS_FILE.parent.mkdir(parents=True, exist_ok=True)   # data dir may not exist yet (tests)
-        CHAT_SETTINGS_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    except OSError:
-        pass
-    return chat_settings_get()
+    with _CHAT_SETTINGS_LOCK:
+        d = _chat_settings_read()
+        if "default_prompt" in body:
+            d["default_prompt"] = str(body.get("default_prompt") or "").strip()[:4000]
+        if "web_preferred" in body:
+            v = body.get("web_preferred")
+            d["web_preferred"] = [c for c in (_chat_domain_clean(x) for x in (v if isinstance(v, list) else [])) if c][:20]
+        if "web_excluded" in body:
+            v = body.get("web_excluded")
+            d["web_excluded"] = [c for c in (_chat_domain_clean(x) for x in (v if isinstance(v, list) else [])) if c][:20]
+        if "temperature" in body:
+            tv = _chat_temp_norm(body.get("temperature"))
+            if tv is None:
+                d.pop("temperature", None)   # invalid/unset: back to the model's own default
+            else:
+                d["temperature"] = tv
+        try:
+            _chat_settings_write(d)
+        except OSError:
+            pass
+        result = _chat_settings_normalized(d)
+    return result
+
+
+def chat_access_get() -> dict:
+    """The two persistent admin switches. They live beside the existing gear settings,
+    not in a chat directory; missing or damaged values simply mean 'chat on'."""
+    with _CHAT_SETTINGS_LOCK:
+        d = _chat_settings_read()
+    return {"chat_off": d.get("chat_off") is True,
+            "family_chat_off": d.get("family_chat_off") is True}
+
+
+def chat_access_set(body: dict) -> dict:
+    """Persist only boolean access switches. Invalid values are ignored, so a malformed
+    request cannot accidentally leave the chat disabled."""
+    with _CHAT_SETTINGS_LOCK:
+        d = _chat_settings_read()
+        for key in ("chat_off", "family_chat_off"):
+            if key in body and isinstance(body.get(key), bool):
+                d[key] = body[key]
+        _chat_settings_write(d)
+        result = {"chat_off": d.get("chat_off") is True,
+                  "family_chat_off": d.get("family_chat_off") is True}
+    return result
 
 
 def _chat_pick_prompt(chat: dict | None) -> str:
@@ -5597,7 +5786,7 @@ def chat_attach_list(cid: str) -> list:
 
 
 def chat_attach_blocks(cid: str, question: str, prior_question: str = "",
-                       pick: str = "") -> list:
+                       pick: str = "", stop_check=None) -> list:
     """System blocks for the attachment archive on a follow-up question.
     Rules (13.12., Topse): if the question names one of the stored files, only that
     one goes into the context (small in full, big head + keyword hits, big without a
@@ -5608,8 +5797,14 @@ def chat_attach_blocks(cid: str, question: str, prior_question: str = "",
     only). A bare pick ("die zweite", "der erste text") carries no search intent: when
     prior_question is given, the document is searched with that earlier question
     instead. Images are only named, their bytes are never re-sent. Returns [] when the
-    folder holds nothing."""
-    if not chat_id_ok(cid):
+    folder holds nothing or the run was stopped while reading/searching it."""
+    def stopped() -> bool:
+        try:
+            return bool(stop_check and stop_check())
+        except Exception:
+            return True
+
+    if stopped() or not chat_id_ok(cid):
         return []
     d = _chat_attach_dir(cid)
     try:
@@ -5617,10 +5812,12 @@ def chat_attach_blocks(cid: str, question: str, prior_question: str = "",
     except OSError:
         sidecars = []
     names = _chat_attach_names(d)
-    if not sidecars and not names:
+    if stopped() or (not sidecars and not names):
         return []
     docs: list = []                       # (name, text), at most CHAT_ATTACH_DOCS_MAX
     for p in sidecars:
+        if stopped():
+            return []
         if not p.name.endswith(".txt") or len(docs) >= CHAT_ATTACH_DOCS_MAX:
             continue
         stem = p.name[:-4]                       # "01_notiz" of "01_notiz.txt"
@@ -5631,16 +5828,24 @@ def chat_attach_blocks(cid: str, question: str, prior_question: str = "",
             continue
         if not text.strip():
             continue
+        if stopped():
+            return []
         docs.append((names.get(nn, stem + ".txt"), text))
 
     def block(name: str, text: str, force_head: bool, q: str):
         """(content block or None, status label) for one stored document."""
+        if stopped():
+            return None, ""
         if len(text) <= CHAT_DOC_MAX:
             return ({"role": "system",
                      "content": "Chat-Anhang aus der Ablage: %s\n%s" % (name, text)},
                     "%s (vollstaendig im Kontext)" % name)
         head = text[:CHAT_DOC_MAX]
+        if stopped():
+            return None, ""
         sblock, hit = _chat_doc_search(q, text, len(head))
+        if stopped():
+            return None, ""
         if hit:
             return ({"role": "system",
                      "content": ("Chat-Anhang aus der Ablage: %s\nKopf (wörtlich):\n%s\n%s"
@@ -5702,6 +5907,8 @@ def chat_attach_blocks(cid: str, question: str, prior_question: str = "",
         if not kws:
             search_q = prior_question
 
+    if stopped():
+        return []
     out: list = []
     listed: list = []
     ask_first = False
@@ -5726,6 +5933,8 @@ def chat_attach_blocks(cid: str, question: str, prior_question: str = "",
                 "welches Dokument gemeint ist.") if ask_first else ""
         out.append({"role": "system",
                     "content": "[Ablage im Chat-Ordner: " + "; ".join(listed) + tail + "]"})
+    if stopped():
+        return []
     return out
 
 
@@ -8172,14 +8381,17 @@ PWA_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme
             '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">')
 
 
-def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin", chat_on: bool = True) -> str:
+def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin", chat_on: bool = True,
+              device_chat_on: bool | None = None) -> str:
     allowed = [a for a in list(ACTIONS) + ["speedtest"] if role_allows(role, a)]
+    access = chat_access_get()
+    device_enabled = chat_on if device_chat_on is None else device_chat_on
     boot = {"csrf": csrf, "local": local, "host": host, "role": role, "allowed": allowed, "dry_run": DRY_RUN,
             "sources": {"order": SOURCES_STATE["order"], "disabled": sorted(SOURCES_STATE["disabled"])},
             "links": {"openwebui": LINKS.get("openwebui", "")}, "wsl": WSL_ENABLED,
             "ui_hide": list(UI_HIDE), "ocpc_projects": oc_pc_projects(), "ocpc_project": oc_pc_default(),
             # chat tab config (plan T5): only non-sensitive limits/prompts, no keys
-            "chat": {"enabled": chat_on, "vision_models": CHAT_VISION,
+            "chat": {"enabled": chat_on, "device_enabled": device_enabled, "access": access, "vision_models": CHAT_VISION,
                      # voice input (16.12.): the mic button only shows for a ready local setup
                      "whisper": whisper_ready() and role == "admin",
                      # knowledge library (plan T7): upload + "Bibliothek" panel are admin-only;
@@ -8288,17 +8500,24 @@ class Handler(BaseHTTPRequestHandler):
     def sse(self, obj: dict) -> None:
         data = ("data: " + json.dumps(obj, ensure_ascii=False) + "\n\n").encode("utf-8")
         lock = getattr(self, "_sse_lock", None)
+        beat_stop = getattr(self, "_sse_beat_stop", None) if obj.get("type") == "beat" else None
         if lock is not None:
             with lock:
+                # Recheck under the same lock as done: a heartbeat that was already
+                # waiting for the socket can then never write after the done frame.
+                if beat_stop is not None and beat_stop.is_set():
+                    return
                 self.wfile.write(data)
         else:
+            if beat_stop is not None and beat_stop.is_set():
+                return
             self.wfile.write(data)
 
     def _sse_beats_start(self, on_error=None) -> None:
         """Heartbeat (13.12., Idee 2): a {"type": "beat"} frame every CHAT_BEAT_SECONDS
         while the answer runs, so a phone that waits through long thinking or slow page
         downloads does not drop the connection. The daemon thread ends on the stop event
-        (set after the stream) or when a write fails (client gone)."""
+        (set before done or when the stream ends) or when a write fails (client gone)."""
         self._sse_beat_stop = threading.Event()
         stop = self._sse_beat_stop
 
@@ -8328,8 +8547,19 @@ class Handler(BaseHTTPRequestHandler):
         run_id = _chat_normalize_run_id(requested_id) or secrets.token_hex(16)
         run = {"event": threading.Event(), "owner": _chat_owner(ctx), "role": ctx_role(ctx),
                "active": True, "run_id": run_id}
-        with CHAT_RUN_LOCK:
-            CHAT_RUN = run
+        with _DEV_LOCK, CHAT_RUN_LOCK:
+            # The access setter writes the switch before taking CHAT_RUN_LOCK. Checking
+            # here closes the race between the first check and run registration. The
+            # device check also closes the gate/revoke and gate/role-change races.
+            # Keep the device lock outside the run lock, as in device_set_role/revoke.
+            registered = chat_allowed(ctx) and _device_context_valid_locked(ctx)
+            if registered:
+                CHAT_RUN = run
+        if not registered:
+            CHAT_LOCK.release()
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
         try:
             self._chat_send_registered(body, ctx, lang, run)
         except Exception:
@@ -8576,7 +8806,10 @@ class Handler(BaseHTTPRequestHandler):
                         break
                 stored_msgs = chat_attach_blocks(cid, _chat_msg_text(u0) if u0 else "",
                                                  prior_q,
-                                                 pick=str(body.get("attach_pick") or "")[:200])
+                                                 pick=str(body.get("attach_pick") or "")[:200],
+                                                 stop_check=pre_stop_check)
+                if run["event"].is_set():
+                    stored_msgs = []
             except Exception:
                 stored_msgs = []
 
@@ -9103,6 +9336,12 @@ class Handler(BaseHTTPRequestHandler):
                 break
             if detached:
                 continue      # client gone: drain the queue while the worker runs on
+            if obj.get("type") == "done":
+                # Stop the heartbeat before done, not after the queue has drained.
+                # sse() rechecks this event under the socket lock as well.
+                beat_stop = getattr(self, "_sse_beat_stop", None)
+                if beat_stop is not None:
+                    beat_stop.set()
             try:
                 self.sse(obj)
             except Exception:
@@ -9746,6 +9985,25 @@ class Handler(BaseHTTPRequestHandler):
                              "declined": declined, "skipped": skipped,
                              "failed": failed, "doc_ids": doc_ids})
 
+    def chat_access_ep(self, body: dict, ctx: dict, lang: str, update: bool = False) -> None:
+        """GET/POST /api/chat/access: the two persistent admin switches. This endpoint
+        deliberately does not require chat_allowed: a locked admin must be able to turn
+        the global switch back on. Family devices never get access to it."""
+        if ctx_role(ctx) != "admin":
+            self.send_json(403, {"ok": False, "message": tr("Nur der Admin kann die Chat-Sperre aendern.", lang)})
+            return
+        if not update:
+            self.send_json(200, {"ok": True, "access": chat_access_get()})
+            return
+        try:
+            access, stopped = chat_access_update(body)
+        except OSError:
+            self.send_json(500, {"ok": False, "code": "settings_write_failed",
+                                 "message": tr("Die Chat-Einstellung konnte nicht gespeichert werden.", lang)})
+            return
+        status_invalidate()
+        self.send_json(200, {"ok": True, "access": access, "stopped": stopped})
+
     def chat_settings_ep(self, body: dict, ctx: dict, lang: str) -> None:
         """POST /api/chat/settings (admin only): the gear's chat settings (personal standard
         prompt + web-search source lists). Unknown keys are ignored; the fresh settings come
@@ -10071,9 +10329,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.redirect("/login")
             return
+        if chat_request_locked(path, ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
         if path == "/":
             nonce = secrets.token_urlsafe(16)
-            self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"], ctx_role(ctx), chat_allowed(ctx)), nonce)
+            self.send_html(200, main_page(nonce, s["csrf"], ctx["local"], ctx["host"], ctx_role(ctx), chat_allowed(ctx),
+                                          chat_device_allowed(ctx)), nonce)
         elif path == "/api/metrics":
             self.send_json(200, metrics(lang))
         elif path == "/api/history":
@@ -10115,6 +10378,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(403, {"ok": False, "message": "admin_only"})
                 return
             self.send_json(200, {"ok": True, "items": chat_ac_index()})
+        elif path == "/api/chat/access":
+            self.chat_access_ep({}, ctx, lang)
         elif path == "/api/chat/settings":
             # gear chat settings (admin only; personal standard prompt + source lists)
             if ctx_role(ctx) != "admin":
@@ -10257,6 +10522,10 @@ class Handler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(supplied.encode(), s["csrf"].encode()):
             self.send_json(403, {"ok": False, "message": "Ungueltiges CSRF-Token / invalid CSRF token."})
             return
+        if chat_request_locked(path, ctx):
+            self.send_json(403, {"ok": False, "code": "chat_disabled",
+                                 "message": tr("Chat ist auf diesem Geraet nicht freigegeben.", lang)})
+            return
         if path == "/logout":
             tok = self.cookie(COOKIE_SESSION)
             with LOCK:
@@ -10356,13 +10625,17 @@ class Handler(BaseHTTPRequestHandler):
                 stop_body = {}
             if not isinstance(stop_body, dict):
                 stop_body = {}
-            run_id = None
-            if "run_id" in stop_body:
-                run_id = _chat_normalize_run_id(stop_body.get("run_id"))
-                if run_id is None:
-                    self.send_json(400, {"ok": False, "code": "bad_run_id"})
-                    return
+            if "run_id" not in stop_body:
+                self.send_json(400, {"ok": False, "code": "run_id_required"})
+                return
+            run_id = _chat_normalize_run_id(stop_body.get("run_id"))
+            if run_id is None:
+                self.send_json(400, {"ok": False, "code": "bad_run_id"})
+                return
             reason = chat_stop_request(ctx, run_id=run_id)
+            if reason in ("run_id_required", "bad_run_id"):
+                self.send_json(400, {"ok": False, "code": reason})
+                return
             if reason in ("no_running_chat", "stale_run"):
                 self.send_json(409, {"ok": False, "code": reason})
                 return
@@ -10482,6 +10755,15 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 body = {}
             self.chat_prompts_delete_ep(body, ctx, lang)
+            return
+        if path == "/api/chat/access":
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            self.chat_access_ep(body, ctx, lang, update=True)
             return
         if path == "/api/chat/settings":
             try:
