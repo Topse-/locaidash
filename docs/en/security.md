@@ -25,10 +25,12 @@ locAIdash is meant for a trusted home LAN or your own VPN, not for the public in
    shared password is typed or known**; family devices never need the password.
    The role always comes from the device record, never from how you signed in.
    The shared password is only (a) how the PC itself signs in at `127.0.0.1` and
-   (b) an optional fallback for **admin** devices. A password sign-in is refused
-   for family devices and can never raise a device's role. Five failed password
-   attempts from one IP lock that IP for 15 minutes; 30 failed attempts overall
-   lock all non-local password sign-ins for 15 minutes. Sessions use HttpOnly,
+   (b) an optional fallback for **admin** devices that are already paired and
+   still have their key cookie. Password sign-in is refused for family devices
+   and for devices without a pairing key, and it can never raise a device's role.
+   Five failed password attempts from one IP lock that IP for 15 minutes; 30
+   failed attempts overall lock all non-local password sign-ins for 15 minutes.
+   Sessions use HttpOnly,
    SameSite=Strict, Secure cookies and last 12 hours by default; after that the
    device signs in again with its key. *Sign out* ends the session and turns the
    automatic sign-in off until you sign in again. Trade-off: whoever copies a

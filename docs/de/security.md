@@ -28,11 +28,12 @@ das öffentliche Internet.
    niemand kennen**; Familiengeräte brauchen das Passwort nie. Die Rolle kommt
    immer vom Geräte-Eintrag, nie davon, wie man sich angemeldet hat. Das
    gemeinsame Passwort ist nur (a) die Anmeldung des PCs selbst unter
-   `127.0.0.1` und (b) ein optionaler Ersatz für **Admin**-Geräte. Eine
-   Passwort-Anmeldung wird für Familiengeräte abgelehnt und kann nie die Rolle
-   eines Geräts erhöhen. 5 falsche Passwort-Versuche von einer IP sperren diese IP
-   für 15 Minuten; 30 falsche Versuche insgesamt sperren alle nicht-lokalen
-   Passwort-Anmeldungen für 15 Minuten. Sitzungen nutzen HttpOnly-,
+   `127.0.0.1` und (b) ein optionaler Ersatz für **Admin**-Geräte, die bereits
+   gekoppelt sind und noch ihr Schlüssel-Cookie haben. Passwort-Anmeldungen werden
+   für Familiengeräte und für Geräte ohne Kopplungsschlüssel abgelehnt und können
+   nie die Rolle eines Geräts erhöhen. 5 falsche Passwort-Versuche von einer IP
+   sperren diese IP für 15 Minuten; 30 falsche Versuche insgesamt sperren alle
+   nicht-lokalen Passwort-Anmeldungen für 15 Minuten. Sitzungen nutzen HttpOnly-,
    SameSite=Strict- und Secure-Cookies und gelten standardmäßig 12 Stunden;
    danach meldet sich das Gerät mit seinem Schlüssel neu an. *Abmelden* beendet
    die Sitzung und schaltet die automatische Anmeldung aus, bis du dich wieder

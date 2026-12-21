@@ -36,9 +36,9 @@ Related pages: [Security](security.md) · [Chat](chat.md) ·
 Approval works only from a loopback connection on the PC, so a device on the LAN
 cannot approve itself. Revoking a device on `/devices` makes its key worthless at
 once. If the phone's browser data is cleared, its key is gone and the device has
-to be paired again (admin devices can still use the password as a fallback only
-while the key cookie exists). If you open the pairing page via one of the PC's own LAN
-addresses instead of `127.0.0.1`, a hint points you to
+to be paired again. The password fallback is available only to an already
+paired admin device that still has its key cookie. If you open the pairing page
+via one of the PC's own LAN addresses instead of `127.0.0.1`, a hint points you to
 `https://127.0.0.1:<port>/` (configured port), where you do not need a code.
 
 **With a QR code:** the `/devices` page shows a QR code. Scan it with the phone

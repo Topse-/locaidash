@@ -38,8 +38,9 @@ Verwandte Seiten: [Sicherheit](security.md) · [Chat](chat.md) ·
 Die Freigabe funktioniert nur von einer Loopback-Verbindung am PC, ein Gerät im
 LAN kann sich also nicht selbst freigeben. Sperrst du ein Gerät auf `/devices`,
 ist sein Schlüssel sofort wertlos. Werden die Browserdaten des Phones gelöscht,
-ist der Schlüssel weg und das Gerät muss neu gekoppelt werden (Admin-Geräte können
-das Passwort als Ersatz nur nutzen, solange das Schlüssel-Cookie noch existiert).
+ist der Schlüssel weg und das Gerät muss neu gekoppelt werden. Der Passwort-Ersatz
+ist nur für ein bereits gekoppeltes Admin-Gerät mit vorhandenem Schlüssel-Cookie
+verfügbar.
 Öffnest du die Kopplungsseite über
 eine der eigenen LAN-Adressen des PCs statt über `127.0.0.1`, erscheint ein
 Hinweis auf `https://127.0.0.1:<Port>/` (konfigurierter Port), wo du keinen Code
