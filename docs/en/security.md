@@ -70,8 +70,9 @@ may have to accept the browser warning once, then you can download the file and
 install it.
 
 `make-cert.ps1` also copies the same public CA certificate to your Desktop as
-`locaidash-cert.crt`. You can transfer that file instead (USB, a cloud drive,
-or e-mail to yourself — the public certificate is not secret).
+`locaidash-cert.crt`. For the phone, use the dashboard's *Download certificate*
+button above. Do not upload certificate files to online services or send them
+by e-mail.
 
 Compare the SHA-256 fingerprint printed by `make-cert.ps1` with the fingerprint
 shown on the phone if you want to be sure you installed the right file.

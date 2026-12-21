@@ -76,9 +76,9 @@ Kopplungsseite). Beim ersten Aufruf musst du die Browser-Warnung einmal
 bestätigen, danach kannst du die Datei herunterladen und installieren.
 
 `make-cert.ps1` legt dasselbe öffentliche CA-Zertifikat zusätzlich als
-`locaidash-cert.crt` auf den Desktop. Du kannst diese Datei stattdessen übertragen
-(USB, Cloud-Speicher oder eine E-Mail an dich selbst — das öffentliche Zertifikat
-ist kein Geheimnis).
+`locaidash-cert.crt` auf den Desktop. Für das Phone nutze oben den Knopf
+*Zertifikat herunterladen* im Dashboard. Lade Zertifikatsdateien nicht in
+Online-Speicher hoch und sende sie nicht per E-Mail.
 
 Den von `make-cert.ps1` ausgegebenen SHA-256-Fingerabdruck mit dem auf dem Phone
 angezeigten vergleichen, wenn du sichergehen willst, dass du die richtige Datei
