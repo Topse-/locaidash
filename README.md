@@ -70,7 +70,7 @@ and desktop, with a dark UI, in German and English.
 
 ## Screenshots
 
-The desktop dashboard on a home PC: the **Controls** tab with the live rings.
+The desktop dashboard on a home PC: the **Controls** tab with the engine lock and model pickers.
 The hero (rings, active model, service strip) stays visible on every tab; AI
 Full Stop and the power actions live in the system block (admin only, folds
 by its header) and the backup sits in the ⚙ menu. The
@@ -108,9 +108,9 @@ has its own page:
   temperature and power, history graphs, speed test and the log viewer; plus
   custom status tiles (experimental) and the *Sources* settings page.
 - **[Engines and services](docs/en/services.md)** — Basalt and Strata model
-  management with the one-model lock, added AI engines (experimental), the Open
-  WebUI / SearXNG / OpenCode buttons with fail-fast reporting, AI Full Stop,
-  power and backup.
+  management with the one-model lock, optional Strata model picker and start
+  script, added AI engines (experimental), the Open WebUI / SearXNG / OpenCode
+  buttons with fail-fast reporting, AI Full Stop, power and backup.
 - **[Chat](docs/en/chat.md)** — native chat with streaming, web search (it may
   download the full text of its hits — one of exactly two features that load
   from the internet), attachments, voice input, memory, autocomplete and modes.

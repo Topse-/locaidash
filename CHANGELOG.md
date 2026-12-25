@@ -2,6 +2,30 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Optional Strata model picker and start script (`paths.strata_start` and
+  `strata_models`). The start button passes only configured values to
+  `strata launch`; the template script launches on port 8081. A missing model
+  may be downloaded, and a running model is never replaced silently.
+- Config validation for `strata_models`, with clear errors for malformed entries
+  and duplicate IDs.
+
+### Changed
+
+- Strata status, endpoint, fingerprint and wait logic now share one runtime
+  record selection, preferring ready records and falling back to native
+  instances. Keys stay internal and are never logged or returned to clients.
+
+### Fixed
+
+- Basalt start and switch now report a failed model load instead of success,
+  and a failed switch no longer stops the Basalt process tree.
+- Chat stop now clears pending state only for the matching run, so an older
+  request cannot reset a newer one.
+
 ## [0.10.0] - 2026-12-21
 
 > **Testing status:** the new chat controls and safety fixes are covered by the local

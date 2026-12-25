@@ -72,7 +72,7 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 
 ## Screenshots
 
-Das Desktop-Dashboard auf einem Heim-PC: der Tab *Steuerung* mit den Live-Ringen.
+Das Desktop-Dashboard auf einem Heim-PC: der Tab *Steuerung* mit der Engine-Sperre und Modellwahl.
 Das Hero (Ringe, aktuelles Modell, Dienst-Leiste) bleibt auf jedem Tab sichtbar.
 AI Full Stop und die Energie-Aktionen sitzen im System-Block (nur Admin), der
 sich per Kopf ein- und ausklappen lässt; die Sicherung lebt im ⚙-Menü.
@@ -110,9 +110,10 @@ und die Energie-Aktionen und lässt sich einklappen; die Sicherung sitzt im
   Temperatur und Aufnahme, Verlaufs-Graphen, Speed-Test und Protokollansicht;
   dazu eigene Status-Kacheln (experimentell) und die Einstellungsseite *Quellen*.
 - **[Engines und Dienste](docs/de/services.md)** — Basalt- und Strata-
-  Modellverwaltung mit der Ein-Modell-Sperre, hinzugefügte KI-Engines
-  (experimentell), die Open-WebUI-/SearXNG-/OpenCode-Knöpfe mit Fail-fast-
-  Meldung, AI Full Stop, Energie und Sicherung.
+  Modellverwaltung mit der Ein-Modell-Sperre, optionaler Strata-Modellwahl und
+  optionalem Startskript, hinzugefügte KI-Engines (experimentell), die
+  Open-WebUI-/SearXNG-/OpenCode-Knöpfe mit Fail-fast-Meldung, AI Full Stop,
+  Energie und Sicherung.
 - **[Chat](docs/de/chat.md)** — nativer Chat mit Streaming, Websuche (sie darf
   die Volltexte ihrer Treffer laden — eine von genau zwei Funktionen, die aus
   dem Internet laden), Anhängen, Spracheingabe, Memory, Autocomplete und Modi.
