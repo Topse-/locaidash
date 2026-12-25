@@ -27,6 +27,8 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt (siehe [Einrichtung](setup.md#testmodus-trockenlauf)) |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `paths.strata_start` | Optionales Startskript für Strata mit Modellauswahl (Vorlage `templates/strata/Strata-start.ps1`, Konfiguration über `strata.config.json` daneben); leer = Strata startet über die App wie bisher |
+| `strata_models` | Optionale Modellliste für die Strata-Karte: `id`, `label`, `family`, `model`, optional `context`; nur diese Werte erreicht das Startskript |
 | `paths.opencode_desktop` | Pfad zur OpenCode-Desktop-App `OpenCode.exe` (Standard: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |

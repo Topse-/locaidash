@@ -22,10 +22,13 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   files, and the Basalt light tells the states apart — “Active” (model loaded),
   “loading …” and “Server running, no model loaded”.
 - **Strata**: shows the model Strata is currently serving (read-only) and
-  starts the Strata app. The model is chosen in the Strata app itself: Strata's
-  open API only serves its current model, and locAIdash deliberately does not
-  use the Strata CLI or any unofficial API, so your app settings are never
-  bypassed.
+  starts the Strata app. Without extra setup the model is chosen in the Strata
+  app itself. Optionally you can configure a start script (`paths.strata_start`
+  plus the model list `strata_models`): the Strata card then shows a model
+  picker, and the start button launches Strata directly with the chosen model
+  through Strata's own command line (`strata launch`, configured values only).
+  A model that already runs is never replaced silently — stop Strata first.
+  See also [Configuration](configuration.md).
 - **Hard lock**: only one engine may hold a model in VRAM. It can be switched
   off for machines with enough VRAM (checkbox in the *Engines* tab or on the
   *Sources* page, key `engine_exclusive`).
@@ -150,8 +153,8 @@ reorder them like other sources.
 - **Speed test** uses the loaded Basalt model first, then the loaded Strata
   model, and otherwise a loaded model from an added engine. Every engine must
   serve the OpenAI-compatible `/v1/chat/completions` endpoint.
-- **Strata is unchanged**: current model shown, start button, stop through the
-  existing script, no model selection.
+- **Strata**: current model shown, start button, stop through the existing
+  script; a model picker only appears with a configured start script (above).
 - Roles apply as usual: loading needs admin, or family with
   `roles.family_can_start_models`; unloading needs admin.
 - In test mode (`dry_run`), load and unload only show the exact requests that

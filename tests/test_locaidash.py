@@ -133,7 +133,7 @@ class T(unittest.TestCase):
         try:
             for name in ("owui_restart", "searxng_restart", "searxng_start", "opencode_restart", "opencode_pc_start",
                          "opencode_pc_stop", "opencode_desktop_start", "opencode_desktop_stop",
-                         "power_shutdown", "strata_stop", "stop_all"):
+                         "power_shutdown", "strata_start", "strata_stop", "stop_all"):
                 r = L.run_action(name, {}, "test")
                 self.assertTrue(r.get("dry_run"), name)
                 self.assertIn("DRY-RUN", r["message"])
@@ -2074,6 +2074,185 @@ class OwuiTemplates(unittest.TestCase):
         self.assertIn("AGENTS.md", self.text(self.ROOT / "CHANGELOG.md").split("## [0.3.0]")[0])
         for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md", *self.TPL.glob("*")):
             self.assertNotIn("Hand" + "y", self.text(p), p.name)
+
+class StrataStart(unittest.TestCase):
+    """Optional start script with model selection (plan T1/T2/T3): server-side whitelist against
+    strata_models, the script call carries only configured values, dry run shows a plan, the
+    payload lists the selection, the template and the dashboard wiring are checked as text.
+    No real Strata, no PowerShell, no processes are started."""
+
+    ROOT = Path(__file__).resolve().parents[1]
+
+    def setUp(self):
+        self.addCleanup(setattr, L, "STRATA_START", L.STRATA_START)
+        self.addCleanup(setattr, L, "STRATA_MODELS", L.STRATA_MODELS)
+        self.dir = Path(tempfile.mkdtemp(prefix="locaidash-strata-", dir=str(TMP)))
+        self.script = self.dir / "Strata-start.ps1"
+        self.script.write_text("# test", encoding="utf-8")
+        L.STRATA_MODELS = [
+            {"id": "m1", "label": "Modell eins", "family": "fam1", "model": "q4", "context": ""},
+            {"id": "m2", "label": "Modell zwei", "family": "fam2", "model": "iq3_xxs", "context": "64k"},
+        ]
+
+    def _patch(self, code=0, out="ok", api=None):
+        """Replace ps_file (records the call) and optionally wait_strata_api. Nothing runs."""
+        calls = []
+
+        def fake_ps(path, *args, timeout=180):
+            calls.append((path, args))
+            return code, out
+
+        saved_ps = L.ps_file
+        L.ps_file = fake_ps
+        self.addCleanup(setattr, L, "ps_file", saved_ps)
+        if api is not None:
+            saved_api = L.wait_strata_api
+            L.wait_strata_api = lambda timeout=720, require_new_fp=None: api
+            self.addCleanup(setattr, L, "wait_strata_api", saved_api)
+        return calls
+
+    def test_unknown_or_missing_model_is_rejected_before_start(self):
+        L.STRATA_START = self.script
+        calls = self._patch()
+        r = L.act_strata("start", None)
+        self.assertFalse(r["ok"])
+        self.assertIn("Unbekanntes Strata-Modell", r["message"])
+        r = L.act_strata("start", "gibt-es-nicht")
+        self.assertFalse(r["ok"])
+        self.assertIn("m1, m2", r["message"])        # the configured IDs are shown
+        self.assertEqual(calls, [])                  # no script call happened
+
+    def test_missing_start_script_is_reported(self):
+        L.STRATA_START = self.dir / "feHLT.ps1"
+        calls = self._patch()
+        r = L.act_strata("start", "m1")
+        self.assertFalse(r["ok"])
+        self.assertIn("Nicht gefunden", r["message"])
+        self.assertEqual(calls, [])
+
+    def test_start_passes_only_configured_values_to_the_script(self):
+        L.STRATA_START = self.script
+        calls = self._patch(0, "gestartet", api={"ok": True, "model": "iq3_xxs"})
+        refreshed = []
+        saved_ref = L.refresh_after_strata
+        L.refresh_after_strata = lambda oc, ow: refreshed.append((oc, ow)) or "Hinweis"
+        self.addCleanup(setattr, L, "refresh_after_strata", saved_ref)
+        r = L.act_strata("start", "m2")
+        self.assertTrue(r["ok"], r)
+        self.assertIn("iq3_xxs", r["message"])
+        self.assertEqual(refreshed, [(False, False)])   # the key/endpoint refresh still runs
+        self.assertEqual(len(calls), 1)
+        path, args = calls[0]
+        self.assertEqual(path, self.script)
+        self.assertEqual(list(args), ["-Family", "fam2", "-Model", "iq3_xxs", "-Context", "64k"])
+
+    def test_start_without_context_omits_the_argument(self):
+        L.STRATA_START = self.script
+        calls = self._patch(0, "ok", api={"ok": True, "model": "q4"})
+        r = L.act_strata("start", "m1")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(list(calls[0][1]), ["-Family", "fam1", "-Model", "q4"])
+
+    def test_script_failure_reports_code_and_tail(self):
+        L.STRATA_START = self.script
+        self._patch(5, "zeile1\nzeile2\nFehler: Modell fehlt")
+        r = L.act_strata("start", "m1")
+        self.assertFalse(r["ok"])
+        self.assertIn("Code 5", r["message"])
+        self.assertIn("Fehler: Modell fehlt", r["message"])
+
+    def test_api_timeout_after_script_still_reports_and_keeps_refresh(self):
+        L.STRATA_START = self.script
+        self._patch(0, "ok", api={"ok": False, "model": None})
+        r = L.act_strata("start", "m1")
+        self.assertTrue(r["ok"], r)                  # the script ran; the API is a separate check
+        self.assertIn("12 Minuten", r["message"])
+
+    def test_no_script_configured_keeps_the_desktop_path(self):
+        L.STRATA_START = None
+        desktop = self.dir / "strata-desktop.exe"
+        desktop.write_text("", encoding="utf-8")
+        saved_desktop = L.STRATA_DESKTOP
+        L.STRATA_DESKTOP = desktop
+        self.addCleanup(setattr, L, "STRATA_DESKTOP", saved_desktop)
+        spawned = []
+
+        class NS:
+            def Popen(self, cmd, **kw):
+                spawned.append(cmd)
+
+        saved_sub = L.subprocess
+        L.subprocess = NS()
+        self.addCleanup(setattr, L, "subprocess", saved_sub)
+        self._patch(api={"ok": True, "model": "q4"})
+        r = L.act_strata("start")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(spawned), 1)
+        self.assertIn("strata-desktop.exe", str(spawned[0][0]))
+
+    def test_dry_run_plans_script_or_desktop_app(self):
+        L.STRATA_START = None
+        r = L.run_action("strata_start", {}, "test")
+        self.assertTrue(r.get("dry_run"))
+        self.assertIn("strata-desktop.exe", r["plan"][0])
+        L.STRATA_START = self.script
+        r = L.run_action("strata_start", {"model": "m2"}, "test")
+        self.assertTrue(r.get("dry_run"))
+        self.assertIn("Strata-start.ps1", r["plan"][0])
+        self.assertIn('-Family "fam2"', r["plan"][0])
+        self.assertIn('-Context "64k"', r["plan"][0])
+        # an unknown model stays a plan (dry run never runs anything) and starts no process
+        r = L.run_action("strata_start", {"model": "kaputt"}, "test")
+        self.assertTrue(r.get("dry_run"))
+
+    def test_models_payload_lists_configured_selection(self):
+        L.STRATA_START = self.script
+        p = L.models_payload()
+        self.assertEqual(p["strata"]["models"], [{"id": "m1", "label": "Modell eins"},
+                                                 {"id": "m2", "label": "Modell zwei"}])
+        self.assertTrue(p["strata"]["start_script"])
+        L.STRATA_START = None
+        p = L.models_payload()
+        self.assertFalse(p["strata"]["start_script"])
+
+    def test_strata_start_stays_a_family_model_action(self):
+        self.assertIn("strata_start", L.FAMILY_MODEL_ACTIONS)
+        self.assertFalse(L.role_allows("family", "strata_start"))      # off by default
+
+    def test_start_script_template_is_neutral_and_documented(self):
+        """The shipped start template (T2), checked as text only - no PowerShell, no Strata:
+        non-interactive, ASCII, SPDX note, the confirmed launch form, the config keys and the
+        exit codes. --restart must never reach the launch call."""
+        s = (self.ROOT / "templates" / "strata" / "Strata-start.ps1").read_text(encoding="utf-8")
+        self.assertTrue(s.isascii())
+        self.assertIn("SPDX-License-Identifier: AGPL-3.0-only", s)
+        for bad in ("Read-Host", "Write-Host", "C:\\Users", "'--restart'", "Register-ScheduledTask",
+                    "pip install", "New-Service", "Invoke-WebRequest"):
+            self.assertNotIn(bad, s, bad)
+        for need in ("launch", "--family", "--model", "--yes", "--no-tui", "--access", "'local'",
+                     "strata_cmd", "profile", "min_model_gb", "timeout_sec", "Exit codes",
+                     "$Family", "$Model", "$Context"):
+            self.assertIn(need, s, need)
+
+    def test_dashboard_selection_follows_the_config(self):
+        """The Strata card wiring (T3): the selection is hidden without a start script, filled
+        only from /api/models (strata_models), the start button passes the chosen id, and with
+        no configured model nothing is sent. Without a script the old texts stay."""
+        html = (self.ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('<select class="model-sel" id="smodel" aria-label="Strata model" hidden></select>', html)
+        self.assertIn('data-act="strata_start" data-confirm="c_strata_start" data-smodel="1"', html)
+        self.assertIn("function renderStrataSel(){", html)
+        self.assertIn("sel.hidden = !st.start_script;", html)
+        self.assertIn("o.value = m.id; o.textContent = m.label;", html)
+        self.assertIn('if (btn.dataset.smodel) body.model = $("smodel").value;', html)
+        self.assertIn("btn.dataset.noModels", html)
+        self.assertIn("if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = ex && !!lk.basalt_holds;", html)
+        for k in ("strata_pick_hint", "strata_no_models"):
+            self.assertIn(k + ":", html)          # both i18n dictionaries carry the key
+            self.assertEqual(html.count(k + ":"), 2)
+        self.assertIn("Ein fehlendes Modell wird ggf. heruntergeladen.", html)
+        self.assertIn("A missing model may be downloaded.", html)
+        self.assertIn('t("strata_in_app")', html)   # the no-script fallback text stays
 
 class WindowsCore(unittest.TestCase):
     """Windows core scope: WSL module off by default, fail-fast buttons, neutral templates and example config."""
@@ -7292,6 +7471,13 @@ class ConfigFlags(unittest.TestCase):
         # ein null-Abschnitt verhält sich wie ein fehlender (die "or {}"-Lesarten bleiben)
         out = self._load('{"tls": null, "wsl": null, "chat": {"whisper": null}}')
         self.assertIsNone(out["tls"])
+        # strata_models: gültige Liste bleibt unverändert, null wie fehlend
+        cfg2 = {"strata_models": [{"id": "a", "label": "x", "family": "f", "model": "m", "context": "64k"},
+                                  {"id": "b", "label": "y", "family": "f", "model": "q4"}],
+                "paths": {"strata_start": "C:\\Strata-start.ps1"}}
+        self.assertEqual(self._load(json.dumps(cfg2)), cfg2)
+        self.assertEqual(self._load('{"strata_models": [], "strata_models2": null}'),
+                         {"strata_models": [], "strata_models2": None})
 
     def test_invalid_flag_types_abort_before_listener(self):
         cases = (
@@ -7308,6 +7494,15 @@ class ConfigFlags(unittest.TestCase):
             ("wsl.enabled", '{"wsl": {"enabled": "wahr"}}'),
             ("tls", '{"tls": "kaputt"}'),                 # Abschnitt muss ein Objekt sein
             ("chat.rag", '{"chat": {"rag": []}}'),
+            ("strata_models", '{"strata_models": "kaputt"}'),
+            ("strata_models[0]", '{"strata_models": ["text"]}'),
+            ("strata_models[0].id", '{"strata_models": [{"id": "", "label": "x", "family": "f", "model": "m"}]}'),
+            ("strata_models[0].model", '{"strata_models": [{"id": "a", "label": "x", "family": "f", "model": 7}]}'),
+            ("strata_models", '{"strata_models": [{"id": "a", "label": "x", "family": "f", "model": "m"}, '
+                              '{"id": "a", "label": "y", "family": "f2", "model": "m2"}]}'),   # doppelte ID
+            ("strata_models[0].context", '{"strata_models": [{"id": "a", "label": "x", "family": "f", '
+                                         '"model": "m", "context": true}]}'),
+            ("paths.strata_start", '{"paths": {"strata_start": 5}}'),
             ("", '[1, 2]'),                              # Wurzel muss ein Objekt sein
             ("", '"text"'),
         )

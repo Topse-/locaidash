@@ -68,7 +68,7 @@ one:
 | --- | --- | --- |
 | OpenCode Phone | `templates/opencode/OpenCode-Server-start.ps1`, `OpenCode-Server-stop.ps1` | `paths.tools_dir` |
 | SearXNG | `templates/searxng/SearXNG-start.ps1`, `SearXNG-stop.ps1` | `paths.tools_dir` |
-| Strata (stop only) | `templates/strata/Strata-stop.ps1` | `paths.tools_dir` |
+| Strata (stop; optional start) | `templates/strata/Strata-stop.ps1`, `templates/strata/Strata-start.ps1` | `paths.tools_dir` for the stop; the optional start script lives at the path set in `paths.strata_start` |
 | Open WebUI | `templates/open-webui/start-owui.ps1`, `stop-owui.ps1` | `paths.owui_dir` |
 | Basalt (model helper) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
 

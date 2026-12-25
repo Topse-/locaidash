@@ -27,6 +27,8 @@ See `config.example.json` for a complete template. Important keys:
 | `dry_run` | `true` = test mode, nothing is started or stopped (see [Setup](setup.md#test-mode-dry-run)) |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
+| `paths.strata_start` | Optional start script for Strata with a model picker (template `templates/strata/Strata-start.ps1`, configured via `strata.config.json` next to it); empty = Strata starts via the app as before |
+| `strata_models` | Optional model list for the Strata card: `id`, `label`, `family`, `model`, optional `context`; only these values reach the start script |
 | `paths.opencode_desktop` | Path to the OpenCode desktop app `OpenCode.exe` (default: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |

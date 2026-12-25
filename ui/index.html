@@ -619,8 +619,11 @@ a.menu-item{text-decoration:none}
       <div class="engine" id="engStrata">
         <div class="engine-h"><h3>Strata</h3><span class="pill" id="pStrata">–</span></div>
         <div class="emodel" id="sModel">–</div>
+        <!-- Modellauswahl fuer Strata: sichtbar nur mit konfiguriertem Startskript (paths.strata_start);
+             die Eintraege kommen aus config.json (strata_models), siehe renderStrataSel(). -->
+        <select class="model-sel" id="smodel" aria-label="Strata model" hidden></select>
         <div class="btn-row">
-          <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-i18n="start">Starten</button>
+          <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-smodel="1" data-i18n="start">Starten</button>
           <button class="btn btn-red" type="button" data-act="strata_stop" data-confirm="c_strata_stop" data-i18n="stop">Stoppen</button>
         </div>
       </div>
@@ -1062,9 +1065,10 @@ const I18N = {
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
   no_model:"Kein Modell geladen",server_idle:"Server läuft, kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
+  strata_pick_hint:"Modell wählen und Starten klicken",strata_no_models:"Keine Modelle konfiguriert (config.json: strata_models)",
   vram_warn:"Noch {u} von {t} GB belegt. Prüfe, ob ein Prozess hängt, bevor du spielst.",
   pw_standby:"Standby in {s} s",pw_restart:"Neustart in {s} s",pw_shutdown:"Herunterfahren in {s} s",busy:"Aktion läuft …",working:"Läuft …",
-  c_basalt_stop:"Basalt wirklich stoppen?",c_strata_start:"Strata starten? Das kann einige Minuten dauern.",c_strata_stop:"Strata wirklich stoppen?",
+  c_basalt_stop:"Basalt wirklich stoppen?",c_strata_start:"Strata starten? Das kann einige Minuten dauern. Ein fehlendes Modell wird ggf. heruntergeladen.",c_strata_stop:"Strata wirklich stoppen?",
   c_owui_restart:"Open WebUI neu starten? Laufende Chats werden kurz unterbrochen.",c_owui_stop:"Open WebUI wirklich stoppen?",
   c_sx_restart:"SearXNG neu starten? Die Websuche ist kurz weg.",c_sx_stop:"SearXNG wirklich stoppen? Die Websuche ist dann weg.",
   c_oc_stop:"OpenCode-Phone-Server stoppen?",c_oc_restart:"OpenCode-Phone-Server neu starten?",
@@ -1196,9 +1200,10 @@ const I18N = {
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
   no_model:"No model loaded",server_idle:"Server running, no model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
+  strata_pick_hint:"Pick a model and click Start",strata_no_models:"No models configured (config.json: strata_models)",
   vram_warn:"Still {u} of {t} GB in use. Check for a stuck process before gaming.",
   pw_standby:"Sleep in {s} s",pw_restart:"Restart in {s} s",pw_shutdown:"Shutdown in {s} s",busy:"Action running …",working:"Working …",
-  c_basalt_stop:"Really stop Basalt?",c_strata_start:"Start Strata? This can take a few minutes.",c_strata_stop:"Really stop Strata?",
+  c_basalt_stop:"Really stop Basalt?",c_strata_start:"Start Strata? This can take a few minutes. A missing model may be downloaded.",c_strata_stop:"Really stop Strata?",
   c_owui_restart:"Restart Open WebUI? Running chats are briefly interrupted.",c_owui_stop:"Really stop Open WebUI?",
   c_sx_restart:"Restart SearXNG? Web search is briefly unavailable.",c_sx_stop:"Really stop SearXNG? Web search will be unavailable.",
   c_oc_stop:"Stop the OpenCode Phone server?",c_oc_restart:"Restart the OpenCode Phone server?",
@@ -1428,13 +1433,14 @@ function renderS(s){
   $("bActive").hidden = !b.model;
   $("bActive").textContent = b.model ? t("active") + ": " + (bmo ? bmo.alias : b.model) : "";
   renderEngines(s.engines);
-  $("sModel").textContent = st.model || (st.up ? t("app_only") : t("strata_in_app"));
+  $("sModel").textContent = st.model || (st.up ? t("app_only") : (((mdl && mdl.strata) || {}).start_script ? t("strata_pick_hint") : t("strata_in_app")));
   $("lockState").textContent = !ex ? t("lock_off") : lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
   $("lockBar").hidden = !ex;   // Sperre-Anzeige nur, wenn die Sperre greift (Haken "Mehrere Engines" aus, 16.12.)
   const exEl = $("exLock");
   if (exEl && document.activeElement !== exEl) exEl.checked = !ex;
   document.querySelectorAll('#engBasalt [data-act="basalt_start"],#engBasalt [data-act="basalt_switch"]').forEach(x => x.disabled = ex && !!lk.strata_holds);
-  document.querySelector('#engStrata [data-act="strata_start"]').disabled = ex && !!lk.basalt_holds;
+  const sBtn = document.querySelector('#engStrata [data-act="strata_start"]');
+  if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = ex && !!lk.basalt_holds;
   $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
   const sel = $("bmodel"), cur = sel.value, ms = s.basalt_models || [];
   if (sel.options.length !== ms.length) {
@@ -1588,6 +1594,25 @@ function renderPicker(){
   else { const L = items.find(x => x.loaded); if (L) want = L.key; else if (keys.has(prev)) want = prev; else if (items.length) want = items[0].key; }
   if (want != null && keys.has(want)) sel.value = want;
   renderEst();
+  renderStrataSel();
+}
+// Strata card: the model selection exists only with a configured start script (paths.strata_start)
+// and only the entries configured in config.json (strata_models). Without a script the start button
+// keeps the old behaviour: the Strata app starts and the model is picked there.
+function renderStrataSel(){
+  const sel = $("smodel"), st = (mdl && mdl.strata) || {}, ms = st.models || [], prev = sel.value;
+  sel.hidden = !st.start_script;
+  if (sel.options.length !== ms.length) {
+    sel.innerHTML = ""; ms.forEach(m => { const o = document.createElement("option"); o.value = m.id; o.textContent = m.label; sel.appendChild(o); });
+    if (prev && ms.some(m => m.id === prev)) sel.value = prev; else if (ms.length) sel.value = ms[0].id;
+  }
+  const btn = document.querySelector('#engStrata [data-act="strata_start"]');
+  if (btn) {
+    // no configured model: nothing to start (the server would refuse any id anyway)
+    if (st.start_script && !ms.length) { btn.dataset.noModels = "1"; btn.disabled = true; }
+    else delete btn.dataset.noModels;   // renderS owns the disabled state again
+  }
+  sel.title = st.start_script && !ms.length ? t("strata_no_models") : "";
 }
 function othersVram(it){
   // VRAM held by the other engines (known values only) and whether any other engine holds a model
@@ -1751,6 +1776,7 @@ async function actRun(act, body, btn){
 function actBody(btn){
   const body = {action: btn.dataset.act};
   if (btn.dataset.model) body.model = $("bmodel").value;
+  if (btn.dataset.smodel) body.model = $("smodel").value;
   if (btn.dataset.projectSel) body.project = $(btn.dataset.projectSel).value;
   return body;
 }

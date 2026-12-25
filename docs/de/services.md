@@ -23,10 +23,14 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Zustände — „Aktiv“ (Modell geladen), „lädt …“ und „Server läuft, kein Modell
   geladen“.
 - **Strata**: zeigt das Modell, das Strata gerade bereitstellt (nur lesend), und
-  startet die Strata-App. Das Modell wählst du in der Strata-App selbst: Die
-  offene Schnittstelle von Strata bedient nur das aktuelle Modell, und
-  locAIdash nutzt bewusst weder die Strata-Kommandozeile noch eine inoffizielle
-  Schnittstelle, damit deine Einstellungen in der App nie umgangen werden.
+  startet die Strata-App. Ohne weitere Einrichtung wählst du das Modell in der
+  Strata-App selbst. Optional kannst du ein Startskript konfigurieren
+  (`paths.strata_start` plus die Modellliste `strata_models`): dann zeigt die
+  Strata-Karte eine Modellauswahl, und der Startknopf startet Strata direkt mit
+  dem gewählten Modell über die eigene Kommandozeile von Strata
+  (`strata launch`, nur die konfigurierten Werte). Ein Modell, das schon läuft,
+  wird nie still ersetzt — dafür zuerst Strata stoppen. Siehe auch
+  [Konfiguration](configuration.md).
 - **Harte Sperre**: nur eine Engine darf ein Modell im VRAM halten. Für Rechner
   mit genug VRAM lässt sich die Sperre abschalten (Kästchen im Tab *Engines*
   oder auf der Seite *Quellen*, Schlüssel `engine_exclusive`).
@@ -158,8 +162,8 @@ Engines auf jedem Gerät wie andere Quellen an- und ausschalten und sortieren.
   geladene Strata-Modell und sonst ein geladenes Modell einer hinzugefügten
   Engine. Jede Engine muss den OpenAI-kompatiblen Endpunkt
   `/v1/chat/completions` bereitstellen.
-- **Strata bleibt unverändert**: aktuelles Modell, Start-Knopf, Stopp über das
-  bestehende Skript, keine Modellauswahl.
+- **Strata**: aktuelles Modell, Start-Knopf, Stopp über das bestehende Skript;
+  eine Modellauswahl gibt es nur mit konfiguriertem Startskript (siehe oben).
 - Rollen gelten wie gewohnt: Laden braucht Admin oder Familie mit
   `roles.family_can_start_models`; Entladen braucht Admin.
 - Im Testmodus (`dry_run`) zeigen Laden und Entladen nur die genauen Anfragen, die

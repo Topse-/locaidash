@@ -73,12 +73,42 @@ _BOOL_FLAGS = (
 )
 
 
+def _strata_models_problem(cfg) -> str:
+    """'' when 'strata_models' is absent, null, or a list of well-formed entries with unique
+    IDs; otherwise a clear message. Fail-closed in load_config() like the boolean flags."""
+    paths = cfg.get("paths")
+    if isinstance(paths, dict) and paths.get("strata_start") is not None and not isinstance(paths["strata_start"], str):
+        return "config.json: 'paths.strata_start' must be a string"
+    ms = cfg.get("strata_models")
+    if ms is None:
+        return ""
+    if not isinstance(ms, list):
+        return "config.json: 'strata_models' must be a list"
+    seen = set()
+    for i, m in enumerate(ms):
+        if not isinstance(m, dict):
+            return f"config.json: 'strata_models[{i}]' must be an object"
+        for key in ("id", "label", "family", "model"):
+            if not isinstance(m.get(key), str) or not m[key].strip():
+                return f"config.json: 'strata_models[{i}].{key}' must be a non-empty string"
+        if m["id"] in seen:
+            return f"config.json: duplicate id '{m['id']}' in 'strata_models'"
+        seen.add(m["id"])
+        ctx = m.get("context")
+        if ctx is not None and (isinstance(ctx, bool) or not isinstance(ctx, (str, int))):
+            return f"config.json: 'strata_models[{i}].context' must be a string or number"
+    return ""
+
+
 def _config_problem(cfg) -> str:
     """'' when the config has object shape and every boolean flag is a real bool or
     absent; otherwise a clear message naming the offending key. Checked in
     load_config(), before any global flag is read and before the listener opens."""
     if not isinstance(cfg, dict):
         return "config.json must contain a JSON object"
+    problem = _strata_models_problem(cfg)
+    if problem:
+        return problem
     for path in _BOOL_FLAGS:
         name = ".".join(path)
         node, skip = cfg, False
@@ -148,6 +178,35 @@ STRATA_DESKTOP = _x(_P.get("strata_desktop", r"%LOCALAPPDATA%\Programs\Strata\st
 STRATA_STOP = TOOLS / "Strata-stop.ps1"
 STRATA_INSTANCES = _x(_P.get("strata_instances", r"%USERPROFILE%\.strata\data\native-instances"))
 STRATA_LOG_DIR = _x(_P.get("strata_log_dir", r"%LOCALAPPDATA%\Strata\install"))
+# Optional start script (paths.strata_start): when set, Strata starts through this script with the
+# model chosen under strata_models. Without it, the Strata app (strata-desktop.exe) starts as before.
+# The selection only ever uses the explicitly configured list - there is no automatic detection.
+_strata_start_p = str(_P.get("strata_start") or "").strip()
+STRATA_START = _x(_strata_start_p) if _strata_start_p else None
+
+
+def _strata_models_cfg() -> list[dict]:
+    """The explicitly configured Strata models (strata_models). load_config() already rejects
+    malformed entries with a clear message; this only normalises the valid ones."""
+    out = []
+    for m in CFG.get("strata_models") or []:
+        if not isinstance(m, dict):
+            continue
+        entry = {"id": str(m.get("id") or "").strip(), "label": str(m.get("label") or "").strip(),
+                 "family": str(m.get("family") or "").strip(), "model": str(m.get("model") or "").strip(),
+                 "context": "" if m.get("context") is None else str(m.get("context")).strip()}
+        if entry["id"] and entry["family"] and entry["model"]:
+            out.append(entry)
+    return out
+
+
+STRATA_MODELS = _strata_models_cfg()
+
+
+def strata_model_entry(model_id) -> dict | None:
+    """The configured entry for a model ID, or None. This is the server-side whitelist check."""
+    mid = str(model_id or "").strip()
+    return next((m for m in STRATA_MODELS if m["id"] == mid), None)
 
 OWUI_DIR = _x(_P.get("owui_dir", r"C:\open-webui"))
 OWUI_START = OWUI_DIR / "start-owui.ps1"
@@ -2994,8 +3053,10 @@ def models_payload() -> dict:
             "exclusive": ENGINE_EXCLUSIVE,
             "engine_vram_mib": per,
             "basalt": basalt,
-            # Strata: read-only, only the model it is currently serving (chosen in the Strata app)
-            "strata": {"current": st.get("model")},
+            # Strata: current model (read-only) + the explicitly configured start selection
+            "strata": {"current": st.get("model"),
+                       "models": [{"id": m["id"], "label": m["label"]} for m in STRATA_MODELS],
+                       "start_script": STRATA_START is not None},
             "overhead_mib": VRAM_OVERHEAD_MIB,
             "engines": engines_models()}
 
@@ -6296,7 +6357,39 @@ def refresh_after_strata(restart_oc: bool, restart_owui: bool) -> str:
     return "; ".join(bits)
 
 
-def act_strata(kind: str) -> dict:
+def _strata_start_script(model: str | None) -> dict:
+    """Start through the configured optional start script. Only values from the configured
+    whitelist (strata_models) reach the script; the script forwards them to strata.cmd.
+    The key/endpoint refresh after a successful start stays the same as on the desktop path."""
+    if not STRATA_START.is_file():
+        return {"ok": False, "message": f"Nicht gefunden: {STRATA_START} (Pfad 'strata_start' in config.json pruefen)."}
+    entry = strata_model_entry(model)
+    if entry is None:
+        avail = ", ".join(m["id"] for m in STRATA_MODELS) or "keine"
+        return {"ok": False, "message": f"Unbekanntes Strata-Modell '{model or '-'}'. "
+                                        f"Konfigurierte Modelle (strata_models in config.json): {avail}."}
+    oc_was_up = PORTS["opencode"] in listeners()
+    owui_was_up = PORTS["owui"] in listeners()
+    args = ["-Family", entry["family"], "-Model", entry["model"]]
+    if entry["context"]:
+        args += ["-Context", entry["context"]]
+    try:
+        code, out = ps_file(STRATA_START, *args, timeout=900)
+    except Exception as e:
+        return {"ok": False, "message": f"Strata-Start fehlgeschlagen: {e}"}
+    if code != 0:
+        tail = " ".join(out.strip().splitlines()[-3:])[:400]
+        return {"ok": False, "message": f"Strata-Start abgebrochen (Code {code}). {tail}"}
+    waited = wait_strata_api(timeout=720)
+    if not waited["ok"]:
+        return {"ok": True, "message": "Strata-Startskript ausgerefuehrt, aber die API hat innerhalb von 12 Minuten "
+                                       "nicht mit einem geladenen Modell geantwortet. Logs des Startskripts pruefen."}
+    prefix = f"Strata gestartet, Modell {waited['model']} geladen"
+    note = refresh_after_strata(oc_was_up, owui_was_up)
+    return {"ok": True, "message": prefix + "; " + note + "."}
+
+
+def act_strata(kind: str, model: str | None = None) -> dict:
     if kind == "start":
         if ENGINE_EXCLUSIVE and gpu_holders()["basalt_holds"]:
             return {"ok": False, "message": "Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein "
@@ -6304,6 +6397,8 @@ def act_strata(kind: str) -> dict:
         blk = custom_block_message("strata") if ENGINE_EXCLUSIVE else None
         if blk:
             return {"ok": False, "message": blk}
+        if STRATA_START is not None:
+            return _strata_start_script(model)
         if not STRATA_DESKTOP.exists():
             return {"ok": False, "message": f"Nicht gefunden: {STRATA_DESKTOP}"}
         oc_was_up = PORTS["opencode"] in listeners()
@@ -6996,7 +7091,7 @@ ACTIONS = {
     "basalt_start": lambda b: act_basalt("start", b.get("model")),
     "basalt_switch": lambda b: act_basalt("switch", b.get("model")),
     "basalt_stop": lambda b: act_basalt("stop", None),
-    "strata_start": lambda b: act_strata("start"),
+    "strata_start": lambda b: act_strata("start", b.get("model")),
     "strata_stop": lambda b: act_strata("stop"),
     "owui_start": lambda b: act_owui("start"),
     "owui_restart": lambda b: act_owui("restart"),
@@ -7058,6 +7153,21 @@ def _oc_desktop_plan(body: dict) -> list[str]:
     return [cmd]
 
 
+def _strata_start_plan(body: dict) -> list[str]:
+    """Dry-run plan for the Strata row: the optional start script with the configured model,
+    or the Strata app exe when no script is configured. Nothing secret is shown."""
+    if STRATA_START is None:
+        return [f'"{STRATA_DESKTOP}"', "Ohne Startskript: die Strata-App startet ohne Modellauswahl"]
+    cmd = _ps_cmd(STRATA_START)
+    entry = strata_model_entry(body.get("model"))
+    if entry:
+        cmd += f' -Family "{entry["family"]}" -Model "{entry["model"]}"'
+        if entry["context"]:
+            cmd += f' -Context "{entry["context"]}"'
+    return [cmd, "Das Skript ruft 'strata launch --family ... --model ... --yes --no-tui --access local' auf; "
+                 "ein noch fehlendes Modell wird dabei ggf. heruntergeladen."]
+
+
 def dry_plan(name: str, body: dict | None = None) -> list[str]:
     """The predefined commands an action runs (shown in dry-run mode; nothing is executed)."""
     body = body or {}
@@ -7077,6 +7187,7 @@ def dry_plan(name: str, body: dict | None = None) -> list[str]:
         "searxng_start": [_ps_cmd(SEARX_START)],
         "searxng_stop": [_ps_cmd(SEARX_STOP)],
         "searxng_restart": [_ps_cmd(SEARX_STOP), _ps_cmd(SEARX_START)],
+        "strata_start": _strata_start_plan(body),
         "strata_stop": [_ps_cmd(STRATA_STOP)],
         "power_standby": [f"Standby in {STANDBY_DELAY} s (Vorlauf, abbrechbar)",
                           "rundll32.exe powrprof.dll,SetSuspendState 0,1,0"],
@@ -7402,7 +7513,7 @@ SOURCE_TYPES = {
     "basalt": {"name": "Basalt", "port": "basalt",
                "fields": {"basalt_root": "dir", "basalt_models_dir": "dir"}},
     "strata": {"name": "Strata", "port": "strata",
-               "fields": {"strata_desktop": "file", "strata_instances": "dir"}},
+               "fields": {"strata_desktop": "file", "strata_instances": "dir", "strata_start": "file"}},
     "owui": {"name": "Open WebUI", "port": "owui", "fields": {"owui_dir": "dir"}},
     "searxng": {"name": "SearXNG", "port": "searxng", "fields": {"tools_dir": "dir"}},
     "opencode": {"name": "OpenCode", "port": "opencode", "fields": {"tools_dir": "dir"}},

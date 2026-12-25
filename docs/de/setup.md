@@ -71,7 +71,7 @@ Ersetzung durch eine Vorlage ist eine Sicherung erforderlich:
 | --- | --- | --- |
 | OpenCode Phone | `templates/opencode/OpenCode-Server-start.ps1`, `OpenCode-Server-stop.ps1` | `paths.tools_dir` |
 | SearXNG | `templates/searxng/SearXNG-start.ps1`, `SearXNG-stop.ps1` | `paths.tools_dir` |
-| Strata (nur Stopp) | `templates/strata/Strata-stop.ps1` | `paths.tools_dir` |
+| Strata (Stopp; optionaler Start) | `templates/strata/Strata-stop.ps1`, `templates/strata/Strata-start.ps1` | `paths.tools_dir` für den Stopp; das optionale Startskript liegt unter dem Pfad aus `paths.strata_start` |
 | Open WebUI | `templates/open-webui/start-owui.ps1`, `stop-owui.ps1` | `paths.owui_dir` |
 | Basalt (Modell-Helfer) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
 

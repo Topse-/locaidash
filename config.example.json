@@ -25,11 +25,21 @@
     "basalt_root": "C:\\basalt",
     "owui_dir": "C:\\open-webui",
     "strata_desktop": "%LOCALAPPDATA%\\Programs\\Strata\\strata-desktop.exe",
+    "strata_start": "",
     "opencode_desktop": "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\OpenCode.exe",
     "strata_instances": "%USERPROFILE%\\.strata\\data\\native-instances",
     "strata_log_dir": "%LOCALAPPDATA%\\Strata\\install",
     "basalt_models_dir": ""
   },
+  "strata_models": [
+    {
+      "id": "example-1",
+      "label": "Example model",
+      "family": "example-family",
+      "model": "q4",
+      "context": "64k"
+    }
+  ],
   "opencode_pc": {
     "projects_root": "",
     "default_project": ""

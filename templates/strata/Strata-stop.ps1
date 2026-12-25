@@ -5,7 +5,8 @@
 #   strata launch --stop            stops what "strata launch" started
 #   strata runtime stop --profile P stops the app profile (default app-1) that holds the loaded model
 # It then waits until no strata process with a big working set (model in memory) is left. It kills nothing itself.
-# The Strata START stays the official strata-desktop.exe (configured as paths.strata_desktop in config.json).
+# The Strata START stays the official strata-desktop.exe (paths.strata_desktop in config.json); optionally
+# a start script (paths.strata_start, template Strata-start.ps1) starts Strata with a configured model instead.
 # Optional strata.config.json next to this script: strata_cmd, profile, min_model_gb (default 4), timeout_sec (120).
 # Exit codes: 0 = stopped / nothing was running   3 = strata.cmd not found   6 = a Strata service still holds a model
 [CmdletBinding()]
