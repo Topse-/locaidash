@@ -46,7 +46,7 @@ $Logs = Join-Path $PSScriptRoot 'logs'
 New-Item -ItemType Directory -Path $Logs -Force | Out-Null
 $stamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 $logOut = Join-Path $Logs "strata-start-$stamp.out.log"; $logErr = Join-Path $Logs "strata-start-$stamp.err.log"
-$arg = @('launch', '--family', $Family, '--model', $Model, '--yes', '--no-tui', '--access', 'local')
+$arg = @('launch', '--family', $Family, '--model', $Model, '--yes', '--no-tui', '--access', 'local', '--port', '8081')
 if ($Context) { $arg += @('--context', $Context) }
 $what = "family $Family, model $Model"; if ($Context) { $what += ", context $Context" }
 Say "Starting Strata (profile $Profile, $what). A missing model may be downloaded ..."

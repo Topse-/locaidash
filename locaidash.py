@@ -1815,20 +1815,110 @@ def uptime_str() -> str:
     return f"{d} Tage {h} Std {m} Min" if d else f"{h} Std {m} Min"
 
 
+STRATA_RUNTIME = _x(_P.get("strata_runtime", r"%LOCALAPPDATA%\Strata\runtime"))
+STRATA_PROFILES = _x(_P.get("strata_profiles", r"%APPDATA%\Strata\profiles"))
+
+
+def _strata_key(value) -> str | None:
+    """Return the first key Strata accepts. It stays internal and is never logged."""
+    if value is None:
+        return None
+    if isinstance(value, (list, tuple)):
+        values = value
+    elif isinstance(value, str):
+        values = value.split(",")
+    else:
+        return None
+    for item in values:
+        key = str(item).strip()
+        if key and key.lower() != "none":
+            return key
+    return None
+
+
+def _strata_ready_key(path: Path, ready: dict) -> str | None:
+    """A ready file has no key: use the launch environment or its private run config."""
+    env_key = os.environ.get("STRATA_API_KEY")
+    if env_key:
+        return _strata_key(env_key)
+    profile = ready.get("profile")
+    if not isinstance(profile, str) or not profile:
+        match = re.match(r"^(.*)-[0-9a-f]{32}\.ready\.json$", path.name)
+        profile = match.group(1) if match else ""
+    if not profile:
+        return None
+    try:
+        profile_json = json.loads((STRATA_PROFILES / f"{profile}.json").read_text(encoding="utf-8-sig"))
+        source = profile_json.get("source_config")
+        if not isinstance(source, str) or not source.strip():
+            return None
+        source_path = Path(os.path.expanduser(os.path.expandvars(source)))
+        run_config = json.loads(source_path.read_text(encoding="utf-8-sig"))
+        return _strata_key(run_config.get("api_key")) if isinstance(run_config, dict) else None
+    except Exception:
+        return None
+
+
+def _strata_records() -> list[dict]:
+    """Runtime records first, then native instances; keys stay internal and are never returned."""
+    records = []
+    for directory, pattern, is_ready in (
+            (STRATA_RUNTIME, "*.ready.json", True),
+            (STRATA_INSTANCES, "*.json", False)):
+        try:
+            files = sorted(directory.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
+        except Exception:
+            continue
+        for path in files:
+            try:
+                j = json.loads(path.read_text(encoding="utf-8-sig"))
+                if not isinstance(j, dict):
+                    continue
+                if is_ready:
+                    if j.get("schema_version") != 1 or not j.get("instance_id"):
+                        continue
+                    port = j.get("bound_port")
+                    key = _strata_ready_key(path, j)
+                else:
+                    port = j.get("port")
+                    key = _strata_key(j.get("api_key"))
+                if type(port) is not int or not 1 <= port <= 65535:
+                    continue
+                records.append({"port": port, "key": key, "ready": is_ready})
+            except Exception:
+                continue
+    return records
+
+
+def _strata_current_record(lis=None) -> dict:
+    """Choose the live endpoint, preferring the configured port and runtime records.
+    A ready file is only a hint; strata_model still verifies the endpoint over HTTP.
+    """
+    records = _strata_records()
+    lis = listeners() if lis is None else lis
+    if PORTS["strata"] in lis:
+        for record in records:
+            if record["port"] == PORTS["strata"]:
+                return record
+        return {"port": PORTS["strata"], "key": _strata_key(os.environ.get("STRATA_API_KEY"))}
+    for record in records:
+        if record["port"] in lis:
+            return record
+    if records:
+        return records[0]
+    return {"port": PORTS["strata"], "key": _strata_key(os.environ.get("STRATA_API_KEY"))}
+
+
 def strata_model() -> dict:
     lis = listeners()
-    if PORTS["strata"] not in lis:
+    record = _strata_current_record(lis)
+    port = record.get("port") or PORTS["strata"]
+    if port not in lis:
         procs = processes()
         app = any(str(p.get("Name", "")).lower().startswith("strata") for p in procs)
         return {"serving": False, "app_running": app, "model": None}
-    # Instanz-Datei: Port + Schluessel, nur intern benutzt, nie ausgegeben
-    try:
-        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime)
-        j = json.loads(files[-1].read_text(encoding="utf-8")) if files else {}
-    except Exception:
-        j = {}
-    port = j.get("port") or PORTS["strata"]
-    key = j.get("api_key")
+    # Port + key are only used internally, never returned to clients.
+    key = record.get("key")
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     code, body = http_get(f"http://127.0.0.1:{port}/v1/models", headers=headers)
     model = None
@@ -2424,13 +2514,9 @@ SPEED_LOCK = threading.Lock()
 
 
 def _strata_endpoint() -> tuple[int, str | None]:
-    """Same source as strata_model(): newest native-instance file. The key is never returned to clients."""
-    try:
-        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime)
-        j = json.loads(files[-1].read_text(encoding="utf-8")) if files else {}
-    except Exception:
-        j = {}
-    return int(j.get("port") or PORTS["strata"]), j.get("api_key")
+    """Use the same runtime record and native-instance fallback as strata_model()."""
+    record = _strata_current_record()
+    return int(record.get("port") or PORTS["strata"]), record.get("key")
 
 
 SPEED_FILE = DATA_DIR / "speedtests.json"
@@ -2967,11 +3053,11 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
         return {"ok": True, "message": f"Basalt laeuft bereits mit {alias}."}
     if sel.get("need_switch") and kind in ("start", "switch"):
         code, ld, raw = basalt_helper("load", "--alias", alias, timeout=400)
-        if code == 0 and ld.get("ok"):
+        if code == 0 and ld.get("ok") is True:
             return {"ok": True, "message": f"Basalt: Modell gewechselt auf {alias}."}
         if code == 2:
             return {"ok": False, "message": ld.get("message") or "Gesperrt durch Strata."}
-        stop_basalt_tree()
+        return {"ok": False, "message": ld.get("message") or f"Basalt: Modellwechsel fehlgeschlagen (Code {code})."}
     if ENGINE_EXCLUSIVE and gpu_holders()["strata_holds"]:
         return {"ok": False, "message": "Gesperrt: Strata laeuft inzwischen. Basalt nicht gestartet."}
     proc = start_basalt_server(model_path, sel.get("config"), sel.get("flags"))
@@ -2988,9 +3074,9 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
         time.sleep(1.0)
     if ok:
         code, w, raw = basalt_helper("wait", "--alias", alias, "--timeout", "240", timeout=300)
-        if w.get("ok"):
+        if code == 0 and w.get("ok") is True:
             return {"ok": True, "message": f"Basalt gestartet, Modell {alias} geladen (PID {pid})."}
-        return {"ok": True, "message": f"Basalt laeuft (PID {pid}), Modell {alias} wird noch geladen."}
+        return {"ok": False, "message": "Basalt: Modell wurde nicht geladen. Der Startversuch wurde beendet."}
     return {"ok": False, "message": f"Basalt lauscht nach 180 s nicht auf Port 8080 (PID {pid}). Log in {LOG_DIR} pruefen."}
 
 
@@ -6307,13 +6393,9 @@ def _pid_alive(pid: int) -> bool:
 
 
 def strata_key_fp() -> str:
-    """SHA-256 des aktuellen Instanz-Schluessels. Der Schluessel selbst wird nie zurueckgegeben."""
+    """SHA-256 des aktuellen Runtime- oder Reserve-Schluessels, niemals der Schluessel selbst."""
     try:
-        files = sorted(STRATA_INSTANCES.glob("*.json"), key=lambda p: p.stat().st_mtime)
-        if not files:
-            return ""
-        j = json.loads(files[-1].read_text(encoding="utf-8"))
-        key = str(j.get("api_key") or "")
+        key = _strata_current_record().get("key")
         if not key:
             return ""
         return hashlib.sha256(key.encode("utf-8")).hexdigest()

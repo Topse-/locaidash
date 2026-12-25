@@ -3657,7 +3657,7 @@ async function chatStopRun(){
   } catch(e) {
     ok = false;
   }
-  chatStopPending = null;
+  if (chatStopPending && chatStopPending.ctrl === ctrl) chatStopPending = null;
   if (!ok) { msg(t("err_conn"), false); return; }
   // A newer run has replaced this one: never abort the newer stream.
   if (chatCtrl !== ctrl) return;

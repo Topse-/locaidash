@@ -4,6 +4,7 @@
 platform helpers are replaced with stubs and dry_run is on.
 Run:  python -m unittest discover -s tests -v"""
 import importlib
+import importlib.util
 import inspect
 import base64
 import io
@@ -25,6 +26,7 @@ import zlib
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import quote
 
 TMP = Path(tempfile.mkdtemp(prefix="locaidash-test-"))
@@ -658,6 +660,132 @@ class T(unittest.TestCase):
 
 # ---- mock engines (standard library HTTP server on 127.0.0.1, random port). They answer the documented
 # endpoints of each engine type so the real load/unload code paths run without touching real engines.
+class BasaltStart(unittest.TestCase):
+    """Offline tests for failed Basalt model starts. All service functions are stubbed."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="basalt-start-", dir=TMP))
+        (self.d / "m.basalt").write_text("x", encoding="utf-8")
+        (self.d / "basalt.exe").write_text("", encoding="utf-8")
+        (self.d / "basalt-model.py").write_text("", encoding="utf-8")
+        names = (
+            "BASALT_BIN", "BASALT_HELPER", "BASALT_MODELS", "ENGINE_EXCLUSIVE",
+            "gpu_holders", "basalt_helper", "stop_basalt_tree",
+            "start_basalt_server", "listeners",
+        )
+        self.saved = {name: getattr(L, name) for name in names}
+        L.BASALT_BIN = self.d / "basalt.exe"
+        L.BASALT_HELPER = self.d / "basalt-model.py"
+        L.BASALT_MODELS = self.d
+        L.ENGINE_EXCLUSIVE = False
+        L.gpu_holders = lambda: {
+            "strata_procs": [], "strata_serving": False,
+            "strata_holds": False, "basalt_holds": False,
+        }
+        L.listeners = lambda: {8080: []}
+        self.service_calls = []
+
+        def stop(*args, **kwargs):
+            self.service_calls.append("stop")
+            return "gestoppt"
+
+        def start(*args, **kwargs):
+            self.service_calls.append("start")
+            return SimpleNamespace(pid=123, poll=lambda: None)
+
+        L.stop_basalt_tree = stop
+        L.start_basalt_server = start
+
+    def tearDown(self):
+        for name, value in self.saved.items():
+            setattr(L, name, value)
+
+    @staticmethod
+    def selected(**changes):
+        result = {
+            "ok": True, "alias": "test", "path": "test.basalt",
+            "already_loaded": False, "need_start": True, "need_switch": False,
+        }
+        result.update(changes)
+        return result
+
+    def use_helper(self, select, load=None, wait=None):
+        responses = {"select": select}
+        if load is not None:
+            responses["load"] = load
+        if wait is not None:
+            responses["wait"] = wait
+        L.basalt_helper = lambda *args, **kwargs: responses[args[0]]
+
+    def test_failed_load_returns_error_without_restart(self):
+        self.use_helper(
+            (0, self.selected(need_start=False, need_switch=True), ""),
+            load=(3, {"ok": False, "message": "load failed"}, ""),
+        )
+        result = L.act_basalt("switch", "m.basalt")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["message"], "load failed")
+        self.assertEqual(self.service_calls, [])
+
+    def test_failed_wait_returns_error(self):
+        self.use_helper(
+            (0, self.selected(), ""),
+            wait=(1, {"ok": False}, ""),
+        )
+        result = L.act_basalt("start", "m.basalt")
+        self.assertFalse(result["ok"])
+        self.assertIn("Modell wurde nicht geladen", result["message"])
+        self.assertEqual(self.service_calls, ["start"])
+
+    def test_successful_wait_returns_success(self):
+        self.use_helper(
+            (0, self.selected(), ""),
+            wait=(0, {"ok": True}, ""),
+        )
+        result = L.act_basalt("start", "m.basalt")
+        self.assertTrue(result["ok"])
+        self.assertEqual(self.service_calls, ["start"])
+
+    def test_helper_requires_loaded_confirmation(self):
+        spec = importlib.util.spec_from_file_location(
+            "basalt_model_template_for_test",
+            self.ROOT / "templates" / "basalt" / "basalt-model.py",
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        module.abort_if_strata = lambda need_gpu: None
+        module.loaded_id = lambda: None
+        module.ev = lambda *args, **kwargs: None
+        output = []
+        module.out_json = output.append
+        args = SimpleNamespace(alias="test")
+
+        module.post_load = lambda alias: (200, {})
+        module.wait_loaded = lambda alias: (False, None)
+        self.assertEqual(module.cmd_load(args), 3)
+        self.assertFalse(output[-1]["ok"])
+
+        output.clear()
+        module.wait_loaded = lambda alias: (True, "test")
+        self.assertEqual(module.cmd_load(args), 0)
+        self.assertTrue(output[-1]["ok"])
+
+        output.clear()
+        module.post_load = lambda alias: (503, {})
+        wait_calls = []
+
+        def unexpected_wait(alias):
+            wait_calls.append(alias)
+            return True, "test"
+
+        module.wait_loaded = unexpected_wait
+        self.assertEqual(module.cmd_load(args), 3)
+        self.assertFalse(output[-1]["ok"])
+        self.assertEqual(wait_calls, [])
+
+
 class Mock:
     def __init__(self, typ, models, loaded=()):
         self.typ, self.models, self.loaded, self.calls = typ, dict(models), list(loaded), []
@@ -2075,6 +2203,107 @@ class OwuiTemplates(unittest.TestCase):
         for p in (self.ROOT / "AGENTS.md", self.ROOT / "README.md", self.ROOT / "README.de.md", *self.TPL.glob("*")):
             self.assertNotIn("Hand" + "y", self.text(p), p.name)
 
+class StrataRuntimeStatus(unittest.TestCase):
+    """Offline tests for the Strata runtime record and the native-instance fallback."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="locaidash-strata-runtime-", dir=str(TMP)))
+        self.runtime = self.dir / "runtime"
+        self.instances = self.dir / "instances"
+        self.profiles = self.dir / "profiles"
+        for directory in (self.runtime, self.instances, self.profiles):
+            directory.mkdir()
+        names = ("STRATA_RUNTIME", "STRATA_INSTANCES", "STRATA_PROFILES", "PORTS",
+                 "listeners", "processes", "http_get")
+        for name in names:
+            self.addCleanup(setattr, L, name, getattr(L, name))
+        self.had_env = "STRATA_API_KEY" in os.environ
+        self.old_env = os.environ.get("STRATA_API_KEY")
+        self.addCleanup(self._restore_env)
+        L.STRATA_RUNTIME = self.runtime
+        L.STRATA_INSTANCES = self.instances
+        L.STRATA_PROFILES = self.profiles
+        L.PORTS = dict(L.PORTS)
+        L.PORTS["strata"] = 8081
+        L.processes = lambda: []
+        os.environ.pop("STRATA_API_KEY", None)
+
+    def _restore_env(self):
+        if self.had_env:
+            os.environ["STRATA_API_KEY"] = self.old_env
+        else:
+            os.environ.pop("STRATA_API_KEY", None)
+
+    def _ready(self, key):
+        profile = "launch-test"
+        run = self.dir / "run.json"
+        run.write_text(json.dumps({"api_key": key}), encoding="utf-8")
+        (self.profiles / f"{profile}.json").write_text(
+            json.dumps({"source_config": str(run)}), encoding="utf-8")
+        ready = {"schema_version": 1, "instance_id": "runtime-instance", "bound_port": 8081,
+                 "model_id": "runtime-model", "model_state": "ready"}
+        path = self.runtime / f"{profile}-{'0' * 32}.ready.json"
+        path.write_text(json.dumps(ready), encoding="utf-8")
+
+    def _native(self, key="old-test-key"):
+        (self.instances / "native.json").write_text(
+            json.dumps({"port": 18500, "api_key": key}), encoding="utf-8")
+
+    def _fake_http(self, port, model):
+        calls = []
+
+        def fake_http(url, *args, **kwargs):
+            calls.append((url, kwargs.get("headers") or {}))
+            if url == f"http://127.0.0.1:{port}/v1/models":
+                return 200, json.dumps({"data": [{"id": model}]})
+            return 0, ""
+
+        L.http_get = fake_http
+        return calls
+
+    def test_runtime_ready_drives_status_endpoint_and_fingerprint(self):
+        self._ready("runtime-test-key")
+        self._native()
+        L.listeners = lambda: {8081: [], 18500: []}
+        calls = self._fake_http(8081, "runtime-model")
+        st = L.strata_model()
+        self.assertEqual(st["model"], "runtime-model")
+        self.assertEqual(st["http"], 200)
+        self.assertEqual(L._strata_endpoint(), (8081, "runtime-test-key"))
+        self.assertEqual(L.strata_key_fp(), L.hashlib.sha256(b"runtime-test-key").hexdigest())
+        self.assertEqual(calls[0][0], "http://127.0.0.1:8081/v1/models")
+        self.assertEqual(calls[0][1]["Authorization"], "Bearer runtime-test-key")
+
+    def test_runtime_ready_prefers_launch_environment_key(self):
+        self._ready("config-test-key")
+        os.environ["STRATA_API_KEY"] = "environment-test-key"
+        L.listeners = lambda: {8081: []}
+        calls = self._fake_http(8081, "runtime-model")
+        L.strata_model()
+        self.assertEqual(calls[0][1]["Authorization"], "Bearer environment-test-key")
+
+    def test_native_instance_is_fallback(self):
+        self._native()
+        L.listeners = lambda: {18500: []}
+        calls = self._fake_http(18500, "old-model")
+        st = L.strata_model()
+        self.assertEqual(st["model"], "old-model")
+        self.assertEqual(L._strata_endpoint(), (18500, "old-test-key"))
+        self.assertEqual(calls[0][1]["Authorization"], "Bearer old-test-key")
+
+    def test_wait_accepts_the_runtime_fingerprint(self):
+        self._ready("new-test-key")
+        self._native("old-test-key")
+        L.listeners = lambda: {8081: []}
+        self._fake_http(8081, "new-model")
+        old_fp = L.hashlib.sha256(b"old-test-key").hexdigest()
+        saved_sleep = L.time.sleep
+        L.time.sleep = lambda _seconds: self.fail("the new runtime fingerprint must not wait")
+        self.addCleanup(setattr, L.time, "sleep", saved_sleep)
+        result = L.wait_strata_api(timeout=1, require_new_fp=old_fp)
+        self.assertEqual(result, {"ok": True, "model": "new-model"})
+
+
 class StrataStart(unittest.TestCase):
     """Optional start script with model selection (plan T1/T2/T3): server-side whitelist against
     strata_models, the script call carries only configured values, dry run shows a plan, the
@@ -3186,6 +3415,7 @@ class ChatExtras(unittest.TestCase):
         self.assertIn("const r = await fetch(\"/api/chat/stop\"", stop)
         self.assertIn("body: JSON.stringify({run_id: ctrl.runId}),", stop)
         self.assertIn("if (!ok) { msg(t(\"err_conn\"), false); return; }", stop)
+        self.assertIn("if (chatStopPending && chatStopPending.ctrl === ctrl) chatStopPending = null;", stop)
         self.assertIn("if (chatCtrl !== ctrl) return;", stop)
         self.assertIn("ctrl.abort();", stop)
         self.assertNotIn("chatCtrl.abort()", stop)
