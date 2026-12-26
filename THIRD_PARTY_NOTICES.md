@@ -1,6 +1,6 @@
 # Third-party notices
 
-This project contains no third-party source code, fonts, icons or CDN assets.
+This project contains no third-party source code, icons or CDN assets.
 Checked before the first release (2026-12-05), re-checked 2026-12-18: `ui/index.html` has no external
 script, stylesheet, font, image or URL references (it only calls its own server
 with relative paths), and `locaidash.py` imports only Python standard-library
@@ -26,6 +26,13 @@ background:
    redirect target passes `rag_url_check`, which accepts http/https only and
    rejects hosts resolving to private, loopback or link-local addresses (SSRF
    guard).
+
+The bundled font in `ui/fonts/` is Jost by Owen Earl, released under the SIL
+Open Font License 1.1 (OFL-1.1). Latin woff2 subsets are bundled locally
+(weights 300, 400, 400 italic, 500 and 700) and served by `locaidash.py`;
+no font is fetched from a CDN at runtime. The other font choices in the gear
+menu (System, Roboto, Segoe UI, Arial) use fonts already installed on the
+device.
 
 The badges in `docs/badges/` are original SVG files created for this project.
 

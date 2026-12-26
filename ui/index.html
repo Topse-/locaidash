@@ -19,15 +19,32 @@ This program is free software under the GNU Affero General Public License v3 (se
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="locAIdash">
 <style>
+@font-face{font-family:"Jost";font-style:normal;font-weight:300;font-display:swap;src:url("/fonts/jost-300.woff2") format("woff2")}
+@font-face{font-family:"Jost";font-style:normal;font-weight:400;font-display:swap;src:url("/fonts/jost-400.woff2") format("woff2")}
+@font-face{font-family:"Jost";font-style:italic;font-weight:400;font-display:swap;src:url("/fonts/jost-400-italic.woff2") format("woff2")}
+@font-face{font-family:"Jost";font-style:normal;font-weight:500;font-display:swap;src:url("/fonts/jost-500.woff2") format("woff2")}
+@font-face{font-family:"Jost";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/jost-700.woff2") format("woff2")}
 :root{--bg:#090b0d;--card:#12161a;--card2:#1a2026;--line:rgba(154,164,173,.14);--line2:rgba(255,255,255,.07);--text:#e6eaee;--muted:#9aa4ad;
 --cyan:#ff7a3d;--amber:#f2662b;--green:#a3b84b;--red:#d93a5b;--blue:#6e9cc9;--gpu:#e9c341;--cpu:#a3b84b;--acc-rgb:255,122,61;
---vram:#f2662b;--ram:#6e9cc9;--red-rgb:217,58,91;--green-rgb:163,184,75;--amber-rgb:242,102,43;--gpu-rgb:233,195,65;--r:3px}
+--vram:#f2662b;--ram:#6e9cc9;--red-rgb:217,58,91;--green-rgb:163,184,75;--amber-rgb:242,102,43;--gpu-rgb:233,195,65;--r:3px;
+--inner:radial-gradient(120% 70px at 50% 0%,rgba(255,255,255,.015),rgba(255,255,255,0) 55%),linear-gradient(180deg,#161d24 0%,#12181e 55%,#0f1418 100%);
+--btn:linear-gradient(180deg,#10161c,#0c1116)}
 /* Neon-Ringe zurueckhaltend (Topse, 17.12.): Gelb/Magenta raus, VRAM orange wie
    das Ember-Theme, GPU Graublau; Cyan (RAM) und Gruen (CPU) bleiben. */
 body[data-palette="neon"]{--bg:#030509;--card:#0a0f16;--card2:#0d141c;--line:rgba(0,229,255,.16);--line2:rgba(255,255,255,.09);--text:#e8fbff;--muted:#77879c;
 --cyan:#00e5ff;--amber:#ffc400;--green:#00ff9c;--red:#ff2e63;--blue:#00e5ff;--gpu:#6e9cc9;--cpu:#00ff9c;--acc-rgb:0,229,255;
 --vram:#ff7a3d;--ram:#00e5ff;--red-rgb:255,46,99;--green-rgb:0,255,156;--amber-rgb:255,196,0;--gpu-rgb:110,156,201}
 body[data-shape="round"]{--r:14px}
+body[data-font="jost"]{font-family:"Jost",system-ui,-apple-system,"Segoe UI",sans-serif}
+body[data-font="roboto"]{font-family:"Roboto",system-ui,-apple-system,"Segoe UI",sans-serif}
+body[data-font="segoe"]{font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
+body[data-font="arial"]{font-family:Arial,Helvetica,sans-serif}
+body[data-font="georgia"]{font-family:Georgia,"Times New Roman",serif}
+body[data-font="cambria"]{font-family:Cambria,Georgia,serif}
+body[data-font="consolas"]{font-family:Consolas,"Lucida Console",monospace}
+body[data-font="trebuchet"]{font-family:"Trebuchet MS",Verdana,sans-serif}
+body[data-font="verdana"]{font-family:Verdana,Geneva,sans-serif}
+body[data-font="calibri"]{font-family:Calibri,"Segoe UI",sans-serif}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 html,body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
 /* Hintergrund ruhig (Topse, 19.12.): keine Vierecke/Karo, kein Farbschein -
@@ -47,19 +64,20 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .layout{display:block}
 .rail{display:flex;flex-direction:column;gap:12px;margin-bottom:12px;min-width:0}
 /* Leiste oben (19.12.): Brand + ⚙ klein rechts daneben */
-.brand{display:flex;align-items:center;gap:9px;min-width:0}
-.brand h1{font-size:26px;font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.brand{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 4px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand-logo{width:34px;height:34px;border-radius:var(--r);display:block;flex:none;object-fit:cover}
+.brand h1{font-size:26px;font-weight:500;letter-spacing:.01em;line-height:1.05}
 .live{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:none;flex:none}
 .live.stale{background:var(--amber);box-shadow:none}
-.gear-sm{margin-left:auto;width:30px;height:30px;font-size:14px}
+.gear-sm{margin-left:auto;width:34px;height:34px;font-size:14px}
 /* Ringe (17.12.): Doppel-Ringe VRAM+RAM und GPU+CPU, dazu Temperatur und Watt.
    Ab 1100px wachsen sie in der Leiste auf 120px (Mockup 19.12.). */
-.hbands{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center}
-.hband{display:flex;flex-direction:column;align-items:center;gap:3px}
+.hbands{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center;padding:14px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(180deg,var(--card),var(--card2))}
+.hband{display:flex;flex-direction:column;align-items:center;gap:6px}
 .hband .rw{position:relative;width:74px;height:74px}
 .hband svg{width:100%;height:100%;display:block}
 .hband .ctr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.hband .ctr b{font-size:14px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1}
+.hband .ctr b{font-size:18px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
 .hband .ctr span{font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-top:2px}
 .hband .cap{display:flex;flex-direction:column;gap:1px;align-items:center}
 /* 19.12.: feste Breiten, damit wechselnde Zahlen (z. B. 8 W -> 186 W) die Leiste
@@ -68,13 +86,13 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
    Prozent-Zahlen (rechts) - kein eigener Block mehr in der Mitte. */
 .hband .cap .leg{min-width:80px;justify-content:center}
 .hband .cap .hstat{margin-top:3px}
-.hstat{font-size:10px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
-.hstat b{color:var(--text);font-weight:800;font-size:13px}
-.leg{display:flex;align-items:center;gap:5px;font-size:10px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.hstat{font-size:11px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.hstat b{color:var(--text);font-weight:300;font-size:16px}
+.leg{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .leg i{width:7px;height:7px;border-radius:50%;flex:none}
-.leg b{color:var(--text);font-weight:700}
-.model-hero{display:flex;flex-direction:column;gap:2px;min-width:200px}
-.model-name{font-size:16px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:7px;min-width:0}
+.leg b{color:var(--text);font-weight:300;font-size:14px}
+.model-hero{display:flex;flex-direction:column;gap:2px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(180deg,var(--card),var(--card2))}
+.model-name{font-size:16px;font-weight:400;letter-spacing:0;display:flex;align-items:center;gap:7px;min-width:0}
 .model-name .dot{width:9px;height:9px;border-radius:50%;background:var(--cyan);flex:none}
 .model-hero.idle .dot{background:#3a4450}
 .model-name #modelName{min-width:0;word-break:break-word}
@@ -83,9 +101,9 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
    19.12. (2.): Platz fuer das volle Raster (4 Reihen zu 2) plus die "+N weiteren"
    Zeile fest reserviert (min-height ~112px), damit der Block darunter (System/
    Sicherung) beim Starten/Stoppen von Diensten nicht nach unten wandert. */
-.svc-strip{display:grid;grid-template-columns:1fr 1fr;gap:3px 10px;align-items:center;min-width:0;min-height:112px}
-.svc-item{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.svc-item .sd{width:7px;height:7px;border-radius:50%;flex:none;background:#3a4450}
+.svc-strip{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;min-width:0;min-height:112px}
+.svc-item{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);min-width:0;padding:6px 8px;border:1px solid rgba(154,164,173,.07);border-radius:6px;background:var(--inner);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.svc-item .sd{width:6px;height:6px;border-radius:50%;flex:none;background:#3a4450}
 .svc-item .sd.on{background:var(--green)}
 .svc-item .sd.load{background:var(--amber);animation:pulse 1.6s ease-in-out infinite}
 .svc-item b{color:var(--text);font-weight:650}
@@ -114,7 +132,7 @@ body.chat-full .chat-input-wrap{position:static}
 .fs:disabled{opacity:.45;cursor:not-allowed}
 .gear{width:36px;height:36px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:17px;flex:none;display:flex;align-items:center;justify-content:center}
 .gear:hover{background:rgba(var(--acc-rgb),.12)}
-.card{background:linear-gradient(180deg,var(--card),var(--card2));border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.card{background:radial-gradient(120% 110px at 50% 0%,rgba(255,255,255,.015),rgba(255,255,255,0) 55%),linear-gradient(180deg,var(--card) 0%,var(--card2) 100%);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.02)}
 .banner{border-radius:var(--r);padding:10px 12px;margin-bottom:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}
 .banner strong{display:block}.banner .txt{flex:1;min-width:200px}
 .b-warn{background:#2a1c12;border:1px solid #7a4a1a;border-left:3px solid var(--amber);color:#e9d3a8}.b-warn strong{color:var(--amber)}
@@ -123,13 +141,13 @@ body.chat-full .chat-input-wrap{position:static}
 .arc{transition:stroke-dasharray .6s ease}
 .spark-svg{width:100%;height:28px;display:block}
 #msg{white-space:pre-line}
-.tabs{display:flex;gap:4px;margin:10px 0;overflow-x:auto;scrollbar-width:none}
+.tabs{display:flex;gap:8px;margin:10px 0 16px;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
-.tab{flex:1;min-width:max-content;min-height:40px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font-size:13px;font-weight:650;white-space:nowrap}
-.tab.on{background:rgba(var(--acc-rgb),.12);border-color:rgba(var(--acc-rgb),.4);color:var(--text)}
+.tab{flex:none;min-width:max-content;min-height:38px;padding:9px 16px;border-radius:999px;border:1px solid var(--line2);background:var(--btn);color:var(--muted);font-size:14px;font-weight:500;white-space:nowrap}
+.tab.on{background:var(--inner);border-color:var(--line);color:var(--text)}
 .pane{display:flex;flex-direction:column;gap:10px}
-.sec-h{display:flex;align-items:baseline;gap:8px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
-.sec-h .hint{font-weight:550;letter-spacing:.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sec-h{display:flex;align-items:baseline;gap:8px;font-size:17px;font-weight:500;color:var(--text);margin-bottom:12px}
+.sec-h .hint{font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 /* 19.12. (2.): SYSTEM-Block einklappbar (Topse) — Klick auf den Kopf,
    Pfeil zeigt die Richtung, Zustand pro Geraet (aib_sys_fold). */
 .sys-head{cursor:pointer;user-select:none;-webkit-user-select:none}
@@ -140,13 +158,14 @@ body.chat-full .chat-input-wrap{position:static}
 .chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#d7c4a0;margin:0 0 10px;padding:0 2px}
 .chk input{width:20px;min-height:20px;margin:0;flex:none}
 .chk input:disabled{opacity:.45}
-.engine{margin-bottom:10px}.engine:last-child{margin-bottom:0}
-.engine-h{display:flex;align-items:center;gap:8px;margin-bottom:8px}.engine-h h3{font-size:15px;font-weight:750}
+.engine{margin-bottom:12px;border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--inner)}
+.engine:last-child{margin-bottom:0}
+.engine-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}.engine-h h3{font-size:16px;font-weight:500}
 .pill{margin-left:auto;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.06);color:var(--muted)}
 .pill.on{background:rgba(var(--green-rgb),.14);color:var(--green)}.pill.lockp{background:rgba(var(--amber-rgb),.14);color:var(--amber)}
-select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);padding:0 12px;margin-bottom:8px}
-.emodel{font-size:13px;color:var(--muted);background:var(--bg);border:1px solid var(--line2);border-radius:var(--r);min-height:44px;display:flex;align-items:center;padding:0 12px;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:var(--r);font-weight:650;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--text)}
+select.model-sel{width:100%;min-height:44px;border-radius:8px;background:var(--btn);border:1px solid var(--line2);padding:0 12px;margin-bottom:8px}
+.emodel{font-size:14px;color:var(--muted);background:var(--inner);border:1px solid rgba(154,164,173,.07);border-radius:8px;min-height:44px;display:flex;align-items:center;padding:0 12px;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:8px;font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:var(--btn);color:var(--text)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 /* Knoppern zurueckhaltend (Topse, 17.12.): Gruen/Cyan entfallen, die Knoppern sehen wie .btn
    aus (dunkelgrau); Rot bleibt nur bei Stoppen. Klassen bleiben im Markup fuer spaeteren Umbau. */
@@ -154,9 +173,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 .btn-warn{background:rgba(var(--amber-rgb),.12);color:var(--amber);border-color:rgba(var(--amber-rgb),.35)}
 .btn-row{display:flex;gap:8px}.btn-row .btn{flex:1}
 .btn.sm{min-height:40px;font-size:13px;padding:0 10px}
-.svc-row{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line2);min-height:48px;flex-wrap:wrap}
-.svc-row:first-child{border-top:0;padding-top:0}
-.svc-row .name{flex:1;min-width:110px;font-weight:650}.svc-row .name small{display:block;font-weight:500;font-size:11px;color:var(--muted)}
+/* Dienste rechts untereinander (Topse, 26.12.). */
+.svc-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid rgba(154,164,173,.07);border-radius:8px;background:var(--inner);min-height:48px;flex-wrap:wrap;align-content:flex-start;margin-bottom:10px}
+.svc-row:last-child{margin-bottom:0}
+.svc-row .name{flex:1;min-width:110px;font-weight:500}.svc-row .name small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
 .svc-row .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .svc-row .acts select{min-height:40px;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);padding:0 8px}
 .led{width:8px;height:8px;border-radius:50%;flex:none;background:#3a4450}.led.on{background:var(--green);box-shadow:none}
@@ -167,8 +187,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 .power-btns .btn{flex-direction:column;min-height:48px;gap:2px;font-size:13px;white-space:normal;text-align:center}
 .power-btns .btn small{font-weight:500;font-size:10px;color:var(--muted)}
 .rail-sys .fs{width:100%;min-height:40px;margin-bottom:8px}
-.logs{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:11px;line-height:1.5;color:var(--text);background:var(--bg);border-radius:var(--r);padding:8px 10px;border:1px solid var(--line2);max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-word}
-.logbar{display:flex;gap:6px;margin-bottom:6px}.logbar select{flex:1;min-height:40px;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);padding:0 10px;min-width:0}
+.logs{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px;line-height:1.5;color:var(--text);background:linear-gradient(180deg,#0b1014,#080c0f);border-radius:8px;padding:12px;border:1px solid var(--line);max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.logs div{padding:3px 0;border-bottom:1px solid rgba(154,164,173,.07)}
+.logs div:last-child{border-bottom:0}
+.logbar{display:flex;gap:8px;margin-bottom:12px}.logbar select{flex:1;min-height:40px;border-radius:8px;background:var(--btn);border:1px solid var(--line2);padding:0 10px;min-width:0}
 .last{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line}
 .ca-dl{margin-top:12px;padding-top:12px;border-top:1px solid var(--line2)}
 .ca-dl p{font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.5}
@@ -202,16 +224,16 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--r);background:va
 .est{font-size:12px;color:var(--muted);margin:-2px 0 6px;font-variant-numeric:tabular-nums}.est.bad{color:var(--amber)}
 .vbar{position:relative;height:8px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-bottom:8px;display:flex}
 .vbar i{display:block;height:100%}#pickUsed{background:#3a4450}#pickNeed{background:var(--cyan)}#pickNeed.bad{background:var(--amber)}
-.rng{display:flex;gap:6px;margin-bottom:8px}.rng .btn{flex:1;min-height:34px}.rng .btn.on{color:var(--cyan);border-color:rgba(var(--acc-rgb),.5)}
-.charts{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.chart{background:rgba(0,0,0,.22);border:1px solid var(--line2);border-radius:var(--r);padding:6px 8px;min-width:0}
-.chart svg{width:100%;height:46px;display:block;margin-top:2px}
-.ch-h{display:flex;justify-content:space-between;gap:6px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
-.ch-h b{color:var(--text);font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none}
-.sp-h{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.rng{display:flex;gap:8px;margin-bottom:14px}.rng .btn{flex:1;min-height:34px}.rng .btn.on{background:var(--inner);border-color:var(--line);color:var(--text)}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.chart{background:var(--inner);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+.chart svg{width:100%;height:44px;display:block;margin-top:8px}
+.ch-h{display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:500;color:var(--text);white-space:nowrap}
+.ch-h b{color:var(--text);font-weight:300;font-size:18px;font-variant-numeric:tabular-nums}
+.sp-h{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:14px;font-weight:500;color:var(--text)}
 .sp-h svg{flex:1;height:22px;min-width:0}
-.sp-list{font-size:11px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
-.sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid var(--line2)}.sp-list div:first-child{border-top:0}
+.sp-list{font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
+.sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid rgba(154,164,173,.07)}.sp-list div:first-child{border-top:0}
 .sp-list .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-list b{color:var(--cyan)}
 .ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
 .chatlog{max-height:65dvh;min-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding:2px}
@@ -419,7 +441,8 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
  .layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
  .rail{position:sticky;top:8px;margin-bottom:0;max-height:calc(100vh - 16px);overflow-y:auto;scrollbar-width:thin}
  .hband .rw{width:120px;height:120px}
- .hband .ctr b{font-size:20px}
+ .hband .ctr b{font-size:26px}
+ .hband .cap .leg b{font-size:17px}
  .hband .ctr span{font-size:9px}
  /* 19.12.: rechte Panne an der Unterkante der linken Leiste festgemacht (Topse):
     --paneH (Leistenhoehe abzueglich Tab-Leiste) kommt vom Skript, die Panne
@@ -447,6 +470,7 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
 .seg{display:flex;gap:4px}
 .seg button{flex:1;min-height:32px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font-size:12.5px;font-weight:650}
 .seg button.on{border-color:var(--cyan);color:var(--cyan);background:rgba(var(--acc-rgb),.10)}
+.font-select{width:100%;min-height:32px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);font-size:12.5px;font-weight:650}
 .menu .x{position:absolute;top:8px;right:8px;min-height:26px;padding:0 8px;font-size:14px}
 .menu .menu-list{display:flex;flex-direction:column;gap:4px}
 .menu .menu-item{display:flex;align-items:center;min-height:34px;padding:0 10px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);font-size:13px;font-weight:650;text-align:left}
@@ -468,46 +492,31 @@ a.menu-item{text-decoration:none}
 (function(){try{
   var p = localStorage.getItem("aib_pal") === "neon" ? "neon" : "ember";
   var s = localStorage.getItem("aib_shape") === "round" ? "round" : "sharp";
-  document.body.dataset.palette = p; document.body.dataset.shape = s;
+  var f = localStorage.getItem("aib_font") || "jost";
+  if (["jost","system","roboto","segoe","arial","georgia","cambria","consolas","trebuchet","verdana","calibri"].indexOf(f) < 0) f = "jost";
+  document.body.dataset.palette = p; document.body.dataset.shape = s; document.body.dataset.font = f;
 }catch(e){}})();
 </script>
 <div class="app">
 <div class="layout" id="layout">
 <aside class="rail" id="rail">
-  <div class="brand"><span class="live" id="live" title=""></span><h1>locAIdash</h1><button class="gear gear-sm" id="gearBtn" type="button" data-i18n-title="gear_open">⚙</button></div>
+  <div class="brand"><svg class="brand-logo" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="15" fill="none" stroke="var(--cyan)" stroke-width="2" stroke-linecap="round" stroke-dasharray="70 100" transform="rotate(-90 17 17)"/><circle cx="17" cy="17" r="9" fill="none" stroke="var(--ram)" stroke-width="2" stroke-linecap="round" stroke-dasharray="40 100" transform="rotate(-90 17 17)"/></svg><span class="live" id="live" title=""></span><h1>locAIdash</h1><button class="gear gear-sm" id="gearBtn" type="button" data-i18n-title="gear_open">⚙</button></div>
   <div class="hbands">
         <div class="hband">
           <div class="rw">
             <svg viewBox="0 0 120 120" aria-hidden="true">
-              <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="8"/>
-              <circle class="arc" id="arcVram" cx="60" cy="60" r="52" fill="none" stroke="var(--vram)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
-              <circle cx="60" cy="60" r="38" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="8"/>
-              <circle class="arc" id="arcRam" cx="60" cy="60" r="38" fill="none" stroke="var(--ram)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
+              <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="3"/>
+              <circle class="arc" id="arcVram" cx="60" cy="60" r="52" fill="none" stroke="var(--vram)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
+              <circle cx="60" cy="60" r="38" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="3"/>
+              <circle class="arc" id="arcRam" cx="60" cy="60" r="38" fill="none" stroke="var(--ram)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
             </svg>
-            <div class="ctr"><b id="cVram">–</b><span>VRAM</span></div>
           </div>
           <div class="cap">
             <span class="leg"><i style="background:var(--vram)"></i><b id="lVram">–</b></span>
             <span class="leg"><i style="background:var(--ram)"></i><b id="lRam">–</b></span>
-            <!-- 19.12.: Temperatur unten unter den RAM-Zahlen (Topse) -->
-            <span class="hstat"><b id="mTemp">–</b> °C</span>
-          </div>
-        </div>
-        <div class="hband">
-          <div class="rw">
-            <svg viewBox="0 0 120 120" aria-hidden="true">
-              <circle cx="60" cy="60" r="52" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="8"/>
-              <circle class="arc" id="arcGpu" cx="60" cy="60" r="52" fill="none" stroke="var(--gpu)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
-              <circle cx="60" cy="60" r="38" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="8"/>
-              <circle class="arc" id="arcCpu" cx="60" cy="60" r="38" fill="none" stroke="var(--cpu)" stroke-width="8" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
-            </svg>
-            <div class="ctr"><b id="cGpu">–</b><span>GPU</span></div>
-          </div>
-          <div class="cap">
             <span class="leg"><i style="background:var(--gpu)"></i><b id="lGpu">–</b></span>
             <span class="leg"><i style="background:var(--cpu)"></i><b id="lCpu">–</b></span>
-            <!-- 19.12.: Watt unten unter den Prozent-Zahlen (Topse) -->
-            <span class="hstat"><b id="mPow">–</b> W</span>
+            <span class="hstat"><b id="mTemp">–</b> °C · <b id="mPow">–</b> W</span>
           </div>
         </div>
       </div>
@@ -1048,6 +1057,29 @@ a.menu-item{text-decoration:none}
       <button type="button" data-shape="round" data-i18n="shape_round">Rund</button>
     </div>
   </div>
+  <div class="grp">
+    <h4 data-i18n="theme_font">Schrift</h4>
+    <select class="font-select" id="fontSelect" aria-label="Schrift">
+      <option value="jost" style="font-family:Jost,sans-serif" data-i18n="font_jost">Jost</option>
+      <option value="system" data-i18n="font_system">System</option>
+      <option value="roboto" style="font-family:Roboto,sans-serif" data-i18n="font_roboto">Roboto</option>
+      <option value="segoe" style="font-family:'Segoe UI',sans-serif" data-i18n="font_segoe">Segoe UI</option>
+      <option value="arial" style="font-family:Arial,sans-serif" data-i18n="font_arial">Arial</option>
+      <option value="georgia" style="font-family:Georgia,serif" data-i18n="font_georgia">Georgia</option>
+      <option value="cambria" style="font-family:Cambria,serif" data-i18n="font_cambria">Cambria</option>
+      <option value="consolas" style="font-family:Consolas,monospace" data-i18n="font_consolas">Consolas</option>
+      <option value="trebuchet" style="font-family:'Trebuchet MS',sans-serif" data-i18n="font_trebuchet">Trebuchet MS</option>
+      <option value="verdana" style="font-family:Verdana,sans-serif" data-i18n="font_verdana">Verdana</option>
+      <option value="calibri" style="font-family:Calibri,sans-serif" data-i18n="font_calibri">Calibri</option>
+    </select>
+  </div>
+  <div class="grp">
+    <h4 data-i18n="help_msgs">Meldungen</h4>
+    <details class="help-fold">
+      <summary data-i18n="help_msgs_t">Was bedeuten die Meldungen?</summary>
+      <p data-i18n="help_msgs_txt">Meldungen stehen immer oben über den Tabs. Rot heißt: die letzte Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Blau heißt: Hinweis oder Erfolg. Verschwindet die Meldung nicht, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.</p>
+    </details>
+  </div>
 </div>
 <script nonce="__NONCE__">
 (function(){
@@ -1059,6 +1091,7 @@ const I18N = {
   stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre:",
   lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
   services:"Dienste",proj:"Projekt",system:"System",confirm_needed:"Bestätigung nötig",sys_fold:"System-Block ein-/ausklappen",
+  dash_started:"Zuletzt gestartet",dash_running:"läuft seit",dash_days:"{d} T {h} Std {m} Min",dash_hm:"{h} Std {m} Min",
   power_txt:"Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.",
   standby:"Standby",sd_delay:"in 30 s",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll",load:"Laden",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
@@ -1188,12 +1221,13 @@ const I18N = {
     chat_rag_doc_del_q:"Dokument „{name}“ löschen? Datei und Index-Einträge werden entfernt.",
     chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
     chat_rag_sum:"Bibliothek: {n} Dokumente · {mb} MB",
-   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
+   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_font:"Schrift",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",help_msgs:"Meldungen",help_msgs_t:"Was bedeuten die Meldungen?",help_msgs_txt:"Meldungen stehen immer oben über den Tabs. Rot heißt: die letzte Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Blau heißt: Hinweis oder Erfolg. Verschwindet die Meldung nicht, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
   lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
   services:"Services",proj:"Project",system:"System",confirm_needed:"Confirmation required",sys_fold:"Collapse or expand the system block",
+  dash_started:"Last started",dash_running:"running for",dash_days:"{d} d {h} h {m} min",dash_hm:"{h} h {m} min",
   power_txt:"Every action asks first. Restart and shutdown have a 30-second delay and can be cancelled.",
   standby:"Sleep",sd_delay:"in 30 s",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs",load:"Load",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
@@ -1323,7 +1357,7 @@ const I18N = {
     chat_rag_doc_del_q:"Delete document “{name}”? The file and its index entries will be removed.",
     chat_rag_doc_rename_ph:"New name for this document:",
     chat_rag_sum:"Library: {n} documents · {mb} MB",
-   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",chat_off_all:"Chat off for everyone",chat_off_family:"Chat off for family",chat_access_saved:"Chat setting saved.",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
+   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_font:"Font",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",chat_off_all:"Chat off for everyone",chat_off_family:"Chat off for family",chat_access_saved:"Chat setting saved.",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",help_msgs:"Messages",help_msgs_t:"What do the messages mean?",help_msgs_txt:"Messages always appear at the top, above the tabs. Red means the last action failed – the text usually names the reason and the service (Basalt, Strata, Open WebUI, SearXNG, OpenCode or System). Blue means a hint or success. If a message does not go away, restarting the service in Control often helps.",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
  };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -1371,15 +1405,15 @@ function renderM(m){
   // Kopf-Ringe (17.12.):groessere Doppel-Ringe - aussen VRAM/GPU, innen RAM/CPU; Temperatur+Watt als kleine Werte
   if (g.ok) {
     const vp = g.total_mib ? g.used_mib / g.total_mib * 100 : 0;
-    setArc("arcVram", vp); $("cVram").textContent = Math.round(vp) + "%";
-    $("lVram").textContent = nf(g.used_mib/1024,1) + " / " + nf(g.total_mib/1024,0) + " GB";
-    setArc("arcGpu", g.util_pct); $("cGpu").textContent = g.util_pct + "%"; $("lGpu").textContent = g.util_pct + " %";
+    setArc("arcVram", vp);
+    $("lVram").textContent = Math.round(vp) + " % · " + nf(g.used_mib/1024,1) + " / " + nf(g.total_mib/1024,0) + " GB";
+    $("lGpu").textContent = g.util_pct + " %";
     $("mTemp").textContent = g.temp_c == null ? "–" : g.temp_c;
     $("mPow").textContent = g.power_w == null ? "–" : Math.round(g.power_w);
     $("gpuName").textContent = (g.name || "").replace("NVIDIA GeForce ", "");
   }
-  setArc("arcRam", r.pct); $("lRam").textContent = nf(r.used_gib,1) + " / " + nf(r.total_gib,0) + " GB";
-  setArc("arcCpu", m.cpu_pct); $("lCpu").textContent = m.cpu_pct == null ? "–" : m.cpu_pct + " %";
+  setArc("arcRam", r.pct); $("lRam").textContent = Math.round(r.pct || 0) + " % · " + nf(r.used_gib,1) + " / " + nf(r.total_gib,0) + " GB";
+  $("lCpu").textContent = m.cpu_pct == null ? "–" : m.cpu_pct + " %";
   // VRAM warning after AI Full Stop
   $("vramWarn").hidden = !m.vram_warn;
   if (m.vram_warn && g.ok) $("vramWarnTxt").textContent = " " + t("vram_warn", {u: nf(g.used_mib/1024,1), t: nf(g.total_mib/1024,0)});
@@ -4548,24 +4582,29 @@ async function chatRagScan(){
 }
 $("chatRagScan").addEventListener("click", () => { $("chatGearMenu").hidden = true; chatRagScan(); });
 
-// ---- Theme (16.12.): palette (Ember/Neon) and shape (sharp/round), saved per device ----
+// ---- Theme (16.12.): palette (Ember/Neon), shape (sharp/round) and font, saved per device ----
+const FONTS = ["jost", "system", "roboto", "segoe", "arial", "georgia", "cambria", "consolas", "trebuchet", "verdana", "calibri"];
 function applyTheme(){
-  let pal = "ember", shape = "sharp";
-  try { pal = localStorage.getItem("aib_pal") || "ember"; shape = localStorage.getItem("aib_shape") || "sharp"; } catch(e) {}
+  let pal = "ember", shape = "sharp", font = "jost";
+  try { pal = localStorage.getItem("aib_pal") || "ember"; shape = localStorage.getItem("aib_shape") || "sharp"; font = localStorage.getItem("aib_font") || "jost"; } catch(e) {}
   if (pal !== "neon") pal = "ember";
   if (shape !== "round") shape = "sharp";
-  document.body.dataset.palette = pal; document.body.dataset.shape = shape;
+  if (!FONTS.includes(font)) font = "jost";
+  document.body.dataset.palette = pal; document.body.dataset.shape = shape; document.body.dataset.font = font;
   document.querySelectorAll("[data-pal]").forEach(b => b.classList.toggle("on", b.dataset.pal === pal));
   document.querySelectorAll("[data-shape]").forEach(b => b.classList.toggle("on", b.dataset.shape === shape));
+  $("fontSelect").value = font;
   const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute("content", cssVar("--bg"));
 }
 function setTheme(kind, val){
-  try { localStorage.setItem(kind === "pal" ? "aib_pal" : "aib_shape", val); } catch(e) {}
+  const key = kind === "pal" ? "aib_pal" : kind === "font" ? "aib_font" : "aib_shape";
+  try { localStorage.setItem(key, val); } catch(e) {}
   applyTheme();
   if (histData) renderHist(); if (spData) renderSpeedHist();   // redraw chart colors in the new palette
 }
 document.querySelectorAll("[data-pal]").forEach(b => b.addEventListener("click", () => setTheme("pal", b.dataset.pal)));
 document.querySelectorAll("[data-shape]").forEach(b => b.addEventListener("click", () => setTheme("shape", b.dataset.shape)));
+$("fontSelect").addEventListener("change", e => setTheme("font", e.target.value));
 const gearMenuEl = $("gearMenu"), gearBtnEl = $("gearBtn");
 if (gearBtnEl && gearMenuEl){
   gearBtnEl.addEventListener("click", e => { e.stopPropagation(); gearMenuEl.hidden = !gearMenuEl.hidden; });

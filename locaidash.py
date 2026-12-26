@@ -1536,6 +1536,9 @@ DETACHED = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROU
 NEW_CONSOLE = 0x00000010  # CREATE_NEW_CONSOLE: the child gets its own visible window
 
 
+DASH_START_EPOCH = time.time()  # process start (not Windows boot uptime)
+
+
 def now_str() -> str:
     return datetime.now().strftime("%d.%m.%Y %H:%M:%S")
 
@@ -2499,6 +2502,7 @@ def status_payload(max_age: float = 8.0) -> dict:
         data = {"time": now_str(), "services": sv, "lock": holders, "exclusive": ENGINE_EXCLUSIVE, "model": model, "engines": engines,
                 "tiles": tiles_status(),
                 "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str(),
+                "started_at": int(DASH_START_EPOCH),
                 "chat_access": chat_access_get()}
         _ST.update(t=time.time(), data=data)
         return data
@@ -8317,13 +8321,11 @@ T = {
 }
 
 BASE_CSS = """*{box-sizing:border-box;margin:0;padding:0}
-html,body{background:#07090d;color:#e8eef7;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4}
-body{min-height:100vh;background-image:radial-gradient(ellipse 80% 50% at 8% -8%,rgba(143,184,180,.07),transparent 50%),
-linear-gradient(rgba(143,184,180,.025) 1px,transparent 1px),linear-gradient(90deg,rgba(143,184,180,.025) 1px,transparent 1px);
-background-size:auto,48px 48px,48px 48px}
+html,body{background:#090b0d;color:#e8eef7;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4}
+body{min-height:100vh}
 .wrap{max-width:420px;margin:0 auto;padding:12vh 16px 24px}.wide{max-width:900px;padding-top:24px}
 .card{background:linear-gradient(180deg,#121821,#171e28);border:1px solid rgba(143,184,180,.12);border-radius:16px;padding:20px;margin-bottom:14px}
-h1{font-size:24px;font-weight:800;letter-spacing:-.03em}h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8b97a8;margin-bottom:10px}
+h1{font-size:24px;font-weight:500;letter-spacing:-.01em}h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#8b97a8;margin-bottom:10px}
 p{color:#8b97a8;font-size:14px;margin:8px 0}
 input{width:100%;min-height:48px;font-size:17px;padding:0 14px;margin-top:14px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:#0b0f14;color:#e8eef7}
 button,.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;border-radius:12px;border:1px solid rgba(255,255,255,.1);
@@ -8638,6 +8640,11 @@ STATIC_FILES = {
     "/icons/icon-512.png": (_UI / "icons" / "icon-512.png", "image/png", "max-age=86400"),
     "/icons/maskable-512.png": (_UI / "icons" / "maskable-512.png", "image/png", "max-age=86400"),
     "/icons/apple-touch-icon.png": (_UI / "icons" / "apple-touch-icon.png", "image/png", "max-age=86400"),
+    "/fonts/jost-300.woff2": (_UI / "fonts" / "jost-300.woff2", "font/woff2", "max-age=86400"),
+    "/fonts/jost-400.woff2": (_UI / "fonts" / "jost-400.woff2", "font/woff2", "max-age=86400"),
+    "/fonts/jost-400-italic.woff2": (_UI / "fonts" / "jost-400-italic.woff2", "font/woff2", "max-age=86400"),
+    "/fonts/jost-500.woff2": (_UI / "fonts" / "jost-500.woff2", "font/woff2", "max-age=86400"),
+    "/fonts/jost-700.woff2": (_UI / "fonts" / "jost-700.woff2", "font/woff2", "max-age=86400"),
 }
 PWA_HEAD = ('<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#07090d">'
             '<link rel="icon" href="/icons/icon-192.png"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">'
@@ -8719,7 +8726,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Content-Security-Policy",
                          "default-src 'none'; " + (f"script-src 'nonce-{nonce}'; " if nonce else "") +
-                         "style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; "
+                         "style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; "
                          "manifest-src 'self'; worker-src 'self'; "
                          "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 
