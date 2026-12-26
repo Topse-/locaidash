@@ -1,10 +1,11 @@
 # Dashboard — live values, history and logs
 
 The dashboard opens with a **header** that stays visible on every tab: the
-performance rings, GPU temperature and power draw, the active model and engine
-shown large and a strip of the running services. Its ⚙ button opens *Display
-and account* — colour (Ember/Neon) and shape (angular/rounded), remembered per
-device. Below it, **three tabs** organize the rest — **Controls (Engines +
+performance rings with GPU temperature and power draw, the active model and a
+strip of the running services. Its ⚙ button opens *Display and account* —
+colour (Ember/Neon), shape (angular/rounded) and font, remembered per device and
+also used by the *Sources*, *Devices*, sign-in and pairing pages. Next to it
+(below it on the phone), **three tabs** organize the rest — **Controls (Engines +
 Services) · Chat · History + Logs**. The system block (admin only) holds AI
 Full Stop and the power actions and folds by its header; the backup lives in
 the ⚙ menu. One area at a time, usable at
@@ -16,7 +17,7 @@ can be hidden individually via `config.json` (key `ui.hide`, managed on the
   <img src="../../docs/screenshots/gear-menu.png" alt="The gear menu (Display and account) open over the Controls tab" width="700">
 </p>
 <p align="center">
-  <sub><b>Gear menu</b> — sign out, language, sources, devices, certificate and backup with last run, plus colour and shape</sub>
+  <sub><b>Gear menu</b> — sign out, language, sources, devices, certificate and backup with last run, plus colour, shape and font</sub>
 </p>
 
 Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
@@ -25,19 +26,23 @@ Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
 
 ## Live values and overview
 
-- **Live performance** (`nvidia-smi`): dual rings for VRAM + RAM and GPU + CPU
-  load, GPU temperature and power draw in the header; the GPU-load sparkline
-  and the history graphs live on the *History + Logs* tab.
-- **Active model** shown large in the header (name and engine), with a built-in
+- **Live performance** (`nvidia-smi`): dual rings for VRAM + RAM with the GPU
+  temperature and power draw in the middle, GPU and CPU load as values below; the
+  live GPU-load line and the history graphs live on the *History + Logs* tab.
+- **Active model** shown in the header, with a built-in
   **speed test** (tok/s) on the *History + Logs* tab, using
   `/v1/chat/completions`. The last 50 results are stored locally in
   `data/speedtests.json` and shown as a history there. A tok/s value the
   engine could not measure exactly is labelled „· estimated".
 - **Service strip** (header): a compact status of Basalt, Strata, Open WebUI,
-  SearXNG and OpenCode (Phone, Desktop, Terminal); the „+n" button reveals the
-  rest. The WSL rows (WSL, Odysseus, WSL SearXNG, WSL Ollama) only appear when
+  SearXNG and OpenCode (Phone, Desktop). Added AI engines and status tiles join
+  the strip by themselves while they run; it grows with them, and from 17 entries
+  on a button reveals the rest. The WSL rows (WSL, Odysseus, WSL SearXNG, WSL Ollama) only appear when
   the optional **WSL module** is enabled (new in 0.4.0, off by default);
   locAIdash never starts WSL itself.
+- **Message bar** (bottom of every view, also in the full-screen chat): results
+  and errors with the time, newest first. It keeps the last 50 messages of the
+  open page, counts repeats and can be cleared with ×.
 - **Custom status tiles (experimental, new in 0.3.0)**: show the state of your
   own local services with a traffic light and response time (display only).
   See [Custom status tiles](#custom-status-tiles-experimental).
@@ -48,8 +53,8 @@ Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
 > **Experimental, not yet sufficiently tested.**
 
 On the *Sources* page, **directly on the PC (`127.0.0.1`)**, you can add status
-tiles from four fixed check types. They appear in the *Status* section with a
-traffic light and the response time. Tiles are **display only**: there are no
+tiles from four fixed check types. While they answer, they appear in the service
+strip (green or amber); the *Sources* page also shows the response time. Tiles are **display only**: there are no
 restart buttons and no command fields.
 
 | Type | Target | Check (read-only, with timeout) |
@@ -78,10 +83,10 @@ The *Sources* page (`/settings`, admins only) detects which sources are installe
 files and ports (read-only).
 
 <p align="center">
-  <img src="../../docs/screenshots/sources-masked-version.png" alt="Sources page with installation paths and masked version values" width="700">
+  <img src="../../docs/screenshots/sources-masked-version.png" alt="Sources page: the list of sources with the paths of Basalt unfolded" width="700">
 </p>
 <p align="center">
-  <sub><b>Sources</b> — installation paths and version values, masked in this screenshot</sub>
+  <sub><b>Sources</b> — order, visibility and the foldable paths per source (sample data)</sub>
 </p>
 
 - **From any admin device (also the phone):** turn sources on or off and change

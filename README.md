@@ -70,19 +70,19 @@ and desktop, with a dark UI, in German and English.
 
 ## Screenshots
 
-The desktop dashboard on a home PC: the **Controls** tab with the engine lock and model pickers.
-The hero (rings, active model, service strip) stays visible on every tab; AI
-Full Stop and the power actions live in the system block (admin only, folds
-by its header) and the backup sits in the ⚙ menu. The
-interface is bilingual — the button in the top right switches between English
-and German. The screenshots of the other areas (Controls, Chat, History,
-Logs) appear on the matching topic pages below.
+The desktop dashboard with the **Controls** tab: engine lock, model pickers and
+services. The left column (rings, active model, running services, system block)
+stays visible on every tab, and so does the message bar at the bottom. AI Full
+Stop and the power actions are admin only; the backup sits in the ⚙ menu. The
+interface is bilingual, the ⚙ menu switches between English and German. The
+screenshots show the real interface with sample data, in the *Neon* colour
+theme. More of them (Controls, Chat, History, Logs) are on the topic pages below.
 
 <p align="center">
   <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard, Controls tab" width="900">
 </p>
 
-On the phone: the dashboard shot below is new, the pairing shot is an older one; the device image at the bottom is new:
+On the phone: the dashboard and the pairing code. Below, the device approval on the PC:
 
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="locAIdash phone dashboard" width="360">
@@ -97,15 +97,15 @@ On the phone: the dashboard shot below is new, the pairing shot is an older one;
 ## Features
 
 The dashboard opens with a **header** that stays visible on every tab: the
-performance rings, GPU temperature and power draw, the active model and engine
-and a strip of the running services. Below it, **three tabs**
+performance rings with GPU temperature and power draw, the active model and a
+strip of the running services. Next to it (below it on the phone), **three tabs**
 organize the rest — **Controls (Engines + Services) · Chat · History + Logs**.
 The system block on the left (admin only) holds AI Full Stop and the power
-actions and folds away; the backup lives in the ⚙ menu. Every area
-has its own page:
+actions and folds away; the backup lives in the ⚙ menu. A narrow message bar at
+the bottom of every view collects results and errors. Every area has its own page:
 
-- **[Dashboard](docs/en/dashboard.md)** — live rings (VRAM + RAM, GPU + CPU),
-  temperature and power, history graphs, speed test and the log viewer; plus
+- **[Dashboard](docs/en/dashboard.md)** — live rings (VRAM + RAM), GPU and
+  CPU load, temperature and power, history graphs, speed test and the log viewer; plus
   custom status tiles (experimental) and the *Sources* settings page.
 - **[Engines and services](docs/en/services.md)** — Basalt and Strata model
   management with the one-model lock, optional Strata model picker and start
@@ -185,7 +185,8 @@ data in the first mail.
 Modified versions must not be presented as the original.
 
 The project's composition and third-party notices (no bundled third-party code,
-licenses of the optional integrations) are documented in
+one bundled font under the SIL Open Font License, licenses of the optional
+integrations) are documented in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Disclaimer
@@ -198,10 +199,11 @@ only through the scripts you run yourself (`firewall-locaidash.ps1`,
 only in a trusted home network or behind your own VPN.
 
 ### About AI assistance
-Created with the help of Grok Bot. Large parts of this project were written with the
-help of an AI assistant (Grok Bot). The logo was created with an AI image
-generator (Created with Grok Bot). Recent fixes and tests were done with OpenCode and
-the Qwen4 35B A3B (Basalt) model. The code was reviewed and tested by the maintainer.
+Large parts of this project (code, interface, tests and documentation) were
+written with the help of various AI assistants. The maintainer decides what goes
+in, reviews and tests the changes, and is responsible for the result. The logo is
+the maintainer's own idea, created to his specifications with an AI image
+generator (Created with Grok Bot).
 
 ### Trademarks
 Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ollama, llama.cpp, llama-swap,

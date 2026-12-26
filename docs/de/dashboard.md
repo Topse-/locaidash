@@ -1,10 +1,11 @@
 # Dashboard — Live-Werte, Verlauf und Protokoll
 
 Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
-bleibt: die Leistungs-Ringe, GPU-Temperatur und Aufnahme, das große aktuelle
-Modell samt Engine und eine Leiste der laufenden Dienste. Sein ⚙-Knopf öffnet
-*Darstellung und Konto* — Farbe (Ember/Neon) und Form (eckig/rund), pro Gerät
-gemerkt. Darunter organisieren **drei Tabs** den Rest — **Steuerung
+bleibt: die Leistungs-Ringe mit GPU-Temperatur und Aufnahme, das aktuelle
+Modell und eine Leiste der laufenden Dienste. Sein ⚙-Knopf öffnet
+*Darstellung und Konto* — Farbe (Ember/Neon), Form (eckig/rund) und Schrift, pro
+Gerät gemerkt und auch auf den Seiten *Quellen*, *Geräte*, Anmeldung und Kopplung
+verwendet. Daneben (am Phone darunter) organisieren **drei Tabs** den Rest — **Steuerung
 (Engines + Dienste) · Chat · Verlauf + Protokoll**. Der System-Block (nur
 Admin) bündelt AI Full Stop und die Energie-Aktionen und lässt sich per Kopf
 ein- und ausklappen; die Sicherung sitzt im ⚙-Menü. Ein Bereich nach dem
@@ -17,7 +18,7 @@ Menü, Karte *Bereiche*).
   <img src="../../docs/screenshots/gear-menu.png" alt="Das ⚙-Menü „Darstellung und Konto" offen über dem Tab Steuerung" width="700">
 </p>
 <p align="center">
-  <sub><b>⚙-Menü</b> — Abmelden, Sprache, Quellen, Geräte, Zertifikat und Sicherung mit letztem Lauf, dazu Farbe und Form</sub>
+  <sub><b>⚙-Menü</b> — Abmelden, Sprache, Quellen, Geräte, Zertifikat und Sicherung mit letztem Lauf, dazu Farbe, Form und Schrift (Bild auf Englisch)</sub>
 </p>
 
 Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
@@ -26,20 +27,24 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
 
 ## Live-Werte und Übersicht
 
-- **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM sowie GPU- und
-  CPU-Last, GPU-Temperatur und Aufnahme im Kopfbereich; die GPU-Last-Sparkline
-  und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
-- **Aktuelles Modell** groß im Kopfbereich (Name und Engine), dazu der
-  eingebaut **Speed-Test** (tok/s) im Tab *Verlauf + Protokoll*, mit
+- **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM mit
+  GPU-Temperatur und Aufnahme in der Mitte, GPU- und CPU-Last als Werte darunter;
+  die Live-Kurve der GPU-Last und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
+- **Aktuelles Modell** im Kopfbereich, dazu der
+  eingebaute **Speed-Test** (tok/s) im Tab *Verlauf + Protokoll*, mit
   `/v1/chat/completions`. Die letzten 50 Ergebnisse werden lokal in
   `data/speedtests.json` gespeichert und dort als Verlauf angezeigt. Ein
   tok/s-Wert, den die Engine nicht exakt gemessen hat, bekommt den Zusatz
   „· geschätzt".
 - **Dienstleiste** (Kopfbereich): kompakter Zustand von Basalt, Strata,
-  Open WebUI, SearXNG und OpenCode (Phone, Desktop, Terminal); der „+n"-Knopf
-  zeigt den Rest. Die WSL-Zeilen (WSL, Odysseus, WSL SearXNG, WSL Ollama)
+  Open WebUI, SearXNG und OpenCode (Phone, Desktop). Hinzugefügte KI-Engines und
+  Status-Kacheln erscheinen dort von selbst, solange sie laufen; die Leiste wächst
+  mit, ab 17 Einträgen zeigt ein Knopf den Rest. Die WSL-Zeilen (WSL, Odysseus, WSL SearXNG, WSL Ollama)
   erscheinen nur, wenn das optionale **WSL-Modul** aktiviert ist (neu in
   0.4.0, standardmäßig aus); locAIdash startet WSL niemals selbst.
+- **Meldungsleiste** (unten in jeder Ansicht, auch im Vollbild-Chat): Ergebnisse
+  und Fehler mit Uhrzeit, die neueste oben. Sie behält die letzten 50 Meldungen
+  der geöffneten Seite, zählt Wiederholungen und lässt sich mit × leeren.
 - **Eigene Status-Kacheln (experimentell, neu in 0.3.0)**: zeigen den Zustand
   eigener lokaler Dienste mit Ampel und Antwortzeit (nur Anzeige). Siehe
   [Eigene Status-Kacheln](#eigene-status-kacheln-experimentell).
@@ -80,10 +85,10 @@ sind — Basalt, Strata, Open WebUI, SearXNG und OpenCode — anhand ihrer bekan
 Dateien und Ports (nur lesend).
 
 <p align="center">
-  <img src="../../docs/screenshots/sources-masked-version.png" alt="Seite Quellen mit Installationspfaden und maskierten Versionsangaben" width="700">
+  <img src="../../docs/screenshots/sources-masked-version.png" alt="Seite Quellen: die Liste der Quellen, bei Basalt sind die Pfade aufgeklappt" width="700">
 </p>
 <p align="center">
-  <sub><b>Quellen</b> — Installationspfade und Versionsangaben, in dieser Aufnahme maskiert</sub>
+  <sub><b>Quellen</b> — Reihenfolge, Sichtbarkeit und die einklappbaren Pfade je Quelle (Beispieldaten, auf Englisch)</sub>
 </p>
 
 - **Von jedem Admin-Gerät (auch vom Phone):** Quellen an- und ausschalten und die
@@ -110,10 +115,10 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden über die Karte
 ## Verlauf
 
 <p align="center">
-  <img src="../../docs/screenshots/history-de.png" alt="Tab Verlauf" width="640">
+  <img src="../../docs/screenshots/history.png" alt="Tab Verlauf" width="640">
 </p>
 <p align="center">
-  <sub><b>Verlauf</b> — Diagramme zu Temperatur, Aufnahme, Last und RAM/VRAM, Speed-Tests</sub>
+  <sub><b>Verlauf</b> — Diagramme zu Temperatur, Aufnahme, Last und RAM/VRAM, Speed-Tests (Bild auf Englisch)</sub>
 </p>
 
 - **Verlaufsgrafiken**: GPU-Temperatur, Aufnahme, Last und RAM/VRAM der letzten

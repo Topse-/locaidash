@@ -6,10 +6,10 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 ## Engines
 
 <p align="center">
-  <img src="../../docs/screenshots/engines.png" alt="Engines tab" width="640">
+  <img src="../../docs/screenshots/engines.png" alt="Engines on the Controls tab" width="640">
 </p>
 <p align="center">
-  <sub><b>Engines</b> — model picker, Basalt, added engines and Strata</sub>
+  <sub><b>Engines</b> — the lock, Basalt and Strata; added engines appear between them</sub>
 </p>
 
 - **Model picker**: lists the models in `C:\basalt\models`, shows an estimated
@@ -30,7 +30,7 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   A model that already runs is never replaced silently — stop Strata first.
   See also [Configuration](configuration.md).
 - **Hard lock**: only one engine may hold a model in VRAM. It can be switched
-  off for machines with enough VRAM (checkbox in the *Engines* tab or on the
+  off for machines with enough VRAM (checkbox on the *Controls* tab or on the
   *Sources* page, key `engine_exclusive`).
 - **Added AI engines (experimental, new in 0.3.0)**: add Ollama (also WSL
   Ollama), llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible
@@ -40,16 +40,17 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 ## Services
 
 <p align="center">
-  <img src="../../docs/screenshots/services.png" alt="Services tab" width="640">
+  <img src="../../docs/screenshots/services.png" alt="Services on the Controls tab" width="640">
 </p>
 <p align="center">
-  <sub><b>Services</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (desktop & terminal), power and backup</sub>
+  <sub><b>Services</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (desktop & terminal); each row offers the actions that fit its state</sub>
 </p>
 
 - **Services with traffic lights**: Open WebUI, SearXNG and OpenCode server —
   green (port open and HTTP answers), amber (port open, no proper answer),
-  grey (off) — each with start / restart / stop through the configured
-  scripts. SearXNG also has its own start button (new in 0.4.0): no restart
+  grey (off) — with start / restart / stop through the configured scripts. A row
+  shows only the actions that fit its state; while the state is unclear (amber)
+  all of them stay visible. SearXNG also has its own start button (new in 0.4.0): no restart
   needed when it is simply off.
 - **Fail-fast buttons (new in 0.4.0)**: a missing script is reported at once
   with a pointer to `templates/`; a script that exits early shows its exit
@@ -99,12 +100,12 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   not, and its entry warns that running sessions (assistant sessions
   included) end with it. WSL (when enabled) always stops along and is not
   part of the dialog. Afterwards the dashboard warns if VRAM is still in use.
-- **Power**: sleep, restart and shutdown (30 second delay, cancellable), each
-  with confirmation. The system block in the rail folds by its header
-  (19.12.) — the state is remembered per device.
-- **Wake-on-LAN hint**: locAIdash runs on the PC it controls, so it cannot
-  wake that PC; the dashboard shows a hint to use your router's Wake-on-LAN
-  function.
+- **Power**: sleep, restart and shutdown (30 second delay), each with
+  confirmation. While a countdown runs, a banner at the top offers *Cancel*. The
+  arrow below AI Full Stop folds the three buttons, the header folds the whole
+  system block — both states are remembered per device.
+- **Wake-on-LAN**: locAIdash runs on the PC it controls, so it cannot wake that
+  PC. Use your router's Wake-on-LAN function for that.
 
 ## Added AI engines (experimental)
 

@@ -10,25 +10,25 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
 [Phone und Zugang](access.md) · [Sicherheit](security.md)
 
 <p align="center">
-  <img src="../../docs/screenshots/chat.png" alt="Chat-Tab am PC: eine Frage, beantwortet auf Deutsch mit Pinyin und Tonangaben" width="700">
-  <img src="../../docs/screenshots/chat-phone-en.png" alt="Chat-Tab am Phone (englische Oberfläche): der volle Chat mit der verwischten Beispielantwort" width="300">
+  <img src="../../docs/screenshots/chat-en.png" alt="Chat-Tab am PC: eine Antwort mit Tabelle und Codeblock, darunter der Eingaberahmen mit den aktiven Optionen" width="700">
+  <img src="../../docs/screenshots/chat-phone-en.png" alt="Chat am Phone im Vollbild" width="300">
 </p>
 <p align="center">
-  <sub><b>Chat</b> — Antwort, Modus-Chips und Eingabe am PC</sub>
+  <sub><b>Chat</b> — Antworten, Eingabe und aktive Optionen am PC, Vollbild am Phone (Beispieldaten, auf Englisch)</sub>
   &nbsp;
-  <img src="../../docs/screenshots/chat-gear-phone.png" alt="Chat-Tab am Phone: das Zahnrad-Menü mit allen Einträgen" width="220">
+  <img src="../../docs/screenshots/chat-gear-phone-en.png" alt="Das Zahnrad-Menü des Chats am Phone" width="220">
 </p>
 <p align="center">
-  <sub><b>Zahnrad-Menü</b> — alle Einträge am Phone komplett sichtbar</sub>
+  <sub><b>Zahnrad-Menü</b> — oben die Modi, darunter die zugeklappten Gruppen</sub>
 </p>
 <p align="center">
-  <img src="../../docs/screenshots/chat-account-settings.png" alt="Chat- und Konto-Einstellungen im Zahnrad-Menü" width="700">
+  <img src="../../docs/screenshots/chat-account-settings.png" alt="Das Zahnrad-Menü des Chats am PC mit aufgeklappter Gruppe Basis" width="700">
 </p>
 <p align="center">
-  <sub><b>Konto-Einstellungen</b> — Chat- und Darstellungseinstellungen im selben Menü</sub>
+  <sub><b>Chat-Einstellungen</b> — dasselbe Menü am PC, <i>Basis</i> aufgeklappt</sub>
 </p>
 <p align="center">
-  <img src="../../docs/screenshots/chat-picker.png" alt="Datei-Wähler an der Chat-Eingabe: die abgelegten Dokumente des Chats für die nächste Nachricht" width="700">
+  <img src="../../docs/screenshots/chat-picker.png" alt="Datei-Wähler im Eingaberahmen: ein abgelegtes Dokument des Chats ist für die nächste Nachricht gewählt" width="700">
 </p>
 <p align="center">
   <sub><b>Datei-Wähler</b> — die abgelegten Dokumente des Chats direkt an der Eingabe</sub>
@@ -59,7 +59,7 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   Bausteine werden getrennt vom Nutzer installiert und stehen unter laxen
   Lizenzen (MIT/BSD); nichts wird mitgeliefert — siehe
   [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
-- **Kontext-Hinweis**: eine kleine Zeile über dem Eingabefeld zeigt die grobe
+- **Kontext-Hinweis**: eine kleine Zeile im Eingaberahmen zeigt die grobe
   Kontextgröße des offenen Chats (≈ Zeichen/4 Tokens + Nachrichtenzahl) — ein
   Richtwert, keine Messung.
 - **Zahnrad-Menü (⚙)**: neu aufgebaut (17.12.) — oben die Zeile *Modi* (siehe
@@ -75,8 +75,9 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   empfohlene Einstellung).
 - **Modi (Zahnrad)**: Schalter, die **pro Gerät** gemerkt werden (17.12.: ein
   Satz für das ganze Gerät statt pro Chat — zuletzt benutzt gewinnt; alte
-  Werte pro Chat werden einmal migriert) und als kleine Chips über dem
-  Eingabefeld erscheinen, solange sie aktiv sind:
+  Werte pro Chat werden einmal migriert) und, wenn sie die Antwort verändern,
+  als kleine Schilder im Eingaberahmen stehen, solange sie aktiv sind
+  (*Recherche*, *Ausführlich*, *CJK-Filter*, *Nur Bibliothek*, *Quellenangabe*):
   - „Recherche" gräbt in der Websuche tiefer: mehr Suchrunden, mehr Treffer als
     Kontext und Teilfragen statt einer einzelnen Suche. Sie hebt auch die
     Grenzen für die Volltexte an, die die Websuche aus dem Internet lädt:
@@ -141,7 +142,7 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   werden auf reine Hostnamen gekürzt (je höchstens 20). Öffnet der Admin den
   Chat-Tab, während SearXNG gestoppt ist, startet locAIdash es einmal pro
   Sitzung automatisch; ein kurzer Hinweis erscheint vorher.
-- **Auffrischen & Identität:** Ein kleines ⟳ über dem Websuche-Schalter lädt
+- **Auffrischen & Identität:** Ein kleines ⟳ neben dem Websuche-Schalter lädt
   den aktuellen Chat und die Chat-Liste neu — Nachrichten von einem anderen
   Gerät (Phone) erscheinen danach (laufende Antworten bleiben unberührt). Der
   Server hängt außerdem eine Runtime-Zeile mit dem aktiven Engine/Modell an,

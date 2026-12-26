@@ -10,25 +10,25 @@ Related pages: [Library](library.md) · [Services](services.md) ·
 [Phone and access](access.md) · [Security](security.md)
 
 <p align="center">
-  <img src="../../docs/screenshots/chat-en.png" alt="Chat tab on the PC (English interface): a German answer with the mode chips and the input below" width="700">
-  <img src="../../docs/screenshots/chat-phone-en.png" alt="Chat tab on the phone (English interface): the full chat with the blurred sample answer" width="300">
+  <img src="../../docs/screenshots/chat-en.png" alt="Chat tab on the PC: an answer with a table and a code block, the input frame with the active options below" width="700">
+  <img src="../../docs/screenshots/chat-phone-en.png" alt="Chat on the phone in full-screen view" width="300">
 </p>
 <p align="center">
-  <sub><b>Chat</b> — the answer, the mode chips and the input on the PC</sub>
+  <sub><b>Chat</b> — answers, input and active options on the PC, full screen on the phone (sample data)</sub>
   &nbsp;
-  <img src="../../docs/screenshots/chat-gear-phone-en.png" alt="Chat tab on the phone (English interface): the gear menu with all entries" width="220">
+  <img src="../../docs/screenshots/chat-gear-phone-en.png" alt="The chat's gear menu on the phone" width="220">
 </p>
 <p align="center">
-  <sub><b>Gear menu</b> — all entries fully visible on the phone</sub>
+  <sub><b>Gear menu</b> — modes on top, the groups folded</sub>
 </p>
 <p align="center">
-  <img src="../../docs/screenshots/chat-account-settings.png" alt="Chat and account settings in the gear menu" width="700">
+  <img src="../../docs/screenshots/chat-account-settings.png" alt="The chat's gear menu on the PC with the Basics group unfolded" width="700">
 </p>
 <p align="center">
-  <sub><b>Account settings</b> — chat and display settings in the same menu</sub>
+  <sub><b>Chat settings</b> — the same menu on the PC, <i>Basics</i> unfolded</sub>
 </p>
 <p align="center">
-  <img src="../../docs/screenshots/chat-picker.png" alt="File picker at the chat input (German interface in this shot): the chat's stored documents listed for the next message" width="700">
+  <img src="../../docs/screenshots/chat-picker.png" alt="File picker in the input frame: a stored document of the chat is chosen for the next message" width="700">
 </p>
 <p align="center">
   <sub><b>File picker</b> — the chat's stored documents, right at the input</sub>
@@ -55,7 +55,7 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   in `config.json`; off by default). All components are installed separately by
   the user under permissive licenses (MIT / BSD); nothing is bundled — see
   [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).
-- **Context hint**: a small line above the input shows the open chat's rough
+- **Context hint**: a small line inside the input frame shows the open chat's rough
   context size (≈ characters/4 tokens + message count) — a guideline, not an
   exact measure.
 - **Gear menu (⚙)**: redesigned (17.12.) — the *modes* row at the top (see
@@ -71,8 +71,9 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   recommended setting).
 - **Modes (gear)**: toggles remembered **per device** (17.12.: one set for the
   whole device instead of per chat — the last used state wins; the old per-chat
-  values are migrated once) and shown as small chips above the input while
-  active:
+  values are migrated once) and, if they change the answer, shown as small chips in
+  the input frame while active (*Research*, *Detailed*, *CJK filter*, *Library
+  only*, *Citations*):
   - *Research* digs deeper in the web search: more search rounds, more hits as
     context and sub-questions instead of a single query. It also raises the
     caps for the full texts the search downloads from the internet: 8 pages
@@ -134,7 +135,7 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   hostnames (up to 20 each). When an admin opens the chat tab while SearXNG is
   stopped, locAIdash starts it once per session automatically; a short hint
   appears before that.
-- **Refresh & identity**: a small ⟳ sign above the web-search toggle reloads
+- **Refresh & identity**: a small ⟳ sign next to the web-search toggle reloads
   the current chat and the chat list — messages written from another device
   (phone) appear after pressing it (a running answer is never touched). The
   server also appends a runtime line naming the active engine/model, so the

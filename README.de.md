@@ -72,19 +72,20 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 
 ## Screenshots
 
-Das Desktop-Dashboard auf einem Heim-PC: der Tab *Steuerung* mit der Engine-Sperre und Modellwahl.
-Das Hero (Ringe, aktuelles Modell, Dienst-Leiste) bleibt auf jedem Tab sichtbar.
-AI Full Stop und die Energie-Aktionen sitzen im System-Block (nur Admin), der
-sich per Kopf ein- und ausklappen lässt; die Sicherung lebt im ⚙-Menü.
-Die Oberfläche ist zweisprachig — der Button oben rechts stellt auf Englisch oder
-Deutsch um. Die Screenshots der übrigen Bereiche (Steuerung, Chat, Verlauf,
-Protokoll) stehen auf den passenden Themenseiten unten.
+Das Desktop-Dashboard mit dem Tab *Steuerung*: Engine-Sperre, Modellwahl und
+Dienste. Die linke Spalte (Ringe, aktuelles Modell, laufende Dienste,
+System-Block) bleibt auf jedem Tab sichtbar, ebenso die Meldungsleiste ganz
+unten. AI Full Stop und die Energie-Aktionen sieht nur der Admin; die Sicherung
+sitzt im ⚙-Menü. Die Oberfläche ist zweisprachig, umgeschaltet wird im ⚙-Menü.
+Die Screenshots zeigen die echte Oberfläche auf Englisch mit Beispieldaten, im
+Farbschema *Neon*. Weitere Bilder (Steuerung, Chat, Verlauf, Protokoll) stehen
+auf den passenden Themenseiten unten.
 
 <p align="center">
   <img src="docs/screenshots/desktop.png" alt="locAIdash Desktop-Dashboard, Tab Steuerung" width="900">
 </p>
 
-Auf dem Phone: das Dashboard-Bild unten ist neu, das Koppel-Bild eine ältere Aufnahme; das Gerätebild ganz unten ist neu:
+Auf dem Phone: das Dashboard und der Koppel-Code. Darunter die Gerätefreigabe am PC:
 
 <p align="center">
   <img src="docs/screenshots/phone.png" alt="locAIdash auf dem Phone" width="360">
@@ -93,21 +94,22 @@ Auf dem Phone: das Dashboard-Bild unten ist neu, das Koppel-Bild eine ältere Au
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/devices-de.png" alt="Gerätefreigabe am PC" width="700">
+  <img src="docs/screenshots/devices.png" alt="Gerätefreigabe am PC" width="700">
 </p>
 
 ## Funktionen
 
 Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
-bleibt: die Leistungs-Ringe, GPU-Temperatur und Aufnahme, das große aktuelle
-Modell samt Engine und eine Leiste der laufenden Dienste. Darunter ordnen
+bleibt: die Leistungs-Ringe mit GPU-Temperatur und Aufnahme, das aktuelle
+Modell und eine Leiste der laufenden Dienste. Daneben (am Phone darunter) ordnen
 **drei Tabs** den Rest an — **Steuerung (Engines + Dienste) · Chat ·
 Verlauf + Protokoll**. Der System-Block links (nur Admin) bündelt AI Full Stop
 und die Energie-Aktionen und lässt sich einklappen; die Sicherung sitzt im
-⚙-Menü. Jeder Bereich hat eine eigene Seite:
+⚙-Menü. Eine schmale Meldungsleiste am unteren Rand jeder Ansicht sammelt
+Ergebnisse und Fehler. Jeder Bereich hat eine eigene Seite:
 
-- **[Dashboard](docs/de/dashboard.md)** — Live-Ringe (VRAM + RAM, GPU + CPU),
-  Temperatur und Aufnahme, Verlaufs-Graphen, Speed-Test und Protokollansicht;
+- **[Dashboard](docs/de/dashboard.md)** — Live-Ringe (VRAM + RAM), GPU- und
+  CPU-Last, Temperatur und Aufnahme, Verlaufs-Graphen, Speed-Test und Protokollansicht;
   dazu eigene Status-Kacheln (experimentell) und die Einstellungsseite *Quellen*.
 - **[Engines und Dienste](docs/de/services.md)** — Basalt- und Strata-
   Modellverwaltung mit der Ein-Modell-Sperre, optionaler Strata-Modellwahl und
@@ -190,7 +192,8 @@ vertraulichen Daten senden.
 verwendet werden. Geänderte Versionen dürfen nicht als Original ausgegeben werden.
 
 Die Zusammensetzung des Projekts und Hinweise zu Dritten (kein mitgelieferter
-Fremdcode, Lizenzen der optionalen Integrationen) stehen in
+Fremdcode, eine mitgelieferte Schrift unter der SIL Open Font License, Lizenzen
+der optionalen Integrationen) stehen in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ### Haftung
@@ -204,11 +207,11 @@ Ausführung. Nutzung auf eigene Gefahr, nur im vertrauenswürdigen Heimnetz oder
 hinter dem eigenen VPN.
 
 ### Hinweis zu KI-Unterstützung
-Mit Unterstützung von Grok Bot erstellt. Große Teile dieses Projekts wurden mit Hilfe
-eines KI-Assistenten (Grok Bot) geschrieben. Das Logo wurde mit einem
-KI-Bildgenerator erstellt (Created with Grok Bot). Die letzten Fixes und Tests wurden
-mit OpenCode und dem Modell Qwen4 35B A3B (Basalt) gemacht. Der Code wurde vom
-Maintainer geprüft und getestet.
+Große Teile dieses Projekts (Code, Oberfläche, Tests und Dokumentation) sind mit
+Hilfe verschiedener KI-Assistenten entstanden. Der Maintainer entscheidet, was
+übernommen wird, prüft und testet die Änderungen und trägt die Verantwortung für
+das Ergebnis. Das Logo ist eine eigene Idee des Maintainers und wurde nach seinen
+Vorgaben mit einem KI-Bildgenerator erstellt (Created with Grok Bot).
 
 ### Marken
 Basalt, Strata, Open WebUI, SearXNG, OpenCode, Ollama, llama.cpp, llama-swap,

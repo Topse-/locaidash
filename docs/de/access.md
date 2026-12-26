@@ -12,7 +12,7 @@ Verwandte Seiten: [Sicherheit](security.md) · [Chat](chat.md) ·
 - **Rollen**: jedes gekoppelte Gerät ist *Admin* oder *Familie* (siehe
   [Rollen](#rollen)).
 - **QR-Kopplung**: die Seite `/devices` am PC zeigt einen QR-Code mit
-  Einmal-Link (Screenshot unten; das englische Bild steht im README).
+  Einmal-Link (Screenshot unten).
 - **Deutsch und Englisch**, je nach Browsersprache, mit Umschalter; auch für die
   Rückmeldungen von Aktionen.
 
@@ -29,10 +29,10 @@ Verwandte Seiten: [Sicherheit](security.md) · [Chat](chat.md) ·
    Phone nie.
 
 <p align="center">
-  <img src="../../docs/screenshots/devices-de.png" alt="Geräte-Seite am PC: QR-Kopplung links, das gekoppelte Gerät mit seiner Rolle darunter" width="700">
+  <img src="../../docs/screenshots/devices.png" alt="Geräte-Seite am PC: QR-Kopplung, eine wartende Anfrage und die gekoppelten Geräte mit ihren Rollen" width="700">
 </p>
 <p align="center">
-  <sub><b>Geräte koppeln</b> — der Einmal-QR-Link (hier verborgen) und das gekoppelte Gerät mit seiner Rolle</sub>
+  <sub><b>Geräte koppeln</b> — der Einmal-QR-Link (hier ein Beispiel), eine wartende Anfrage und die gekoppelten Geräte (Bild auf Englisch)</sub>
 </p>
 
 Die Freigabe funktioniert nur von einer Loopback-Verbindung am PC, ein Gerät im

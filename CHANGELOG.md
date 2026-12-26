@@ -4,8 +4,50 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Font choice in the ⚙ menu. The default font Jost is bundled as local woff2
+  subsets (SIL Open Font License 1.1, text in `ui/fonts/OFL.txt`); nothing is
+  loaded from the internet.
+- Message bar at the bottom of every view, also in the full-screen chat: results
+  and errors with the time, newest first, the last 50 per open page. It also
+  reports a lost and a restored connection to the dashboard.
+- Chat: *Library only* and *Citations* now show a chip while active, like
+  *Research*, *Detailed* and *CJK filter*.
+- Added AI engines and custom status tiles appear in the service strip while
+  they run.
+
+### Changed
+
+- Calmer interface: one frame around the page, flat surfaces, thin dividers. Red
+  is kept for AI Full Stop; stop buttons turn red on hover.
+- Services and engines show only the actions that fit their state. While the
+  state is unclear, all actions stay visible.
+- VRAM, RAM, GPU and CPU values are labelled; GPU temperature and power moved into
+  the rings.
+- The lock notice appears only while the lock is in effect.
+- Chat: answers without a box, quiet actions below them, and one frame for input,
+  tools, active options and context size.
+- History + Logs: compact range switch, one live GPU row, more room for the log.
+- Sources, Devices, sign-in and pairing pages use the same look and follow the
+  colour, shape and font chosen in the dashboard. Paths on the Sources page are
+  folded per source.
+- Sleep, restart and shut down can be folded; the state is remembered per device.
+- README and topic pages: new English screenshots with sample data.
+
+### Removed
+
+- The *Cancel (shutdown /a)* button in the system block. The countdown banner
+  still offers *Cancel*.
+- The help texts *What the actions do* and *Standby tip* in the system block.
+
 ### Fixed
 
+- Chat no longer says "No model loaded" while Strata serves a model.
+- History charts: the areas under the curves were black instead of tinted.
+- Printing a chat no longer prints the scan lines of the Neon theme.
+- The ⚙ menu opens next to its button on wide screens.
+- Devices page: the *Allow chat* checkbox had a wrong size.
 - OpenCode Phone start now prefers the current Strata runtime record
   (`*.ready.json`) and only falls back to native instance files, so it finds
   Strata on port 8081 instead of a stale instance port.

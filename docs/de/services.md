@@ -6,10 +6,10 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 ## Engines
 
 <p align="center">
-  <img src="../../docs/screenshots/engines-de.png" alt="Tab Engines" width="640">
+  <img src="../../docs/screenshots/engines.png" alt="Engines im Tab Steuerung" width="640">
 </p>
 <p align="center">
-  <sub><b>Engines</b> — Modellauswahl, Basalt, hinzugefügte Engines und Strata</sub>
+  <sub><b>Engines</b> — die Sperre, Basalt und Strata; hinzugefügte Engines stehen dazwischen (Bild auf Englisch)</sub>
 </p>
 
 - **Modellauswahl**: listet die Modelle in `C:\basalt\models`, zeigt den
@@ -32,7 +32,7 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   wird nie still ersetzt — dafür zuerst Strata stoppen. Siehe auch
   [Konfiguration](configuration.md).
 - **Harte Sperre**: nur eine Engine darf ein Modell im VRAM halten. Für Rechner
-  mit genug VRAM lässt sich die Sperre abschalten (Kästchen im Tab *Engines*
+  mit genug VRAM lässt sich die Sperre abschalten (Kästchen im Tab *Steuerung*
   oder auf der Seite *Quellen*, Schlüssel `engine_exclusive`).
 - **Hinzugefügte KI-Engines (experimentell, neu in 0.3.0)**: Ollama (auch WSL
   Ollama), llama.cpp-Server, llama-swap, LM Studio oder einen beliebigen
@@ -43,15 +43,17 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 ## Dienste
 
 <p align="center">
-  <img src="../../docs/screenshots/services-de.png" alt="Tab Dienste" width="640">
+  <img src="../../docs/screenshots/services.png" alt="Dienste im Tab Steuerung" width="640">
 </p>
 <p align="center">
-  <sub><b>Dienste</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (Desktop & Terminal), Energie und Sicherung</sub>
+  <sub><b>Dienste</b> — Open WebUI, SearXNG, OpenCode Phone, OpenCode PC (Desktop & Terminal); jede Zeile bietet die Aktionen, die zum Zustand passen (Bild auf Englisch)</sub>
 </p>
 
 - **Dienste mit Ampel**: Open WebUI, SearXNG und OpenCode-Server — grün (Port
   offen und HTTP antwortet), gelb (Port offen, keine richtige Antwort), grau
-  (aus) — jeweils mit Start / Neustart / Stopp über die konfigurierten Skripte.
+  (aus) — mit Start / Neustart / Stopp über die konfigurierten Skripte. Eine Zeile
+  zeigt nur die Aktionen, die zum Zustand passen; ist er unklar (gelb), bleiben
+  alle sichtbar.
   SearXNG hat zusätzlich einen eigenen Start-Knopf (neu in 0.4.0): kein
   Neustart nötig, wenn es einfach aus ist.
 - **Fail-fast-Knöpfe (neu in 0.4.0)**: ein fehlendes Skript wird sofort mit
@@ -104,13 +106,12 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   (auch Assistenten-Sessions) mit der App enden. WSL (falls aktiviert) stoppt
   immer mit und ist nicht im Dialog. Danach warnt das Dashboard, wenn noch
   VRAM belegt ist.
-- **Energie**: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf,
-  abbrechbar), jeweils mit Bestätigung. Der System-Block in der linken
-  Leiste lässt sich per Kopf ein- und ausklappen (19.12.) — der Zustand wird
-  pro Gerät gemerkt.
+- **Energie**: Standby, Neustart und Herunterfahren (30 Sekunden Vorlauf),
+  jeweils mit Bestätigung. Läuft ein Countdown, bietet ein Banner oben
+  *Abbrechen* an. Der Pfeil unter AI Full Stop klappt die drei Knöpfe ein, der
+  Kopf den ganzen System-Block — beides wird pro Gerät gemerkt.
 - Hinweis zu Wake-on-LAN: locAIdash läuft auf dem PC, den es steuert, und kann ihn
-  daher nicht aufwecken; das Dashboard zeigt einen Hinweis, die
-  Wake-on-LAN-Funktion deines Routers zu nutzen.
+  daher nicht aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.
 
 ## Hinzugefügte KI-Engines (experimentell)
 
