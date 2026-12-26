@@ -26,15 +26,15 @@ This program is free software under the GNU Affero General Public License v3 (se
 @font-face{font-family:"Jost";font-style:normal;font-weight:700;font-display:swap;src:url("/fonts/jost-700.woff2") format("woff2")}
 :root{--bg:#090b0d;--card:#12161a;--card2:#1a2026;--line:rgba(154,164,173,.14);--line2:rgba(255,255,255,.07);--text:#e6eaee;--muted:#9aa4ad;
 --cyan:#ff7a3d;--amber:#f2662b;--green:#a3b84b;--red:#d93a5b;--blue:#6e9cc9;--gpu:#e9c341;--cpu:#a3b84b;--acc-rgb:255,122,61;
---vram:#f2662b;--ram:#6e9cc9;--red-rgb:217,58,91;--green-rgb:163,184,75;--amber-rgb:242,102,43;--gpu-rgb:233,195,65;--r:3px;
---inner:radial-gradient(120% 70px at 50% 0%,rgba(255,255,255,.015),rgba(255,255,255,0) 55%),linear-gradient(180deg,#161d24 0%,#12181e 55%,#0f1418 100%);
---btn:linear-gradient(180deg,#10161c,#0c1116)}
+--vram:#f2662b;--ram:#6e9cc9;--red-rgb:217,58,91;--green-rgb:163,184,75;--amber-rgb:242,102,43;--gpu-rgb:233,195,65;--r:4px;--ri:4px;
+--inner:#171d23;--btn:#1f262d}
 /* Neon-Ringe zurueckhaltend (Topse, 17.12.): Gelb/Magenta raus, VRAM orange wie
    das Ember-Theme, GPU Graublau; Cyan (RAM) und Gruen (CPU) bleiben. */
 body[data-palette="neon"]{--bg:#030509;--card:#0a0f16;--card2:#0d141c;--line:rgba(0,229,255,.16);--line2:rgba(255,255,255,.09);--text:#e8fbff;--muted:#77879c;
 --cyan:#00e5ff;--amber:#ffc400;--green:#00ff9c;--red:#ff2e63;--blue:#00e5ff;--gpu:#6e9cc9;--cpu:#00ff9c;--acc-rgb:0,229,255;
---vram:#ff7a3d;--ram:#00e5ff;--red-rgb:255,46,99;--green-rgb:0,255,156;--amber-rgb:255,196,0;--gpu-rgb:110,156,201}
-body[data-shape="round"]{--r:14px}
+--vram:#ff7a3d;--ram:#00e5ff;--red-rgb:255,46,99;--green-rgb:0,255,156;--amber-rgb:255,196,0;--gpu-rgb:110,156,201;--inner:#0f161f;--btn:#16202b}
+body[data-shape="round"]{--r:14px;--ri:10px}
+html{color-scheme:dark;scrollbar-color:#2c3641 transparent}
 body[data-font="jost"]{font-family:"Jost",system-ui,-apple-system,"Segoe UI",sans-serif}
 body[data-font="roboto"]{font-family:"Roboto",system-ui,-apple-system,"Segoe UI",sans-serif}
 body[data-font="segoe"]{font-family:"Segoe UI",system-ui,-apple-system,sans-serif}
@@ -50,7 +50,6 @@ html,body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-sy
 /* Hintergrund ruhig (Topse, 19.12.): keine Vierecke/Karo, kein Farbschein -
    nur die eine dunkle Farbe aus --bg. */
 body{min-height:100vh}
-body[data-palette="neon"]::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:99;opacity:.14;background:repeating-linear-gradient(0deg,rgba(0,0,0,.5) 0 1px,transparent 1px 3px)}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(var(--acc-rgb),.45);outline-offset:2px}button,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}a{color:var(--cyan);text-decoration:none}
 [hidden]{display:none!important}
 /* Breite (Topse, 17.12.): bis 1099px fluide (die alte 440px-Kappe ließ links
@@ -62,9 +61,17 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 /* Layout (19.12., Topse): Desktop ab 1100px zweispaltig - links die Status-Leiste
    (300px), rechts Tabs + Inhalt. Darunter gestapelt wie vorher (Phone bleibt). */
 .layout{display:block}
-.rail{display:flex;flex-direction:column;gap:12px;margin-bottom:12px;min-width:0}
+.rail{display:flex;flex-direction:column;gap:0;margin-bottom:12px;min-width:0;padding:0 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
+/* 26.12. (Topse): ein Rahmen um die ganze Leiste - die Abschnitte darin haben keinen
+   eigenen Rahmen mehr, nur eine feine Trennlinie. */
+.rail .hbands,.rail .model-hero,.rail .sys-card{border:0;border-radius:0;background:none;padding:20px 0}
+.rail .model-hero{padding-bottom:14px}
+.rail .model-hero{border-top:1px solid var(--line)}
+.rail .svc-strip{padding-bottom:18px;gap:8px 12px}
+.rail .svc-item:not(.svc-more){padding:0;border:0;background:none}
+.rail .rail-sys{border-top:1px solid var(--line)}
 /* Leiste oben (19.12.): Brand + ⚙ klein rechts daneben */
-.brand{display:flex;align-items:center;gap:12px;min-width:0;padding:10px 4px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px;min-width:0;padding:14px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .brand-logo{width:34px;height:34px;border-radius:var(--r);display:block;flex:none;object-fit:cover}
 .brand h1{font-size:26px;font-weight:500;letter-spacing:.01em;line-height:1.05}
 .live{width:10px;height:10px;border-radius:50%;background:var(--green);box-shadow:none;flex:none}
@@ -72,47 +79,52 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .gear-sm{margin-left:auto;width:34px;height:34px;font-size:14px}
 /* Ringe (17.12.): Doppel-Ringe VRAM+RAM und GPU+CPU, dazu Temperatur und Watt.
    Ab 1100px wachsen sie in der Leiste auf 120px (Mockup 19.12.). */
-.hbands{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center;padding:14px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(180deg,var(--card),var(--card2))}
+.hbands{display:flex;gap:14px;align-items:center;flex-wrap:wrap;justify-content:center;padding:14px;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
 .hband{display:flex;flex-direction:column;align-items:center;gap:6px}
 .hband .rw{position:relative;width:74px;height:74px}
 .hband svg{width:100%;height:100%;display:block}
 .hband .ctr{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
 .hband .ctr b{font-size:18px;font-weight:300;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
-.hband .ctr span{font-size:8px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+.hband .ctr small{font-size:9px;color:var(--muted);margin-top:3px;font-variant-numeric:tabular-nums}
 .hband .cap{display:flex;flex-direction:column;gap:1px;align-items:center}
 /* 19.12.: feste Breiten, damit wechselnde Zahlen (z. B. 8 W -> 186 W) die Leiste
    nicht umspringen lassen - Legenden und Temp/Watt bleiben fest verankert.
    19.12. (2.): Temp haengt unter den RAM-Zahlen (links), Watt unter den
    Prozent-Zahlen (rechts) - kein eigener Block mehr in der Mitte. */
 .hband .cap .leg{min-width:80px;justify-content:center}
-.hband .cap .hstat{margin-top:3px}
-.hstat{font-size:11px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
-.hstat b{color:var(--text);font-weight:300;font-size:16px}
 .leg{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .leg i{width:7px;height:7px;border-radius:50%;flex:none}
 .leg b{color:var(--text);font-weight:300;font-size:14px}
-.model-hero{display:flex;flex-direction:column;gap:2px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:linear-gradient(180deg,var(--card),var(--card2))}
+/* 26.12.: Messwerte als beschriftete Zeilen - VRAM neben GPU, RAM neben CPU. */
+.hbands .hband{width:100%;max-width:320px}
+.hbands .cap{width:100%;display:grid;grid-template-columns:auto auto;justify-content:space-between;gap:6px 10px;margin-top:8px}
+.hbands .cap .leg{justify-content:flex-start;min-width:0;gap:5px;font-size:10px}
+.hbands .cap .leg b{font-size:13px;font-weight:400;letter-spacing:-.01em}
+.hbands .cap .lb{min-width:2.8em}
+.hbands .cap .leg:nth-child(even) b{margin-left:auto;min-width:4.2ch;text-align:right}
+.model-hero{display:flex;flex-direction:column;gap:2px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
 .model-name{font-size:16px;font-weight:400;letter-spacing:0;display:flex;align-items:center;gap:7px;min-width:0}
-.model-name .dot{width:9px;height:9px;border-radius:50%;background:var(--cyan);flex:none}
+.model-name .dot{width:9px;height:9px;border-radius:50%;background:var(--green);flex:none}
 .model-hero.idle .dot{background:#3a4450}
+.model-eng{font-size:12px;color:var(--muted);padding-left:16px}
 .model-name #modelName{min-width:0;word-break:break-word}
 /* Quellen-Leiste (19.12.): zweispaltiges Raster in der Leiste - aktive Dienste,
    max. 8 sichtbar, der Rest hinter "+N weitere anzeigen".
-   19.12. (2.): Platz fuer das volle Raster (4 Reihen zu 2) plus die "+N weiteren"
-   Zeile fest reserviert (min-height ~112px), damit der Block darunter (System/
-   Sicherung) beim Starten/Stoppen von Diensten nicht nach unten wandert. */
-.svc-strip{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;min-width:0;min-height:112px}
-.svc-item{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);min-width:0;padding:6px 8px;border:1px solid rgba(154,164,173,.07);border-radius:6px;background:var(--inner);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+   26.12. (Topse): kein reservierter Leerraum mehr (min-height:0), der Block
+   darunter rueckt nach. */
+.svc-strip{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;align-content:start;min-width:0;min-height:0}
+.svc-item{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);min-width:0;padding:6px 8px;border:1px solid rgba(154,164,173,.07);border-radius:var(--ri);background:var(--inner);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .svc-item .sd{width:6px;height:6px;border-radius:50%;flex:none;background:#3a4450}
 .svc-item .sd.on{background:var(--green)}
 .svc-item .sd.load{background:var(--amber);animation:pulse 1.6s ease-in-out infinite}
+.svc-item .sd.warn{background:var(--amber)}
+.svc-item .nm{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .svc-item b{color:var(--text);font-weight:650}
 .svc-more{grid-column:1/-1;justify-self:start;margin-top:4px;min-height:26px;padding:0 10px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--muted);font-size:11.5px;cursor:pointer}
 .svc-more:hover{border-color:rgba(var(--acc-rgb),.45);color:var(--text)}
 /* System + Sicherung unten in der Leiste (19.12.). Sichtbar auf allen Tabs
    (Topse, 19.12.: der Block darf auf Chat/Verlauf nicht fehlen). */
 .rail-sys{display:flex;flex-direction:column;gap:12px}
-.sys-card{border-color:rgba(var(--red-rgb),.3)}
 /* Vollbild-Chat (Topse, 17.12.): ein Schalter blendet Leiste, Reiter und Ueberschrift
    aus, der Chat fuellt den Bildschirm - auf Desktop wie am Phone. Esc oder der
    Schalter (dann X) beenden wieder. #msgWrap BLEIBT sichtbar: Sende-Fehler
@@ -121,10 +133,11 @@ body.chat-full .rail,body.chat-full #tabs,body.chat-full .banners{display:none}
 body.chat-full .layout{display:block}
 body.chat-full .app{max-width:none;padding:0;margin:0}
 body.chat-full #pane-chat .sec-h{display:none}
-body.chat-full #pane-chat{height:100dvh}
+body.chat-full #pane-chat{height:calc(100dvh - var(--msgH))}
 body.chat-full #pane-chat .card{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:0;border-left:0;border-right:0;padding:8px 10px 10px}
 body.chat-full .chatlog{max-height:none;flex:1;min-height:0}
 body.chat-full .chat-input-wrap{position:static}
+body.chat-full .foot{display:none}
 
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .fs{min-height:32px;padding:0 12px;border-radius:var(--r);font-size:12px;font-weight:750;letter-spacing:.02em;border:1px solid #8a4a54;background:#4a242c;color:#f0d0d4;flex:none}
@@ -132,7 +145,7 @@ body.chat-full .chat-input-wrap{position:static}
 .fs:disabled{opacity:.45;cursor:not-allowed}
 .gear{width:36px;height:36px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.05);font-size:17px;flex:none;display:flex;align-items:center;justify-content:center}
 .gear:hover{background:rgba(var(--acc-rgb),.12)}
-.card{background:radial-gradient(120% 110px at 50% 0%,rgba(255,255,255,.015),rgba(255,255,255,0) 55%),linear-gradient(180deg,var(--card) 0%,var(--card2) 100%);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:inset 0 1px 0 rgba(255,255,255,.02)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px}
 .banner{border-radius:var(--r);padding:10px 12px;margin-bottom:8px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px}
 .banner strong{display:block}.banner .txt{flex:1;min-width:200px}
 .b-warn{background:#2a1c12;border:1px solid #7a4a1a;border-left:3px solid var(--amber);color:#e9d3a8}.b-warn strong{color:var(--amber)}
@@ -140,7 +153,20 @@ body.chat-full .chat-input-wrap{position:static}
 .b-info{background:rgba(var(--acc-rgb),.08);border:1px solid rgba(var(--acc-rgb),.25);color:var(--text)}
 .arc{transition:stroke-dasharray .6s ease}
 .spark-svg{width:100%;height:28px;display:block}
-#msg{white-space:pre-line}
+/* Meldungsleiste (26.12., Topse): fester, schmaler Platz ganz unten - in allen Reitern und im
+   Vollbild-Chat. Neueste Meldung oben, aeltere per Scrollen. Hoehe: --msgH. */
+:root{--msgH:calc(44px + env(safe-area-inset-bottom))}
+.msgbar{position:sticky;bottom:0;z-index:5;display:flex;align-items:stretch;height:var(--msgH);padding-bottom:env(safe-area-inset-bottom);background:var(--card);border-top:1px solid var(--line)}
+.msg-list{flex:1;min-width:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:4px 16px;font-size:12px;line-height:18px;color:var(--muted)}
+.msg-row{display:flex;gap:8px;align-items:baseline}
+.msg-row time{flex:none;font-variant-numeric:tabular-nums;opacity:.75}
+.msg-row i{flex:none;width:6px;height:6px;border-radius:50%;background:#3a4450;position:relative;top:-1px}
+.msg-row span{min-width:0;white-space:pre-line;word-break:break-word}
+.msg-row.ok i{background:var(--green)}
+.msg-row.run i{background:var(--amber);animation:pulse 1.6s ease-in-out infinite}
+.msg-row.err i{background:var(--red)}.msg-row.err span{color:#ff8fa0}
+.msg-clear{flex:none;width:40px;color:var(--muted);font-size:15px}
+.msg-clear:hover{color:var(--text)}
 .tabs{display:flex;gap:8px;margin:10px 0 16px;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tab{flex:none;min-width:max-content;min-height:38px;padding:9px 16px;border-radius:999px;border:1px solid var(--line2);background:var(--btn);color:var(--muted);font-size:14px;font-weight:500;white-space:nowrap}
@@ -158,46 +184,66 @@ body.chat-full .chat-input-wrap{position:static}
 .chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#d7c4a0;margin:0 0 10px;padding:0 2px}
 .chk input{width:20px;min-height:20px;margin:0;flex:none}
 .chk input:disabled{opacity:.45}
-.engine{margin-bottom:12px;border:1px solid var(--line);border-radius:8px;padding:14px;background:var(--inner)}
+.engine{margin-bottom:12px;border:1px solid var(--line);border-radius:var(--ri);padding:14px;background:var(--inner)}
 .engine:last-child{margin-bottom:0}
 .engine-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}.engine-h h3{font-size:16px;font-weight:500}
 .pill{margin-left:auto;font-size:10px;letter-spacing:.1em;text-transform:uppercase;font-weight:800;padding:3px 8px;border-radius:99px;background:rgba(255,255,255,.06);color:var(--muted)}
 .pill.on{background:rgba(var(--green-rgb),.14);color:var(--green)}.pill.lockp{background:rgba(var(--amber-rgb),.14);color:var(--amber)}
-select.model-sel{width:100%;min-height:44px;border-radius:8px;background:var(--btn);border:1px solid var(--line2);padding:0 12px;margin-bottom:8px}
-.emodel{font-size:14px;color:var(--muted);background:var(--inner);border:1px solid rgba(154,164,173,.07);border-radius:8px;min-height:44px;display:flex;align-items:center;padding:0 12px;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:8px;font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:var(--btn);color:var(--text)}
+select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:var(--btn);border:1px solid var(--line2);padding:0 12px;margin-bottom:8px}
+.emodel{font-size:14px;color:var(--muted);border:1px solid var(--line2);border-radius:var(--ri);min-height:44px;display:flex;align-items:center;padding:0 12px;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:var(--ri);font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:var(--btn);color:var(--text)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 /* Knoppern zurueckhaltend (Topse, 17.12.): Gruen/Cyan entfallen, die Knoppern sehen wie .btn
    aus (dunkelgrau); Rot bleibt nur bei Stoppen. Klassen bleiben im Markup fuer spaeteren Umbau. */
 .btn-red{background:rgba(var(--red-rgb),.12);color:#ff8fa0;border-color:rgba(var(--red-rgb),.35)}
 .btn-warn{background:rgba(var(--amber-rgb),.12);color:var(--amber);border-color:rgba(var(--amber-rgb),.35)}
+/* 26.12.: Stoppen/Standby/Neustart ruhig, Farbe erst bei Hover oder Tastaturfokus.
+   Dauerhaft rot bleibt nur AI Full Stop; Dialoge und Chat behalten .btn-red. */
+#pane-steuerung .btn-red,.power-btns .btn-red,.power-btns .btn-warn{background:var(--btn);border-color:var(--line2)}
+#pane-steuerung .btn-red{color:var(--text)}
+#pane-steuerung .btn-red:focus-visible,.power-btns .btn-red:focus-visible{background:rgba(var(--red-rgb),.12);color:#ff8fa0;border-color:rgba(var(--red-rgb),.35)}
+@media (hover:hover){
+ .btn:hover:not(:disabled){border-color:rgba(var(--acc-rgb),.35)}
+ #pane-steuerung .btn-red:hover:not(:disabled),.power-btns .btn-red:hover:not(:disabled){background:rgba(var(--red-rgb),.12);color:#ff8fa0;border-color:rgba(var(--red-rgb),.35)}
+ .power-btns .btn-warn:hover:not(:disabled){background:rgba(var(--amber-rgb),.12);border-color:rgba(var(--amber-rgb),.35)}
+}
+/* 26.12.: nur sinnvolle Aktionen. data-run setzt renderS (setRun): "on"/"off" sind sicher,
+   "mid" (startet, antwortet nicht, unklar) zeigt weiterhin alles. */
+[data-run="off"] [data-act$="_stop"],[data-run="off"] [data-act$="_restart"],[data-run="off"] [data-act="opencode_phone_login"],
+[data-run="on"] [data-act$="_start"],[data-run="on"] #ocDeskProject{display:none}
 .btn-row{display:flex;gap:8px}.btn-row .btn{flex:1}
 .btn.sm{min-height:40px;font-size:13px;padding:0 10px}
 /* Dienste rechts untereinander (Topse, 26.12.). */
-.svc-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid rgba(154,164,173,.07);border-radius:8px;background:var(--inner);min-height:48px;flex-wrap:wrap;align-content:flex-start;margin-bottom:10px}
+.svc-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid rgba(154,164,173,.07);border-radius:var(--ri);background:var(--inner);min-height:48px;flex-wrap:wrap;align-content:flex-start;margin-bottom:10px}
 .svc-row:last-child{margin-bottom:0}
 .svc-row .name{flex:1;min-width:110px;font-weight:500}.svc-row .name small{display:block;font-weight:400;font-size:13px;color:var(--muted)}
 .svc-row .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-.svc-row .acts select{min-height:40px;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);padding:0 8px}
+.svc-row .acts select{min-height:40px;border-radius:var(--ri);background:var(--btn);border:1px solid var(--line2);padding:0 8px}
 .led{width:8px;height:8px;border-radius:50%;flex:none;background:#3a4450}.led.on{background:var(--green);box-shadow:none}
 .led.amber{background:var(--amber)}.svc-row .led{width:12px;height:12px}
 /* System-Block in der Leiste (19.12.): Volldrive-Knopf oben, dann die Aktionen
    untereinander - auf 300px war die 3er-Reihe zu eng. */
+.pw-fold>summary{display:flex;align-items:center;justify-content:center;min-height:36px;font-size:14px;color:var(--muted);cursor:pointer;list-style:none;-webkit-user-select:none;user-select:none}
+.pw-fold>summary::-webkit-details-marker{display:none}
+/* 26.12. (Topse): ohne Beschriftung, nur der Pfeil; Name steht in title/aria-label */
+.pw-fold>summary::after{content:"";width:9px;height:9px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .15s}
+.pw-fold[open]>summary::after{transform:translateY(2px) rotate(225deg)}
+.pw-fold>summary:hover{color:var(--text)}
+.pw-fold>summary:focus-visible{outline:2px solid rgba(var(--acc-rgb),.45);outline-offset:2px}
 .power-btns{display:grid;grid-template-columns:1fr;gap:6px}
 .power-btns .btn{flex-direction:column;min-height:48px;gap:2px;font-size:13px;white-space:normal;text-align:center}
 .power-btns .btn small{font-weight:500;font-size:10px;color:var(--muted)}
 .rail-sys .fs{width:100%;min-height:40px;margin-bottom:8px}
-.logs{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px;line-height:1.5;color:var(--text);background:linear-gradient(180deg,#0b1014,#080c0f);border-radius:8px;padding:12px;border:1px solid var(--line);max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.logs{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px;line-height:1.5;color:var(--text);background:linear-gradient(180deg,#0b1014,#080c0f);border-radius:var(--ri);padding:12px;border:1px solid var(--line);max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .logs div{padding:3px 0;border-bottom:1px solid rgba(154,164,173,.07)}
 .logs div:last-child{border-bottom:0}
-.logbar{display:flex;gap:8px;margin-bottom:12px}.logbar select{flex:1;min-height:40px;border-radius:8px;background:var(--btn);border:1px solid var(--line2);padding:0 10px;min-width:0}
+.logbar{display:flex;gap:8px;margin-bottom:12px}.logbar select{flex:1;min-height:40px;border-radius:var(--ri);background:var(--btn);border:1px solid var(--line2);padding:0 10px;min-width:0}
 .last{font-size:12px;color:var(--muted);margin-bottom:8px;white-space:pre-line}
 .ca-dl{margin-top:12px;padding-top:12px;border-top:1px solid var(--line2)}
 .ca-dl p{font-size:12px;color:var(--muted);margin-bottom:8px;line-height:1.5}
 .busy{display:inline-block;width:12px;height:12px;border:2px solid rgba(255,255,255,.2);border-top-color:var(--cyan);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px;margin-right:6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 .foot{font-size:10px;color:var(--muted);text-align:center;margin-top:10px}
-.wol{font-size:11px;color:var(--muted);margin-top:10px;line-height:1.5}.wol strong{color:var(--text)}
 .dlg-wrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:16px}
 .dlg{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
 .dlg h3{font-size:15px;margin-bottom:6px}
@@ -226,7 +272,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:8px;background:var(--b
 .vbar i{display:block;height:100%}#pickUsed{background:#3a4450}#pickNeed{background:var(--cyan)}#pickNeed.bad{background:var(--amber)}
 .rng{display:flex;gap:8px;margin-bottom:14px}.rng .btn{flex:1;min-height:34px}.rng .btn.on{background:var(--inner);border-color:var(--line);color:var(--text)}
 .charts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.chart{background:var(--inner);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+.chart{background:var(--inner);border:1px solid var(--line);border-radius:var(--ri);padding:12px;min-width:0}
 .chart svg{width:100%;height:44px;display:block;margin-top:8px}
 .ch-h{display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:500;color:var(--text);white-space:nowrap}
 .ch-h b{color:var(--text);font-weight:300;font-size:18px;font-variant-numeric:tabular-nums}
@@ -258,7 +304,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:8px;background:var(--b
 .cmsg .cprog{font-size:12px;color:var(--muted);margin-bottom:6px;animation:cprogPulse 1.6s ease-in-out infinite}
 @keyframes cprogPulse{0%,100%{opacity:.5}50%{opacity:1}}
 .cmsg code{font-family:ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:12.5px;background:rgba(0,0,0,.3);border-radius:4px;padding:1px 4px}
-.cmsg pre{background:rgba(0,0,0,.3);border:1px solid var(--line2);border-radius:8px;padding:8px;overflow-x:auto;margin:6px 0}
+.cmsg pre{background:rgba(0,0,0,.3);border:1px solid var(--line2);border-radius:var(--ri);padding:8px;overflow-x:auto;margin:6px 0}
 .cmsg pre code{background:none;padding:0}
 /* Markdown-Ausbau (15.12.): Tabellen, Zitate, Kopieren am Code-Block, Kontext-Anzeige, Drop */
 .codewrap{position:relative}
@@ -272,14 +318,14 @@ select.model-sel{width:100%;min-height:44px;border-radius:8px;background:var(--b
 .cmsg blockquote.md-quote{border-left:3px solid rgba(var(--acc-rgb),.5);margin:6px 0;padding:2px 10px;color:var(--muted)}
 .cmsg blockquote.md-quote p{margin:2px 0}
 .chat-ctx{font-size:11.5px;color:var(--muted);padding:0 2px 4px}
-.chat-input-wrap.drag{outline:2px dashed var(--cyan);outline-offset:-2px;border-radius:8px}
+.chat-input-wrap.drag{outline:2px dashed var(--cyan);outline-offset:-2px;border-radius:var(--ri)}
 .cmsg ul,.cmsg ol{padding-left:20px;margin:4px 0}
 .cmsg p{margin:4px 0}
 .cmsg h3,.cmsg h4,.cmsg h5{font-size:14px;margin:6px 0 2px}
-.cmsg img{max-width:100%;border-radius:8px;margin-top:4px}
+.cmsg img{max-width:100%;border-radius:var(--ri);margin-top:4px}
 .marker-line{align-self:center;font-size:11px;color:var(--muted);border:1px dashed var(--line2);border-radius:99px;padding:3px 10px;margin:2px 0;text-align:center}
 .ws-note{align-self:center;font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:99px;padding:3px 10px;text-align:center}
-.ws-sources{align-self:flex-start;font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:8px;padding:4px 10px;margin:2px 0;max-width:100%;word-break:break-word}
+.ws-sources{align-self:flex-start;font-size:11px;color:var(--muted);border:1px solid var(--line2);border-radius:var(--ri);padding:4px 10px;margin:2px 0;max-width:100%;word-break:break-word}
 .ws-sources summary{cursor:pointer;font-weight:650;color:var(--text)}
 .ws-sources[open] summary{margin-bottom:2px}
 .ws-sources a{display:block;color:var(--cyan)}
@@ -409,9 +455,51 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
 .chat-temp-val{min-width:44px;text-align:right;font-weight:650;font-variant-numeric:tabular-nums}
 .chat-empty{display:flex;flex-direction:column;gap:10px;align-items:center;text-align:center;color:var(--muted);padding:20px 8px}
 .print-title{font-size:17px;font-weight:750;margin:2px 0 8px}
+/* Chat ruhiger (26.12., Topse): Antworten ohne Kasten, nur die eigene Frage bleibt eine Blase;
+   Knoepfe unter der Antwort klein; Eingabe, Werkzeuge und Kontext in einem gemeinsamen Rahmen. */
+#pane-chat .sec-h:has(#chatPill[hidden]){display:none}
+#pane-chat .chat-sel-row{padding-bottom:12px;border-bottom:1px solid var(--line2);margin-bottom:12px}
+.chat-tab{border-color:transparent;background:none;font-weight:500}
+.chat-tab:hover{color:var(--text)}
+.chat-tab.on{background:var(--inner);border-color:var(--line)}
+.chat-sel-row>.btn,.chat-sel-row>.gear-wrap>.btn{min-height:36px;background:none;border-color:transparent;color:var(--muted)}
+.chat-sel-row>.btn:hover:not(:disabled),.chat-sel-row>.gear-wrap>.btn:hover{background:var(--inner);color:var(--text)}
+.chat-sel-row>#chatDel:hover:not(:disabled),.chat-sel-row>#chatDel:focus-visible{background:rgba(var(--red-rgb),.12);color:#ff8fa0}
+.chatlog{gap:16px;padding:2px 4px}
+.chat-fold{gap:16px}
+.cmsg{font-size:15px;line-height:1.55}
+.cmsg.user{max-width:80%;padding:8px 12px;background:rgba(var(--acc-rgb),.08);border-color:rgba(var(--acc-rgb),.18)}
+.cmsg.assistant{align-self:stretch;max-width:none;background:none;border:0;padding:0}
+.cmsg .who{font-size:11px;letter-spacing:0;text-transform:none}
+.cmsg.assistant .who .copy-btn{margin-left:0}
+.cmsg pre,.cmsg table.md-table th{background:var(--inner)}
+.cmsg .chat-acts{gap:4px;margin-left:-8px}
+.cmsg .chat-acts .btn{flex:none;min-height:28px;padding:0 8px;font-size:12px;font-weight:400;background:none;border-color:transparent;color:var(--muted)}
+.cmsg .chat-acts .btn:hover:not(:disabled){background:var(--inner);color:var(--text)}
+.chatlog>.ws-sources,.chat-fold>.ws-sources{border:0;padding:0;margin-top:-10px;font-size:12px}
+.chatlog>.ws-sources summary,.chat-fold>.ws-sources summary{color:var(--muted);font-weight:400}
+.chat-regen-row{margin:-12px 0 0 -8px}
+.chat-folge-row .chat-folge-chip,.chat-suggest .cs-chip{background:none;border-color:var(--line);font-weight:400}
+.chat-input-wrap{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:8px;border:1px solid var(--line);border-radius:var(--ri);background:var(--inner)}
+.chat-input-wrap:focus-within{border-color:rgba(var(--acc-rgb),.4)}
+.chat-input-wrap .chat-ac-wrap{flex:1 0 100%;min-width:0}
+.chat-input-wrap .chat-actions-row{margin-top:0}
+.chat-input-wrap .chat-ctx{order:3;margin-left:auto;padding:0 4px}
+.chat-input-row textarea{background:none;border-color:transparent;padding:10px 8px}
+.chat-input-row textarea:focus{outline:none}
+.chat-input-wrap .chat-actions-row .btn{min-height:34px;background:none;border-color:transparent;color:var(--muted)}
+.chat-input-wrap .chat-actions-row .btn:hover:not(:disabled){color:var(--cyan)}
+.chat-input-wrap .chat-actions-row .chat-mic.rec{color:#ff5d5d;border-color:#ff5d5d}
+.chat-actions-row .chk{color:var(--muted)}
+#pane-chat .card>.banner{margin:8px 0 0}
+@media (max-width:1099px){body:not(.chat-full) .chat-input-wrap{bottom:var(--msgH)}}
+@media (max-width:700px){.chat-sel-row>.btn,.chat-sel-row>.gear-wrap>.btn{padding:0 5px;font-size:12px}.chat-tabs{flex-basis:60px;min-width:60px}.cmsg.user{max-width:90%}}
+/* Vollbild auf breiten Schirmen: Lesespalte statt Zeilen ueber den ganzen Monitor */
+body.chat-full .chatlog{padding-inline:max(4px,calc((100% - 860px)/2))}
+body.chat-full .chat-input-wrap{width:100%;max-width:860px;margin-inline:auto}
 /* print view: the "Drucken" button adds .printing-chat to <body>, then only the chat text prints (light theme) */
 @media print{
-  body.printing-chat .rail,body.printing-chat .banners,body.printing-chat .tabs,body.printing-chat .foot,body.printing-chat #msg{display:none!important}
+  body.printing-chat .rail,body.printing-chat .banners,body.printing-chat .tabs,body.printing-chat .foot,body.printing-chat #msgWrap{display:none!important}
   body.printing-chat .layout{display:block}
   body.printing-chat #pane-chat .sec-h,body.printing-chat #pane-chat .chat-sel-row,body.printing-chat #pane-chat .chat-stats,body.printing-chat #pane-chat .chat-acts,body.printing-chat #pane-chat .chat-acts,body.printing-chat #pane-chat .chat-regen-row,body.printing-chat #pane-chat .chat-folge-row,body.printing-chat #pane-chat .chat-input-wrap,body.printing-chat #pane-chat #chatSys,body.printing-chat #pane-chat #chatSysDefBox,body.printing-chat #pane-chat .chat-doc-chip,body.printing-chat #pane-chat #chatWebHint,body.printing-chat #pane-chat .chat-empty{display:none!important}
   body.printing-chat{background:#fff}
@@ -432,18 +520,24 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
   body.printing-chat .ws-sources{color:#333c46;border-color:#c6ced8}
   body.printing-chat .ws-sources summary{color:#333c46}
   body.printing-chat .chat-sum-note{color:#333c46;background:#f2f6f5}
+  body.printing-chat .cmsg table.md-table th{background:#eef1f4}
+  body.printing-chat .cmsg table.md-table th,body.printing-chat .cmsg table.md-table td{border-color:#c6ced8}
+  body.printing-chat .cmsg.assistant{padding:8px 10px}
+  body.printing-chat:not(.chat-full) .layout{border:0;background:#fff;overflow:visible}
+  body.printing-chat:not(.chat-full) .main{border:0;padding:0}
 }
-@media (min-width:1100px){
+@media screen and (min-width:1100px){
  .app{max-width:1080px}
  .tab{flex:none}
  .foot{display:none}
  /* 19.12. Umbau: linke Status-Leiste (300px, sticky) + Inhalt rechts. */
  .layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
- .rail{position:sticky;top:8px;margin-bottom:0;max-height:calc(100vh - 16px);overflow-y:auto;scrollbar-width:thin}
- .hband .rw{width:120px;height:120px}
+ .rail{position:sticky;top:8px;margin-bottom:0;max-height:calc(100vh - 28px - var(--msgH));
+  /* 26.12.: Mindesthoehe, damit --paneH (rechte Panne) die Dienste nicht abschneidet */
+  min-height:min(calc(100vh - 28px - var(--msgH)),930px);overflow-y:auto;scrollbar-width:thin}
+ .hband .rw{width:140px;height:140px}
  .hband .ctr b{font-size:26px}
- .hband .cap .leg b{font-size:17px}
- .hband .ctr span{font-size:9px}
+ .hband .ctr small{font-size:12px;margin-top:4px}
  /* 19.12.: rechte Panne an der Unterkante der linken Leiste festgemacht (Topse):
     --paneH (Leistenhoehe abzueglich Tab-Leiste) kommt vom Skript, die Panne
     faellt nicht mehr hoch/runter. Steuerung: letztes Kaertchen fuellt den
@@ -460,6 +554,18 @@ mark{background:rgba(var(--acc-rgb),.35);color:inherit;border-radius:3px;padding
  #pane-chat{height:var(--paneH,auto);overflow-y:auto;scrollbar-width:thin}
  #pane-chat>.card{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
  #pane-chat .chatlog{max-height:none;flex:1 1 auto;min-height:120px}
+ /* 26.12. (Topse): ein Aussenrahmen um alles. Leiste und Inhalt trennt nur eine feine
+    Linie, die grossen Karten rechts werden zu Abschnitten. Der Vollbild-Chat bleibt
+    aussen vor; auf dem Phone behalten Leiste und Karten ihre eigenen Rahmen. */
+ body:not(.chat-full) .layout{gap:0;border:1px solid var(--line);border-radius:var(--r);background:var(--card);overflow:clip}
+ body:not(.chat-full) .msgbar{grid-column:1/-1;position:static}
+ body:not(.chat-full) .rail{border:0;border-radius:0;background:none;top:0}
+ body:not(.chat-full) .main{min-width:0;align-self:stretch;border-left:1px solid var(--line);padding:0 16px}
+ body:not(.chat-full) .main .tabs{margin:0 -16px;padding:12px 16px;border-bottom:1px solid var(--line)}
+ body:not(.chat-full) .main .banner{margin-top:8px}
+ body:not(.chat-full) .main>.pane{gap:0;margin-right:-16px;padding-right:16px}
+ body:not(.chat-full) .main>.pane>.card{border:0;border-radius:0;background:none;padding:16px 0}
+ body:not(.chat-full) .main>.pane>.card+.card{border-top:1px solid var(--line)}
 }
 /* Display menu (16.12.): theme switch for palette (Ember/Neon) and shape (sharp/round).
    19.12.: the gear sits top-left in the rail now, so the menu anchors to the left too. */
@@ -482,6 +588,77 @@ a.menu-item{text-decoration:none}
 .menu .bk-item .bk-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .menu .bk-item .bk-stat{font-size:11.5px;font-weight:500;color:var(--muted);white-space:pre-line;font-variant-numeric:tabular-nums}
 .menu .menu-item:disabled{opacity:.55}
+/* Menues und Dialoge ruhiger (26.12., Topse): flache Zeilen mit Hover statt einzelner Kaesten,
+   gleiche Kaestchen ueberall, Trennlinien zwischen den Gruppen. */
+input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk input{accent-color:color-mix(in srgb,var(--cyan) 55%,#24323c)}
+.chk{color:var(--text)}
+.menu{width:280px;max-height:calc(100dvh - 72px);overflow-y:auto;scrollbar-width:thin;padding:14px}
+.menu .grp{margin:0;padding:12px 0;border-top:1px solid var(--line2)}
+.menu .grp:first-of-type{border-top:0;padding-top:0}
+.menu .grp:last-child{padding-bottom:0}
+.menu h4,.gear-menu .gear-sec{font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}
+.menu .menu-list{gap:0;margin:0 -8px}
+.menu .menu-item{width:100%;min-height:36px;padding:0 8px;border:0;border-radius:var(--ri);background:none;font-weight:400}
+.menu .menu-item:hover:not(:disabled){background:var(--inner)}
+.menu .menu-item.bk-item{padding:8px}
+.menu .menu-check{display:flex;min-height:36px;margin:0;padding:0 8px;cursor:pointer}
+.menu .menu-check input,.gear-menu .gear-chk input{width:16px;height:16px;min-height:0}
+.menu .seg{gap:0;border:1px solid var(--line2);border-radius:var(--ri);overflow:hidden}
+.menu .seg button{border:0;border-radius:0;background:none;font-weight:400}
+.menu .seg button.on{background:var(--btn);color:var(--text)}
+.menu .font-select{background:var(--btn);border-radius:var(--ri);min-height:36px;font-weight:400}
+.gear-menu{width:280px;max-width:calc(100vw - 40px);padding:12px;gap:0;scrollbar-width:thin}
+.gear-menu .gear-sec{margin:0 0 4px}
+.gear-menu .gear-modes{display:grid;grid-template-columns:1fr 1fr;gap:0;max-width:none;margin:0 -8px 8px}
+.gear-menu .gear-chk{display:flex;min-height:32px;padding:0 8px;cursor:pointer}
+.gear-menu #chatRagOnlyRow,.gear-menu #chatQuellenRow{grid-column:1/-1}
+.gear-menu details.gear-fold{border-top:1px solid var(--line2)}
+.gear-menu details.gear-fold>summary,.gear-menu details.gear-fold>summary:hover{min-height:38px;padding:0;border:0;background:none;font-weight:400}
+.gear-menu details.gear-fold>summary:hover .fold-label{color:var(--cyan)}
+.gear-menu details.gear-fold .fold-status{margin-left:auto}
+.gear-menu details.gear-fold .fold-inner{gap:0;padding:0 0 8px}
+.gear-menu .sep{margin:0 0 6px}
+.gear-menu .btn{justify-content:flex-start;width:calc(100% + 16px);min-height:34px;margin:0 -8px;padding:0 8px;border:0;background:none;font-weight:400}
+.gear-menu .fold-inner .btn{padding-left:20px;color:var(--muted)}
+.gear-menu .btn:hover:not(:disabled){background:var(--inner);color:var(--text)}
+.dlg{padding:18px}
+.dlg h3{font-size:16px;font-weight:500;margin-bottom:10px}
+.dlg-btns{margin-top:16px}
+.dlg-btns .btn-cyan{border-color:rgba(var(--acc-rgb),.45)}
+.dlg-row input{width:16px;height:16px}
+.dlg-row b{font-weight:500}
+.dlg .cmore-item,.dlg .mem-item{background:var(--inner);border-color:transparent}
+.dlg .cmore-item:hover,.dlg .cmore-item.on{border-color:rgba(var(--acc-rgb),.35)}
+.mem-item .btn{min-height:32px;font-weight:400;font-size:12px}
+.mem-item .btn-red:not(:hover):not(:focus-visible),.rag-row .btn-red:not(:hover):not(:focus-visible){background:var(--btn);border-color:var(--line2);color:var(--text)}
+/* angekreuzte Zusatz-Optionen stehen mit im Eingaberahmen neben der Websuche */
+.chat-input-wrap .chat-mode-chips{margin:0;gap:4px 6px}
+.chat-input-wrap .mode-chip{font-size:11.5px;font-weight:400;color:var(--text);border-color:rgba(var(--acc-rgb),.35);padding:2px 9px}
+/* Verlauf + Protokoll (26.12., Topse): Zeitraum als kleiner Schalter im Kopf, Live-Kurve als
+   schmale Zeile statt eigener Karte, Log-Auswahl neben der Ueberschrift. */
+#pane-history .sec-h{align-items:center;flex-wrap:wrap;min-height:34px}
+.rng{gap:0;margin:0 0 0 auto;border:1px solid var(--line2);border-radius:var(--ri);overflow:hidden}
+.rng .btn{flex:none;min-height:30px;padding:0 12px;border:0;border-radius:0;background:none;color:var(--muted);font-size:12px;font-weight:400}
+.rng .btn.on{background:var(--btn);color:var(--text)}
+.chart{padding:10px 12px}
+.chart svg{height:52px}
+.ch-h{align-items:baseline;font-weight:400;color:var(--muted)}
+.ch-h b{font-size:16px;font-weight:400}
+.ch-h small{font-size:12px;color:var(--muted);margin-right:10px}
+.ch-leg{display:inline-flex;align-items:center;gap:6px}
+.ch-leg i{width:7px;height:7px;border-radius:50%}.ch-leg i+i,.ch-leg i:nth-of-type(2){margin-left:6px}
+.ch-x{font-size:11px}
+.sp-h{margin-top:0;padding-top:10px;min-height:44px;font-weight:400;font-size:13px;color:var(--muted)}
+.ch-x+.sp-h{margin-top:12px;border-top:1px solid var(--line2)}
+.sp-h>span{flex:none;min-width:104px}
+.sp-h .btn{min-height:32px;font-size:12px;font-weight:400}
+.sp-list{margin-top:4px}.sp-list div{border-top:0;padding:2px 0}.sp-list b{color:var(--text);font-weight:400}
+.log-h{gap:8px 16px}
+@media (max-width:700px){.ch-h{flex-wrap:wrap;gap:2px 6px}.ch-h b{flex:1 0 100%}.ch-h small{float:right;margin:3px 0 0}.sp-h>span{min-width:92px}}
+.logbar{flex:1;min-width:220px;max-width:420px;margin:0 0 0 auto}
+.logbar select{min-height:34px;border-radius:var(--ri);font-size:13px}
+.logbar .btn{min-height:34px;font-size:12px;font-weight:400}
+.logs{background:var(--inner);font-size:12.5px;line-height:1.6;scrollbar-width:thin}
 </style>
 </head>
 <body>
@@ -510,18 +687,19 @@ a.menu-item{text-decoration:none}
               <circle cx="60" cy="60" r="38" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="3"/>
               <circle class="arc" id="arcRam" cx="60" cy="60" r="38" fill="none" stroke="var(--ram)" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 60 60)"/>
             </svg>
+            <div class="ctr"><b><span id="mTemp">–</span>°</b><small><span id="mPow">–</span> W</small></div>
           </div>
           <div class="cap">
-            <span class="leg"><i style="background:var(--vram)"></i><b id="lVram">–</b></span>
-            <span class="leg"><i style="background:var(--ram)"></i><b id="lRam">–</b></span>
-            <span class="leg"><i style="background:var(--gpu)"></i><b id="lGpu">–</b></span>
-            <span class="leg"><i style="background:var(--cpu)"></i><b id="lCpu">–</b></span>
-            <span class="hstat"><b id="mTemp">–</b> °C · <b id="mPow">–</b> W</span>
+            <span class="leg"><i style="background:var(--vram)"></i><span class="lb">VRAM</span><b id="lVram">–</b></span>
+            <span class="leg"><i style="background:var(--gpu)"></i><span class="lb">GPU</span><b id="lGpu">–</b></span>
+            <span class="leg"><i style="background:var(--ram)"></i><span class="lb">RAM</span><b id="lRam">–</b></span>
+            <span class="leg"><i style="background:var(--cpu)"></i><span class="lb">CPU</span><b id="lCpu">–</b></span>
           </div>
         </div>
       </div>
       <div class="model-hero idle" id="modelCard">
         <div class="model-name"><span class="dot"></span><span id="modelName">–</span><span class="pill lockp" id="roleTag" hidden data-i18n="role_family">Familie</span></div>
+        <div class="model-eng" id="modelEng" hidden></div>
       </div>
       <div class="svc-strip" id="svcStrip">
         <span class="svc-item" id="itBasalt"><i class="sd" id="sdBasalt"></i><b>Basalt</b></span>
@@ -549,22 +727,14 @@ a.menu-item{text-decoration:none}
       </div>
       <div id="sysBody">
         <button class="fs" type="button" data-act="stop_all" data-dlg="fsDlg" data-i18n-title="stop_hint">AI Full Stop</button>
-        <details class="help-fold">
-          <summary data-i18n="fold_power">Was die Aktionen tun</summary>
-          <p data-i18n="power_txt">Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.</p>
-        </details>
+        <details class="pw-fold" id="pwFold" open>
+        <summary data-i18n-title="power_fold"></summary>
         <div class="power-btns">
           <button class="btn btn-warn" type="button" data-act="power_standby" data-confirm="c_standby"><span data-i18n="standby">Standby</span><small data-i18n="sd_delay">in 30 s</small></button>
           <button class="btn btn-red" type="button" data-act="power_restart" data-confirm="c_restart"><span data-i18n="reboot">Neustart</span><small>30 s</small></button>
           <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
         </div>
-        <button class="btn sm" type="button" data-act="power_cancel" style="width:100%;margin-top:8px" data-i18n="cancel_sd">Abbrechen (shutdown /a)</button>
-        <div class="wol" id="wol">
-          <details class="help-fold">
-            <summary data-i18n="wol_t">Standby-Tipp</summary>
-            <p data-i18n="wol_txt">Standby statt Herunterfahren: Verbrauch fast null, startet sofort — geladene Modelle sind direkt einsatzbereit. Nach einem echten Herunterfahren weckst du den PC per Wake-on-LAN (z. B. Router-App).</p>
-          </details>
-        </div>
+        </details>
       </div>
     </div>
   </div>
@@ -590,8 +760,6 @@ a.menu-item{text-decoration:none}
       <button class="btn btn-cyan sm" id="swUpdateBtn" type="button" data-i18n="reload"></button>
     </div>
   </div>
-
-  <div id="msgWrap"><div class="banner b-info" id="msg" hidden></div></div>
 
   <!-- 19.12. (Topse): Engines + Dienste auf einer Seite ("Steuerung"), dazu Chat
        und Verlauf + Protokoll. Der System-Block lebt in der linken Leiste. -->
@@ -749,11 +917,6 @@ a.menu-item{text-decoration:none}
       <div class="chat-suggest" id="chatSuggest" hidden></div>
       <div class="chat-doc-chip" id="chatDocChip" hidden><span class="nm" id="chatDocName"></span><button type="button" id="chatDocX" aria-label="entfernen">✕</button></div>
       <div id="chatRagChips"></div>
-      <div class="chat-mode-chips" id="chatModeChips" hidden>
-        <span class="mode-chip" id="chipRecherche" data-i18n="chat_recherche">Recherche</span>
-        <span class="mode-chip" id="chipAusf" data-i18n="chat_ausf">Ausführlich</span>
-        <span class="mode-chip" id="chipCjk" data-i18n="chat_cjk">CJK-Filter</span>
-      </div>
       <div class="chat-input-wrap">
         <div class="chat-ctx" id="chatCtx" hidden></div>
         <!-- Phone (Topse, 17.12.): Nachrichtefeld und Senden in eine Reihe,
@@ -774,6 +937,15 @@ a.menu-item{text-decoration:none}
           <button class="btn sm chat-refresh" type="button" id="chatRefresh" data-i18n-title="chat_refresh">⟳</button>
           <label class="chk" id="chatWebRow"><input type="checkbox" id="chatWeb" checked> <span data-i18n="chat_web">Websuche</span></label>
         </div>
+        <!-- angekreuzte Zusatz-Optionen aus dem Zahnrad-Menue (Folgefragen, Autocomplete und
+             RAG sind Standard und bekommen kein Schild) -->
+        <div class="chat-mode-chips" id="chatModeChips" hidden>
+          <span class="mode-chip" id="chipRecherche" data-i18n="chat_recherche">Recherche</span>
+          <span class="mode-chip" id="chipAusf" data-i18n="chat_ausf">Ausführlich</span>
+          <span class="mode-chip" id="chipCjk" data-i18n="chat_cjk">CJK-Filter</span>
+          <span class="mode-chip" id="chipRagOnly" data-i18n="chip_rag_only">Nur Bibliothek</span>
+          <span class="mode-chip" id="chipQuellen" data-i18n="chip_quellen">Quellenangabe</span>
+        </div>
       </div>
       <div class="banner b-warn" id="chatWebHint" hidden><div class="txt" id="chatWebHintTxt"></div></div>
     </div>
@@ -781,33 +953,35 @@ a.menu-item{text-decoration:none}
 
   <section class="pane" id="pane-history">
     <div class="card">
-      <div class="sec-h"><span data-i18n="history">Verlauf</span> <span class="hint" id="hGraphs"></span></div>
-      <div class="rng" id="rng"><button type="button" class="btn sm" data-h="1">1 h</button><button type="button" class="btn sm" data-h="3">3 h</button><button type="button" class="btn sm" data-h="6">6 h</button></div>
+      <div class="sec-h"><span data-i18n="history">Verlauf</span> <span class="hint" id="gpuName"></span><div class="rng" id="rng"><button type="button" class="btn sm" data-h="1">1 h</button><button type="button" class="btn sm" data-h="3">3 h</button><button type="button" class="btn sm" data-h="6">6 h</button></div></div>
       <div class="charts">
         <div class="chart"><div class="ch-h"><span data-i18n="temp">Temperatur</span><b id="gTempV">–</b></div><svg id="gTemp" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
         <div class="chart"><div class="ch-h"><span data-i18n="power">Aufnahme</span><b id="gPowV">–</b></div><svg id="gPow" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
         <div class="chart"><div class="ch-h"><span data-i18n="gpu_load">GPU-Last</span><b id="gUtilV">–</b></div><svg id="gUtil" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
-        <div class="chart"><div class="ch-h"><span>RAM · VRAM</span><b id="gMemV">–</b></div><svg id="gMem" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
+        <div class="chart"><div class="ch-h"><span class="ch-leg"><i style="background:var(--ram)"></i>RAM<i style="background:var(--vram)"></i>VRAM</span><b id="gMemV">–</b></div><svg id="gMem" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       </div>
       <div class="ch-x"><span id="gFrom"></span><span id="gTo"></span></div>
-      <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg><button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button></div>
-      <div class="sp-list" id="spList"></div>
-    </div>
-    <div class="card">
-      <div class="sec-h"><span data-i18n="gpu_hist">GPU-Last · Verlauf</span> <span class="hint" id="gpuName"></span></div>
+      <div class="sp-h"><span data-i18n="gpu_live">GPU-Last live</span>
       <svg class="spark-svg" viewBox="0 0 240 28" preserveAspectRatio="none" aria-hidden="true">
         <polygon id="sparkFill" fill="rgba(var(--gpu-rgb),.18)" points="0,28 240,28"/>
         <polyline id="sparkLine" fill="none" stroke="var(--gpu)" stroke-width="1.6" points=""/>
       </svg>
+      </div>
+      <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg><button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button></div>
+      <div class="sp-list" id="spList"></div>
     </div>
     <div class="card">
-      <div class="sec-h"><span data-i18n="logs">Protokoll</span></div>
-      <div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div>
+      <div class="sec-h log-h"><span data-i18n="logs">Protokoll</span><div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div></div>
       <div class="logs" id="logBox" data-admin="1"></div>
     </div>
   </section>
   <div class="foot" id="foot"></div>
   </main>
+  <!-- Meldungsleiste (26.12.): msg() schreibt hierher, sichtbar in allen Ansichten -->
+  <div class="msgbar" id="msgWrap">
+    <div class="msg-list" id="msg" role="log" aria-live="polite" tabindex="0" data-i18n-title="msg_title"></div>
+    <button class="msg-clear" id="msgClear" type="button" data-i18n-title="msg_clear" hidden>×</button>
+  </div>
 </div>
 </div>
 <!-- All-chats picker ("Mehr"), opened from the chat tab row -->
@@ -1025,7 +1199,7 @@ a.menu-item{text-decoration:none}
         <label class="chk menu-check"><input type="checkbox" id="chatOffFamily"> <span data-i18n="chat_off_family">Chat für Familie aus</span></label>
       </div>
       <button class="menu-item" id="logoutBtn" type="button" data-i18n="logout">Abmelden</button>
-      <button class="menu-item" id="langBtn" type="button">EN</button>
+      <button class="menu-item" id="langBtn" type="button">English</button>
       <a class="menu-item" id="setLink" href="/settings" hidden data-i18n="settings">Quellen</a>
       <a class="menu-item" id="devLink" href="/devices" hidden data-i18n="devices">Geräte</a>
       <!-- 19.12.: Zertifikat-Download aus dem Verlauf hierher gezogen (Topse):
@@ -1077,7 +1251,7 @@ a.menu-item{text-decoration:none}
     <h4 data-i18n="help_msgs">Meldungen</h4>
     <details class="help-fold">
       <summary data-i18n="help_msgs_t">Was bedeuten die Meldungen?</summary>
-      <p data-i18n="help_msgs_txt">Meldungen stehen immer oben über den Tabs. Rot heißt: die letzte Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Blau heißt: Hinweis oder Erfolg. Verschwindet die Meldung nicht, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.</p>
+      <p data-i18n="help_msgs_txt">Meldungen stehen in der Leiste ganz unten, die neueste oben. Rot heißt: eine Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Ein grüner Punkt heißt: hat geklappt, ein gelber: läuft noch. Kommt ein Fehler immer wieder, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.</p>
     </details>
   </div>
 </div>
@@ -1087,13 +1261,13 @@ a.menu-item{text-decoration:none}
 const BOOT = __BOOT__;
 const I18N = {
  de:{devices:"Geräte",logout:"Abmelden",vram_warn_t:"VRAM nach „AI Full Stop“ noch belegt",again:"Erneut stoppen",cancel:"Abbrechen",
-  gpu_load:"GPU-Last",cpu_load:"CPU-Last",temp:"Temperatur",power:"Aufnahme",gpu_hist:"GPU-Last · Verlauf",speed:"Speed-Test",
+  gpu_load:"GPU-Last",cpu_load:"CPU-Last",temp:"Temperatur",power:"Aufnahme",speed:"Speed-Test",
   stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre:",
   lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
   services:"Dienste",proj:"Projekt",system:"System",confirm_needed:"Bestätigung nötig",sys_fold:"System-Block ein-/ausklappen",
   dash_started:"Zuletzt gestartet",dash_running:"läuft seit",dash_days:"{d} T {h} Std {m} Min",dash_hm:"{h} Std {m} Min",
-  power_txt:"Jede Aktion fragt nach. Neustart und Herunterfahren laufen mit 30 Sekunden Vorlauf und lassen sich abbrechen.",
-  standby:"Standby",sd_delay:"in 30 s",reboot:"Neustart",shutdown:"Herunterfahren",cancel_sd:"Abbrechen (shutdown /a)",logs:"Protokoll",load:"Laden",
+  
+  standby:"Standby",sd_delay:"in 30 s",power_fold:"Standby, Neustart, Herunterfahren",msg_title:"Meldungen",gpu_live:"GPU-Last live",chip_rag_only:"Nur Bibliothek",chip_quellen:"Quellenangabe",msg_clear:"Meldungen leeren",msg_none:"Keine Meldungen",msg_back:"Verbindung wieder da.",reboot:"Neustart",shutdown:"Herunterfahren",logs:"Protokoll",load:"Laden",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
   no_model:"Kein Modell geladen",server_idle:"Server läuft, kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
@@ -1121,7 +1295,7 @@ const I18N = {
   stale:"Keine Verbindung",
   ca_btn:"Zertifikat herunterladen",
   ca_hint:"Einmal auf jedem Gerät als CA-Zertifikat installieren. Die Datei ist öffentlich; der private Schlüssel bleibt auf dem PC. Android: Einstellungen → Sicherheit → Zertifikat installieren → CA-Zertifikat (die genaue Bezeichnung hängt vom Hersteller ab). iPhone: das Profil installieren und danach unter Allgemein → Info → Vertrauensstellungen für Zertifikate das volle Vertrauen aktivieren.",
-  wol_t:"Standby-Tipp",wol_txt:"Standby statt Herunterfahren: Verbrauch fast null, startet sofort — geladene Modelle sind direkt einsatzbereit. Nach einem echten Herunterfahren weckst du den PC per Wake-on-LAN (z. B. Router-App).",
+  
   lock_off:"Sperre ausgeschaltet: mehrere Engines dürfen gleichzeitig Modelle halten.",
   lock_chk:"Mehrere Engines gleichzeitig erlauben",
   set_ex_off_c:"Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
@@ -1221,15 +1395,15 @@ const I18N = {
     chat_rag_doc_del_q:"Dokument „{name}“ löschen? Datei und Index-Einträge werden entfernt.",
     chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
     chat_rag_sum:"Bibliothek: {n} Dokumente · {mb} MB",
-   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_font:"Schrift",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_power:"Was die Aktionen tun",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",help_msgs:"Meldungen",help_msgs_t:"Was bedeuten die Meldungen?",help_msgs_txt:"Meldungen stehen immer oben über den Tabs. Rot heißt: die letzte Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Blau heißt: Hinweis oder Erfolg. Verschwindet die Meldung nicht, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
+   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_font:"Schrift",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",help_msgs:"Meldungen",help_msgs_t:"Was bedeuten die Meldungen?",help_msgs_txt:"Meldungen stehen in der Leiste ganz unten, die neueste oben. Rot heißt: eine Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Ein grüner Punkt heißt: hat geklappt, ein gelber: läuft noch. Kommt ein Fehler immer wieder, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
  en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
-  gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",gpu_hist:"GPU load · history",speed:"Speed test",
+  gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
   lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
   services:"Services",proj:"Project",system:"System",confirm_needed:"Confirmation required",sys_fold:"Collapse or expand the system block",
   dash_started:"Last started",dash_running:"running for",dash_days:"{d} d {h} h {m} min",dash_hm:"{h} h {m} min",
-  power_txt:"Every action asks first. Restart and shutdown have a 30-second delay and can be cancelled.",
-  standby:"Sleep",sd_delay:"in 30 s",reboot:"Restart",shutdown:"Shut down",cancel_sd:"Cancel (shutdown /a)",logs:"Logs",load:"Load",
+  
+  standby:"Sleep",sd_delay:"in 30 s",power_fold:"Sleep, restart, shut down",msg_title:"Messages",gpu_live:"GPU load, live",chip_rag_only:"Library only",chip_quellen:"Citations",msg_clear:"Clear messages",msg_none:"No messages",msg_back:"Connection restored.",reboot:"Restart",shutdown:"Shut down",logs:"Logs",load:"Load",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
   no_model:"No model loaded",server_idle:"Server running, no model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
@@ -1257,7 +1431,7 @@ const I18N = {
   stale:"No connection",
   ca_btn:"Download certificate",
   ca_hint:"Install it once on each device as a CA certificate. The certificate is public; the private key stays on the PC. Android: Settings → Security → install certificate → CA certificate (the exact wording depends on the vendor). iPhone: install the profile, then enable full trust under General → About → Certificate Trust Settings.",
-  wol_t:"Standby tip",wol_txt:"Standby instead of shutdown: almost no power draw, starts instantly — loaded models are ready right away. After a real shutdown, wake the PC with Wake-on-LAN (e.g. router app).",
+  
   lock_off:"Lock switched off: several engines may hold models at the same time.",
   lock_chk:"Allow several engines at the same time",
   set_ex_off_c:"Really switch the lock off? Several models at once can overflow the VRAM.",
@@ -1357,7 +1531,7 @@ const I18N = {
     chat_rag_doc_del_q:"Delete document “{name}”? The file and its index entries will be removed.",
     chat_rag_doc_rename_ph:"New name for this document:",
     chat_rag_sum:"Library: {n} documents · {mb} MB",
-   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_font:"Font",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",chat_off_all:"Chat off for everyone",chat_off_family:"Chat off for family",chat_access_saved:"Chat setting saved.",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_power:"What the actions do",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",help_msgs:"Messages",help_msgs_t:"What do the messages mean?",help_msgs_txt:"Messages always appear at the top, above the tabs. Red means the last action failed – the text usually names the reason and the service (Basalt, Strata, Open WebUI, SearXNG, OpenCode or System). Blue means a hint or success. If a message does not go away, restarting the service in Control often helps.",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
+   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_font:"Font",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",chat_off_all:"Chat off for everyone",chat_off_family:"Chat off for family",chat_access_saved:"Chat setting saved.",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",help_msgs:"Messages",help_msgs_t:"What do the messages mean?",help_msgs_txt:"Messages appear in the bar at the very bottom, newest first. Red means an action failed – the text usually names the reason and the service (Basalt, Strata, Open WebUI, SearXNG, OpenCode or System). A green dot means it worked, a yellow one that it is still running. If an error keeps coming back, restarting the service in Control often helps.",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
  };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -1377,7 +1551,8 @@ function applyI18n(){
   document.querySelectorAll("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
-  $("langBtn").textContent = lang === "de" ? "EN" : "DE";
+  $("langBtn").textContent = lang === "de" ? "English" : "Deutsch";
+  msgRender();
   if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist(); if (chatInited && !chatCtrl) chatRenderLog();
 }
 function setLang(l){
@@ -1393,10 +1568,34 @@ async function api(path, body){
   if (r.status === 401) { location.href = "/login"; throw new Error("401"); }
   return r.json();
 }
+// Meldungsleiste (26.12.): sammelt die letzten 50 Meldungen, neueste oben. "Laeuft ..." ist nur
+// ein Zwischenstand und wird von der naechsten Meldung ersetzt; Wiederholungen werden gezaehlt.
+const MSG_MAX = 50;
+let uiMsgs = [];
 function msg(text, ok){
-  const m = $("msg"); if (!text) { m.hidden = true; return; }
-  m.hidden = false; m.className = "banner " + (ok === false ? "b-red" : "b-info"); m.textContent = text;
+  uiMsgs = uiMsgs.filter(m => m.kind !== "run");
+  if (text) {
+    const kind = ok === false ? "err" : ok ? "ok" : text === t("working") ? "run" : "info", top = uiMsgs[0];
+    if (top && top.text === text && top.kind === kind) { top.n++; top.at = new Date(); }
+    else uiMsgs.unshift({text: String(text), kind, n: 1, at: new Date()});
+    uiMsgs.length = Math.min(uiMsgs.length, MSG_MAX);
+  }
+  msgRender();
 }
+function msgRender(){
+  const box = $("msg"); box.textContent = "";
+  $("msgClear").hidden = !uiMsgs.length;
+  if (!uiMsgs.length) { box.textContent = t("msg_none"); return; }
+  uiMsgs.forEach(m => {
+    const row = document.createElement("div"); row.className = "msg-row " + m.kind;
+    const tm = document.createElement("time");
+    tm.textContent = m.at.toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", {hour: "2-digit", minute: "2-digit"});
+    const tx = document.createElement("span"); tx.textContent = m.text + (m.n > 1 ? " (" + m.n + "×)" : "");
+    row.append(tm, document.createElement("i"), tx); box.appendChild(row);
+  });
+  box.scrollTop = 0;
+}
+$("msgClear").addEventListener("click", () => { uiMsgs = []; msgRender(); });
 function setArc(id, pct){ const p = Math.max(0, Math.min(100, pct || 0)); $(id).setAttribute("stroke-dasharray", p.toFixed(1) + " 100"); }
 
 function renderM(m){
@@ -1406,13 +1605,13 @@ function renderM(m){
   if (g.ok) {
     const vp = g.total_mib ? g.used_mib / g.total_mib * 100 : 0;
     setArc("arcVram", vp);
-    $("lVram").textContent = Math.round(vp) + " % · " + nf(g.used_mib/1024,1) + " / " + nf(g.total_mib/1024,0) + " GB";
+    $("lVram").textContent = Math.round(vp) + " % · " + nf(g.used_mib/1024,1) + "/" + nf(g.total_mib/1024,0) + " GB";
     $("lGpu").textContent = g.util_pct + " %";
     $("mTemp").textContent = g.temp_c == null ? "–" : g.temp_c;
     $("mPow").textContent = g.power_w == null ? "–" : Math.round(g.power_w);
     $("gpuName").textContent = (g.name || "").replace("NVIDIA GeForce ", "");
   }
-  setArc("arcRam", r.pct); $("lRam").textContent = Math.round(r.pct || 0) + " % · " + nf(r.used_gib,1) + " / " + nf(r.total_gib,0) + " GB";
+  setArc("arcRam", r.pct); $("lRam").textContent = Math.round(r.pct || 0) + " % · " + nf(r.used_gib,1) + "/" + nf(r.total_gib,0) + " GB";
   $("lCpu").textContent = m.cpu_pct == null ? "–" : m.cpu_pct + " %";
   // VRAM warning after AI Full Stop
   $("vramWarn").hidden = !m.vram_warn;
@@ -1432,6 +1631,7 @@ function pushHist(v){
   $("sparkLine").setAttribute("points", shifted.join(" "));
   $("sparkFill").setAttribute("points", off.toFixed(1) + ",28 " + shifted.join(" ") + " 240,28");
 }
+function setRun(id, v){ $(id).dataset.run = v; }
 function renderS(s){
   lastS = s;
   if (s.chat_access) chatAccessApply(s.chat_access);
@@ -1450,6 +1650,8 @@ function renderS(s){
   } else if (s.model && s.model.loading) {
     mc.classList.add("idle"); $("modelName").textContent = t("loading");
   } else { mc.classList.add("idle"); $("modelName").textContent = t("no_model"); }
+  $("modelEng").textContent = (s.model && s.model.name && s.model.engine) || "";
+  $("modelEng").hidden = !$("modelEng").textContent;
   renderSvcStrip(sv);
   // engines
   const b = sv.basalt || {}, st = sv.strata || {}, ex = s.exclusive !== false;
@@ -1468,7 +1670,10 @@ function renderS(s){
   renderEngines(s.engines);
   $("sModel").textContent = st.model || (st.up ? t("app_only") : (((mdl && mdl.strata) || {}).start_script ? t("strata_pick_hint") : t("strata_in_app")));
   $("lockState").textContent = !ex ? t("lock_off") : lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
-  $("lockBar").hidden = !ex;   // Sperre-Anzeige nur, wenn die Sperre greift (Haken "Mehrere Engines" aus, 16.12.)
+  $("lockBar").hidden = !ex || !(lk.basalt_holds || lk.strata_holds);   // nur, solange die Sperre wirklich greift (26.12.)
+  // Basalt/Strata: "Starten" wechselt dort auch das Modell, deshalb nur bei Strata ohne Auswahl ausblenden
+  setRun("engBasalt", !b.up && !lk.basalt_holds ? "off" : "mid");
+  setRun("engStrata", !st.up && !lk.strata_holds ? "off" : st.model && $("smodel").hidden ? "on" : "mid");
   const exEl = $("exLock");
   if (exEl && document.activeElement !== exEl) exEl.checked = !ex;
   document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => x.disabled = ex && !!lk.strata_holds);
@@ -1485,6 +1690,7 @@ function renderS(s){
   let n = 0; svc.forEach(([d,tx,o]) => {
     const l = (o && o.light) || (o && o.up ? "green" : "off"); if (o && o.up) n++;
     $(d).classList.toggle("on", l === "green"); $(d).classList.toggle("amber", l === "amber");
+    setRun("row" + d.slice(1), l === "green" ? "on" : l === "off" && !(o && o.up) ? "off" : "mid");
     $(d).title = l; $(tx).textContent = l === "green" ? t("l_green") : l === "amber" ? t("l_amber") + (o.http ? " (HTTP " + o.http + ")" : "") : t("stopped");
   });
   // OpenCode rows: desktop app (service port read from its log) and the terminal window(s)
@@ -1495,12 +1701,14 @@ function renderS(s){
   $("tOcDesk").textContent = ocd.up ? t("running") + (ocd.port ? " · Port " + ocd.port : "") : t("stopped");
   dT.classList.toggle("on", !!ocp.up); dT.title = ocp.up ? t("running") : t("stopped");
   $("tOcPc").textContent = ocp.up ? t("running") : t("stopped");
+  setRun("rowOcDesk", ocd.up ? "on" : "off");
+  setRun("rowOcPc", ocp.up ? "mid" : "off");   // Terminal: weitere Fenster duerfen dazukommen
   if (ocd.up) n++;                       // the two OpenCode-PC rows count like the service rows
   if (ocp.up) n++;
   $("hServices").textContent = t("n_running", {n});
 }
 let svcMoreOpen = false, lastSvc = null;
-const SVC_MAX = 8;   // Quellen auf einen Blick (Topse, 19.12.); der Rest kommt per Knopf
+const SVC_MAX = 16;   // Quellen auf einen Blick (Topse, 19.12.); der Rest kommt per Knopf
 function renderSvcStrip(sv){
   // Quellen-Leiste in der linken Leiste (19.12.): Anzeige allein - die Bedienung
   // bleibt im Bereich "Steuerung". Jeder Punkt zeigt seinen Status per LED.
@@ -1519,17 +1727,31 @@ function renderSvcStrip(sv){
   // 2-spaltiges Grid (Topse, 19.12.): nur aktive Dienste (LED an), max. 8 auf einen
   // Blick, der Rest hinter "+N weitere anzeigen". Inaktive werden ausgeblendet.
   const strip = $("svcStrip"), more = $("svcMore");
+  // 26.12. (Topse): weitere Engines und Kacheln aus der config.json erscheinen von selbst;
+  // die Leiste waechst mit und der System-Block rutscht nach unten.
+  strip.querySelectorAll(".svc-dyn").forEach(el => el.remove());
+  const cardEng = lastS && lastS.model && lastS.model.name ? lastS.model.engine : "";
+  const extra = ((lastS && lastS.engines) || []).filter(e => e.up && e.name !== cardEng).map(e => [e.name, false])
+    .concat(((lastS && lastS.tiles) || []).filter(x => x.light && x.light !== "off").map(x => [x.name, x.light === "amber"]));
+  extra.forEach(([name, warn]) => {
+    const el = document.createElement("span"); el.className = "svc-item svc-dyn"; el.title = name;
+    const sd = document.createElement("i"); sd.className = "sd on" + (warn ? " warn" : "");
+    const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = name;
+    el.append(sd, nm); strip.insertBefore(el, more);
+  });
   const items = Array.from(strip.children).filter(el => el.id !== "svcMore");
   const wslIds = {itWsl:1, itOdy:1, itWsx:1, itOll:1};
   items.forEach(el => {
     const sd = el.querySelector(".sd");
     const active = !!sd && (sd.classList.contains("on") || sd.classList.contains("load"));
-    el.hidden = !active || !!(wslIds[el.id] && !wslOn);
+    // 26.12.: die Engine des aktiven Modells steht schon in der Modellkarte darueber
+    const inCard = !!lastS && !!lastS.model && !!lastS.model.name && el.id === "it" + lastS.model.engine;
+    el.hidden = !active || inCard || !!(wslIds[el.id] && !wslOn);
   });
   const shown = items.filter(el => !el.hidden);
   const rest = shown.slice(SVC_MAX);
   if (rest.length === 0) svcMoreOpen = false;   // nichts uebrig: Knopf klappt beim naechsten Mal wieder zu
-  if (svcMoreOpen) rest.forEach(el => { el.hidden = false; });
+  rest.forEach(el => { el.hidden = !svcMoreOpen; });
   more.hidden = rest.length === 0;
   more.textContent = svcMoreOpen ? t("svc_more_less") : t("svc_more_show", {n: rest.length});
   lastSvc = sv;
@@ -1585,20 +1807,20 @@ function renderHist(){
   const vt = histData.vram_total_mib || 0;
   const mrows = rows.map(r => [r[0], r[5], vt && r[4] != null ? 100 * r[4] / vt : null]);
   const [tlo, thi] = mm(rows, 1), [, phi] = mm(rows, 2);
-  drawChart("gTemp", rows, [[1, cssVar("--amber"), rgbaVar("--amber", .12)]], Math.min(30, tlo ?? 30), Math.max(90, thi ?? 90));
-  drawChart("gPow", rows, [[2, cssVar("--cyan"), rgbaVar("--cyan", .12)]], 0, Math.max(100, Math.ceil((phi || 0) / 50) * 50));
-  drawChart("gUtil", rows, [[3, cssVar("--gpu"), rgbaVar("--gpu", .14)]], 0, 100);
+  drawChart("gTemp", rows, [[1, cssVar("--amber"), rgbaVar("--amber-rgb", .12)]], Math.min(30, tlo ?? 30), Math.max(90, thi ?? 90));
+  drawChart("gPow", rows, [[2, cssVar("--cyan"), rgbaVar("--acc-rgb", .12)]], 0, Math.max(100, Math.ceil((phi || 0) / 50) * 50));
+  drawChart("gUtil", rows, [[3, cssVar("--gpu"), rgbaVar("--gpu-rgb", .14)]], 0, 100);
   drawChart("gMem", mrows, [[1, cssVar("--ram"), null], [2, cssVar("--vram"), null]], 0, 100);
   const last = rows[rows.length - 1];
-  const mx = (c, u, d) => { const [, b] = mm(rows, c); return b == null ? "" : " · max " + nf(b, d||0) + u; };
-  $("gTempV").textContent = last && last[1] != null ? last[1] + " °C" + mx(1, " °C") : "–";
-  $("gPowV").textContent = last && last[2] != null ? nf(last[2], 0) + " W" + mx(2, " W") : "–";
-  $("gUtilV").textContent = last && last[3] != null ? last[3] + " %" + mx(3, " %") : "–";
+  const mx = (c, u, d) => { const [, b] = mm(rows, c); return b == null ? "" : "max " + nf(b, d||0) + u; };
+  const put = (id, v, max) => { const el = $(id); el.textContent = v; if (max) { const sm = document.createElement("small"); sm.textContent = max; el.prepend(sm); } };
+  if (last && last[1] != null) put("gTempV", last[1] + " °C", mx(1, " °C")); else put("gTempV", "–");
+  if (last && last[2] != null) put("gPowV", nf(last[2], 0) + " W", mx(2, " W")); else put("gPowV", "–");
+  if (last && last[3] != null) put("gUtilV", last[3] + " %", mx(3, " %")); else put("gUtilV", "–");
   $("gMemV").textContent = last ? (last[5] != null ? last[5] + " %" : "–") + (vt && last[4] != null ? " · " + Math.round(100 * last[4] / vt) + " %" : "") : "–";
   const tf = s => new Date(s * 1000).toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", {hour: "2-digit", minute: "2-digit"});
   $("gFrom").textContent = rows.length ? tf(rows[0][0]) : t("h_none", {s: histData.interval_s});
   $("gTo").textContent = rows.length ? tf(last[0]) : "";
-  $("hGraphs").textContent = histH + " h";
 }
 // ---- model picker
 let mdl = null;
@@ -1789,8 +2011,9 @@ setInterval(() => { if (!document.hidden) loadHist(); }, 30000);
 let mBusy = false, sBusy = false, fails = 0;
 async function pollM(){
   if (document.hidden || mBusy) return; mBusy = true;
-  try { const m = await api("/api/metrics"); fails = 0; renderM(m); pushHist(m.gpu && m.gpu.ok ? m.gpu.util_pct : null); }
-  catch(e) { if (++fails > 1) { $("live").classList.add("stale"); $("live").title = t("stale"); } }
+  try { const m = await api("/api/metrics"); if (fails > 1) msg(t("msg_back"), true); fails = 0; renderM(m); pushHist(m.gpu && m.gpu.ok ? m.gpu.util_pct : null); }
+  catch(e) { if (++fails === 2) msg(t("err_conn"), false);
+    if (fails > 1) { $("live").classList.add("stale"); $("live").title = t("stale"); } }
   finally { mBusy = false; }
 }
 async function pollS(force){
@@ -1964,6 +2187,12 @@ $("chatToEngines").addEventListener("click", () => showTab("steuerung"));
   head.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
   apply();
 })();
+// 26.12. (Topse): Standby/Neustart/Herunterfahren einklappbar, Zustand pro Geraet, Default offen.
+(function(){
+  const f = $("pwFold"); if (!f) return;
+  try { f.open = localStorage.getItem("aib_pw_open") !== "0"; } catch(e) {}
+  f.addEventListener("toggle", () => { try { localStorage.setItem("aib_pw_open", f.open ? "1" : "0"); } catch(e) {} });
+})();
 if (BOOT.local) $("devLink").hidden = false;
 // role: hide controls the server would refuse anyway (the server checks every request)
 const ALLOWED = new Set(BOOT.allowed || []);
@@ -2081,7 +2310,9 @@ function chatModeLoad(){
 function chatModeChipsUpd(){
   const r = $("chatRecherche").checked, a = $("chatAusf").checked, c = $("chatCjk").checked;
   $("chipRecherche").hidden = !r; $("chipAusf").hidden = !a; $("chipCjk").hidden = !c;
-  $("chatModeChips").hidden = !(r || a || c);
+  const o = $("chatRagOnly").checked && !!CHAT.rag, q = $("chatQuellen").checked;
+  $("chipRagOnly").hidden = !o; $("chipQuellen").hidden = !q;
+  $("chatModeChips").hidden = !(r || a || c || o || q);
 }
 // draft persistence (13.12.): the typed message survives a reload or a chat switch.
 // key per chat ("new" = before the chat exists); saved on every keystroke, loaded on open/reset
@@ -3544,6 +3775,7 @@ $("chatRagOn").addEventListener("change", chatModeSave);
 $("chatRecherche").addEventListener("change", () => { chatModeSave(); chatModeChipsUpd(); });
 $("chatAusf").addEventListener("change", () => { chatModeSave(); chatModeChipsUpd(); });
 $("chatCjk").addEventListener("change", () => { chatModeSave(); chatModeChipsUpd(); });
+["chatRagOnly", "chatQuellen"].forEach(id => $(id).addEventListener("change", chatModeChipsUpd));
 $("chatFolge").addEventListener("change", () => { chatModeSave(); if (!$("chatFolge").checked) { chatFolgeClear(); chatRegenSync(); } });
 $("chatRagOnly").addEventListener("change", chatModeSave);   // RAG settings (18.12.)
 $("chatQuellen").addEventListener("change", chatModeSave);
@@ -4607,7 +4839,16 @@ document.querySelectorAll("[data-shape]").forEach(b => b.addEventListener("click
 $("fontSelect").addEventListener("change", e => setTheme("font", e.target.value));
 const gearMenuEl = $("gearMenu"), gearBtnEl = $("gearBtn");
 if (gearBtnEl && gearMenuEl){
-  gearBtnEl.addEventListener("click", e => { e.stopPropagation(); gearMenuEl.hidden = !gearMenuEl.hidden; });
+  gearBtnEl.addEventListener("click", e => { e.stopPropagation(); gearMenuEl.hidden = !gearMenuEl.hidden; gearPlace(); });
+  // 26.12.: Menue haengt direkt unter dem Zahnrad, auch wenn die Seite auf breiten Schirmen mittig steht
+  const gearPlace = () => {
+    if (gearMenuEl.hidden) return;
+    const g = gearBtnEl.getBoundingClientRect(), top = Math.max(8, g.bottom + 6);
+    gearMenuEl.style.top = top + "px";
+    gearMenuEl.style.left = Math.max(12, g.right - gearMenuEl.offsetWidth) + "px";
+    gearMenuEl.style.maxHeight = "calc(100dvh - " + (top + 12) + "px)";
+  };
+  window.addEventListener("resize", gearPlace);
   $("gearX").addEventListener("click", () => { gearMenuEl.hidden = true; });
   document.addEventListener("click", e => { if (!gearMenuEl.hidden && !gearMenuEl.contains(e.target)) gearMenuEl.hidden = true; });
 }
