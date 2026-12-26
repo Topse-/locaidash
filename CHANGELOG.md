@@ -4,6 +4,8 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-26
+
 ### Added
 
 - Font choice in the ⚙ menu. The default font Jost is bundled as local woff2
