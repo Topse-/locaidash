@@ -14,12 +14,13 @@
 # - Server password: read from a file (password_file; created with restricted rights if missing).
 #   It is passed to the server process through its environment and never printed or logged.
 # - Engine pick-up (automatic, same order as the dashboard's OpenCode rows): Basalt first - health at
-#   http://127.0.0.1:8080, no API key needed - then the newest Strata instance file. If no model is
+#   http://127.0.0.1:8080, no API key needed - then the newest Strata runtime record
+#   (*.ready.json), with the newest Strata instance file as fallback. If no model is
 #   running anywhere the script exits 7 and starts nothing: start a model first (dashboard engine
 #   rows), then run this script again. With Basalt the model is registered in the OpenCode config
 #   via basalt-model.py ensure-opencode (basalt_helper in opencode.config.json).
-# - Strata key pick-up (strata_pickup, default on): the newest Strata instance file (strata_instances_dir)
-#   holds the current port and API key. Strata creates a new key at every start, so run this script again
+# - Strata key pick-up (strata_pickup, default on): runtime records hold the current port; the key
+#   comes from STRATA_API_KEY, the profile chain, or the instance file. Strata creates a new key at every start, so run this script again
 #   (the dashboard does this after a Strata start) and the server gets STRATA_BASE_URL, STRATA_API_KEY and
 #   OPENCODE_MODEL (strata/<model id>). The key lives only in the server's environment: it is never written to a
 #   log, to stdout or to the dashboard. Your OpenCode config refers to it as {env:STRATA_API_KEY}.
@@ -58,6 +59,8 @@ $Bind = [string](Pick $Bind 'bind' '127.0.0.1')
 $ProjectDir = [string](Pick $ProjectDir 'project_dir' $env:USERPROFILE)
 $PwFile = Rel ([Environment]::ExpandEnvironmentVariables([string](Pick '' 'password_file' 'opencode-server.pw')))
 $InstanceDir = [Environment]::ExpandEnvironmentVariables([string](Pick '' 'strata_instances_dir' '%USERPROFILE%\.strata\data\native-instances'))
+$RuntimeDir = [Environment]::ExpandEnvironmentVariables([string](Pick '' 'strata_runtime_dir' '%LOCALAPPDATA%\Strata\runtime'))
+$ProfilesDir = [Environment]::ExpandEnvironmentVariables([string](Pick '' 'strata_profiles_dir' '%APPDATA%\Strata\profiles'))
 $StrataPickup = [bool](Pick '' 'strata_pickup' $true)
 $BasaltPickup = [bool](Pick '' 'basalt_pickup' $true)
 $BasaltHelper = [Environment]::ExpandEnvironmentVariables([string](Pick '' 'basalt_helper' ''))
@@ -153,23 +156,51 @@ if ($BasaltPickup) {
         Say "Basalt not reachable at $BasaltUrl - trying Strata."
     }
 }
-if (-not $engine -and $StrataPickup) {
+function Get-StrataReadyKey($j, $fileName) {
+    if ($env:STRATA_API_KEY) { return [string]$env:STRATA_API_KEY }
+    $profile = [string]$j.profile
+    if (-not $profile -and $fileName -match '^(.*)-[0-9a-f]{32}\.ready\.json$') { $profile = $Matches[1] }
+    if (-not $profile) { return $null }
     try {
-        $file = Get-ChildItem -LiteralPath $InstanceDir -File -Filter *.json -ErrorAction Stop | Sort-Object LastWriteTime | Select-Object -Last 1
-        if (-not $file) { throw 'no Strata instance file found' }
-        $j = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
-        if (-not $j.port -or -not $j.api_key) { throw "port or API key missing in $($file.Name)" }
-        $strataPort = [int]$j.port
-        $key = [string]$j.api_key
-        $script:Secrets += $key
-        $r = Invoke-RestMethod -Uri "http://127.0.0.1:$strataPort/v1/models" -Headers @{ Authorization = "Bearer $key" } -TimeoutSec 10
-        $ids = @($r.data | ForEach-Object { $_.id })
-        if ($ids.Count -eq 0) { throw 'Strata is reachable but no model is loaded' }
-        $modelId = [string]$ids[0]; $engine = 'strata'
-        Say "Strata found on port $strataPort, loaded model: $modelId (key picked up, not shown)."
-    } catch {
-        Say "Strata not usable ($($_.Exception.Message))."
+        $profileJson = Get-Content -LiteralPath (Join-Path $ProfilesDir "$profile.json") -Raw | ConvertFrom-Json
+        $src = [string]$profileJson.source_config
+        if (-not $src) { return $null }
+        $run = Get-Content -LiteralPath ([Environment]::ExpandEnvironmentVariables($src)) -Raw | ConvertFrom-Json
+        return [string]$run.api_key
+    } catch { return $null }
+}
+if (-not $engine -and $StrataPickup) {
+    $candidates = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $RuntimeDir -File -Filter '*.ready.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) {
+        try {
+            $j = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            if ($j.schema_version -eq 1 -and $j.instance_id -and $j.bound_port) {
+                $candidates += [PSCustomObject]@{ Port = [int]$j.bound_port; Key = (Get-StrataReadyKey $j $file.Name) }
+            }
+        } catch { }
     }
+    foreach ($file in @(Get-ChildItem -LiteralPath $InstanceDir -File -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)) {
+        try {
+            $j = Get-Content -LiteralPath $file.FullName -Raw | ConvertFrom-Json
+            if ($j.port -and $j.api_key) { $candidates += [PSCustomObject]@{ Port = [int]$j.port; Key = [string]$j.api_key } }
+        } catch { }
+    }
+    $lastError = 'no Strata record found'
+    foreach ($cand in $candidates) {
+        try {
+            $params = @{ Uri = "http://127.0.0.1:$($cand.Port)/v1/models"; TimeoutSec = 10 }
+            if ($cand.Key) { $params.Headers = @{ Authorization = "Bearer $($cand.Key)" } }
+            $r = Invoke-RestMethod @params
+            $ids = @($r.data | ForEach-Object { $_.id })
+            if ($ids.Count -eq 0) { throw 'Strata is reachable but no model is loaded' }
+            $strataPort = $cand.Port; $key = $cand.Key
+            if ($key) { $script:Secrets += $key }
+            $modelId = [string]$ids[0]; $engine = 'strata'
+            Say "Strata found on port $strataPort, loaded model: $modelId."
+            break
+        } catch { $lastError = $_.Exception.Message }
+    }
+    if (-not $engine) { Say "Strata not usable ($lastError)." }
 }
 if (-not $engine) {
     Fail 7 'no model is running - start a model first (Basalt or Strata row in the dashboard), then start this script again.'

@@ -611,7 +611,6 @@ a.menu-item{text-decoration:none}
         <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
         <div class="btn-row">
           <button class="btn btn-green" type="button" data-act="basalt_start" data-model="1" data-i18n="start">Starten</button>
-          <button class="btn btn-cyan" type="button" data-act="basalt_switch" data-model="1" data-i18n="switch">Wechseln</button>
           <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
         </div>
       </div>
@@ -1438,7 +1437,7 @@ function renderS(s){
   $("lockBar").hidden = !ex;   // Sperre-Anzeige nur, wenn die Sperre greift (Haken "Mehrere Engines" aus, 16.12.)
   const exEl = $("exLock");
   if (exEl && document.activeElement !== exEl) exEl.checked = !ex;
-  document.querySelectorAll('#engBasalt [data-act="basalt_start"],#engBasalt [data-act="basalt_switch"]').forEach(x => x.disabled = ex && !!lk.strata_holds);
+  document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => x.disabled = ex && !!lk.strata_holds);
   const sBtn = document.querySelector('#engStrata [data-act="strata_start"]');
   if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = ex && !!lk.basalt_holds;
   $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
