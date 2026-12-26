@@ -2,6 +2,16 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versioning: [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- OpenCode Phone start now prefers the current Strata runtime record
+  (`*.ready.json`) and only falls back to native instance files, so it finds
+  Strata on port 8081 instead of a stale instance port.
+- Removed the Basalt *Wechseln* (switch) button from the dashboard; use
+  Stop then Start to change the Basalt model.
+
 ## [0.11.0] - 2026-12-26
 
 ### Added
