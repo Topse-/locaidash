@@ -106,7 +106,6 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .model-name{font-size:16px;font-weight:400;letter-spacing:0;display:flex;align-items:center;gap:7px;min-width:0}
 .model-name .dot{width:9px;height:9px;border-radius:50%;background:var(--green);flex:none}
 .model-hero.idle .dot{background:#3a4450}
-.model-eng{font-size:12px;color:var(--muted);padding-left:16px}
 .model-name #modelName{min-width:0;word-break:break-word}
 /* Quellen-Leiste (19.12.): zweispaltiges Raster in der Leiste - aktive Dienste,
    max. 8 sichtbar, der Rest hinter "+N weitere anzeigen".
@@ -119,7 +118,7 @@ button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{ou
 .svc-item .sd.load{background:var(--amber);animation:pulse 1.6s ease-in-out infinite}
 .svc-item .sd.warn{background:var(--amber)}
 .svc-item .nm{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.svc-item b{color:var(--text);font-weight:650}
+.svc-item b{font-weight:400}
 .svc-more{grid-column:1/-1;justify-self:start;margin-top:4px;min-height:26px;padding:0 10px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.05);color:var(--muted);font-size:11.5px;cursor:pointer}
 .svc-more:hover{border-color:rgba(var(--acc-rgb),.45);color:var(--text)}
 /* System + Sicherung unten in der Leiste (19.12.). Sichtbar auf allen Tabs
@@ -699,7 +698,6 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       </div>
       <div class="model-hero idle" id="modelCard">
         <div class="model-name"><span class="dot"></span><span id="modelName">–</span><span class="pill lockp" id="roleTag" hidden data-i18n="role_family">Familie</span></div>
-        <div class="model-eng" id="modelEng" hidden></div>
       </div>
       <div class="svc-strip" id="svcStrip">
         <span class="svc-item" id="itBasalt"><i class="sd" id="sdBasalt"></i><b>Basalt</b></span>
@@ -1650,8 +1648,6 @@ function renderS(s){
   } else if (s.model && s.model.loading) {
     mc.classList.add("idle"); $("modelName").textContent = t("loading");
   } else { mc.classList.add("idle"); $("modelName").textContent = t("no_model"); }
-  $("modelEng").textContent = (s.model && s.model.name && s.model.engine) || "";
-  $("modelEng").hidden = !$("modelEng").textContent;
   renderSvcStrip(sv);
   // engines
   const b = sv.basalt || {}, st = sv.strata || {}, ex = s.exclusive !== false;
@@ -1730,8 +1726,7 @@ function renderSvcStrip(sv){
   // 26.12. (Topse): weitere Engines und Kacheln aus der config.json erscheinen von selbst;
   // die Leiste waechst mit und der System-Block rutscht nach unten.
   strip.querySelectorAll(".svc-dyn").forEach(el => el.remove());
-  const cardEng = lastS && lastS.model && lastS.model.name ? lastS.model.engine : "";
-  const extra = ((lastS && lastS.engines) || []).filter(e => e.up && e.name !== cardEng).map(e => [e.name, false])
+  const extra = ((lastS && lastS.engines) || []).filter(e => e.up).map(e => [e.name, false])
     .concat(((lastS && lastS.tiles) || []).filter(x => x.light && x.light !== "off").map(x => [x.name, x.light === "amber"]));
   extra.forEach(([name, warn]) => {
     const el = document.createElement("span"); el.className = "svc-item svc-dyn"; el.title = name;
@@ -1744,9 +1739,7 @@ function renderSvcStrip(sv){
   items.forEach(el => {
     const sd = el.querySelector(".sd");
     const active = !!sd && (sd.classList.contains("on") || sd.classList.contains("load"));
-    // 26.12.: die Engine des aktiven Modells steht schon in der Modellkarte darueber
-    const inCard = !!lastS && !!lastS.model && !!lastS.model.name && el.id === "it" + lastS.model.engine;
-    el.hidden = !active || inCard || !!(wslIds[el.id] && !wslOn);
+    el.hidden = !active || !!(wslIds[el.id] && !wslOn);
   });
   const shown = items.filter(el => !el.hidden);
   const rest = shown.slice(SVC_MAX);
