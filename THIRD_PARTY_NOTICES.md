@@ -1,7 +1,8 @@
 # Third-party notices
 
-This project contains no third-party source code, icons or CDN assets.
-Checked before the first release (2026-12-05), re-checked 2026-12-18: `ui/index.html` has no external
+This project contains no third-party source code, icons or CDN assets. One
+third-party font is bundled, see *Jost* below.
+Checked before the first release (2026-12-05), re-checked 2026-12-26: `ui/index.html` has no external
 script, stylesheet, font, image or URL references (it only calls its own server
 with relative paths), and `locaidash.py` imports only Python standard-library
 modules (`__future__`, `array`, `base64`, `concurrent.futures`, `ctypes`,
@@ -27,12 +28,19 @@ background:
    rejects hosts resolving to private, loopback or link-local addresses (SSRF
    guard).
 
-The bundled font in `ui/fonts/` is Jost by Owen Earl, released under the SIL
-Open Font License 1.1 (OFL-1.1). Latin woff2 subsets are bundled locally
-(weights 300, 400, 400 italic, 500 and 700) and served by `locaidash.py`;
-no font is fetched from a CDN at runtime. The other font choices in the gear
-menu (System, Roboto, Segoe UI, Arial) use fonts already installed on the
-device.
+**Jost** (`ui/fonts/*.woff2`): Copyright 2020 The Jost Project Authors
+(<https://github.com/indestructible-type/Jost>), designed by Owen Earl. Licensed
+under the SIL Open Font License 1.1 (SPDX: `OFL-1.1`); the full text ships in
+[ui/fonts/OFL.txt](ui/fonts/OFL.txt). The files are Latin woff2 subsets (weights
+300, 400, 400 italic, 500 and 700), served by `locaidash.py`; no font is fetched
+from a CDN at runtime. The font files stay under the OFL and are not covered by
+this project's AGPL-3.0-only license. The upstream license names no Reserved Font
+Name. The other font choices in the gear menu (System, Roboto, Segoe UI, Arial,
+Georgia, Cambria, Consolas, Trebuchet MS, Verdana, Calibri) are not bundled; they
+use fonts already installed on the device.
+
+The interface drawings (ring logo, arrows, copy icon) are original inline SVG and
+CSS made for this project.
 
 The badges in `docs/badges/` are original SVG files created for this project.
 
