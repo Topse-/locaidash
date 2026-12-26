@@ -3860,6 +3860,7 @@ function chatLoadedModels(){
   const out = new Set();
   if (mdl) {
     (mdl.basalt || []).forEach(m => { if (m.loaded) { out.add(String(m.file || "").toLowerCase()); out.add(String(m.alias || "").toLowerCase()); } });
+    if (mdl.strata && mdl.strata.current) out.add(String(mdl.strata.current).toLowerCase());   // 26.12.: Strata fehlte hier
     (mdl.engines || []).forEach(e => (e.loaded || []).forEach(id => out.add(String(id).toLowerCase())));
   }
   out.delete("");
@@ -3869,7 +3870,7 @@ function chatVisionUpdate(){
   // "+" is the plain attach button now (photo/file/camera), it stays visible for
   // every model (13.12. screenshot bug: the old vision-model gate hid it).
   $("chatImg").hidden = false;
-  $("chatEmpty").hidden = chatLoadedModels().size > 0;
+  $("chatEmpty").hidden = !mdl || chatLoadedModels().size > 0;   // vor der ersten Antwort nichts behaupten
 }
 async function chatInit(){
   if (chatInited) return;
