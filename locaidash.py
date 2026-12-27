@@ -70,6 +70,7 @@ _BOOL_FLAGS = (
     ("chat", "rag", "enabled"),
     ("engine_exclusive",),
     ("wsl", "enabled"),
+    ("updates", "enabled"),
 )
 
 
@@ -250,6 +251,10 @@ CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odyss
 # WSL is an optional module (off by default): without wsl.enabled there are no wsl.exe/docker calls,
 # no WSL status rows and no "wsl --shutdown" in AI Full Stop.
 WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
+# Engine update check (27.12.): on by default; the settings page (/settings, admin) can switch it off
+# via "updates": {"enabled": false}. When on, a background thread compares the local Basalt/Strata
+# version with the latest GitHub release once per start (see updates_check below).
+UPDATES_ENABLED = (CFG.get("updates") or {}).get("enabled", True) is not False
 # Dashboard areas (home tabs) that can be hidden via "ui": {"hide": [...] } in config.json.
 # Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
 # 19.12.: "engines" and "services" merged into "steuerung"; UI_HIDE_ALIAS keeps old
@@ -2538,6 +2543,147 @@ def status_payload(max_age: float = 8.0) -> dict:
 def status_invalidate() -> None:
     with _ST_LOCK:
         _ST["t"] = 0.0
+
+
+# ---------------------------------------------------------------- engine updates (27.12.)
+# The locally installed Basalt/Strata version is read from the exe's Windows version info
+# (ctypes, standard library only). A background thread at start compares it with the latest
+# GitHub release (one HTTPS request per repo, ~5 s limit); on any error nothing is shown.
+# Switchable on the settings page (updates.enabled in config.json, admin only).
+UPDATES_REPOS = {"basalt": "jesdga95/basalt", "strata": "Niko1221/Strata"}
+UPDATES_LOCK = threading.Lock()
+_UPDATES: dict = {"checked_at": None, "engines": {}}   # engine id -> {local, latest, update, url}
+
+
+def _exe_version(path) -> str | None:
+    """Windows file version (ProductVersion, else FileVersion) from an exe's version info; None on
+    any problem. Read-only, standard library only (ctypes into version.dll)."""
+    if os.name != "nt":
+        return None
+    try:
+        import ctypes
+        p = str(path)
+        if not os.path.exists(p):
+            return None
+        ver = ctypes.WinDLL("version")
+        size = ver.GetFileVersionInfoSizeW(p, None)
+        if not size:
+            return None
+        buf = ctypes.create_unicode_buffer(size)
+        if not ver.GetFileVersionInfoW(p, 0, size, buf):
+            return None
+        ptr = ctypes.c_void_p()
+        ln = ctypes.c_uint()
+        if not ver.VerQueryValueW(buf, "\\VarFileInfo\\Translation", ctypes.byref(ptr), ctypes.byref(ln)):
+            return None
+        words = (ctypes.c_char * ln.value).from_address(ptr.value)
+        for i in range(0, ln.value - 1, 4):
+            lang = int.from_bytes(bytes(words[i:i + 2]), "little")
+            cp = int.from_bytes(bytes(words[i + 2:i + 4]), "little")
+            for key in ("ProductVersion", "FileVersion"):
+                sub = f"\\StringFileInfo\\{lang:04x}{cp:04x}\\{key}"
+                ptr2 = ctypes.c_void_p()
+                ln2 = ctypes.c_uint()
+                if ver.VerQueryValueW(buf, sub, ctypes.byref(ptr2), ctypes.byref(ln2)):
+                    s = ctypes.wstring_at(ptr2, ln2.value).split("\x00")[0].strip()
+                    if s:
+                        return s
+        return None
+    except Exception:
+        return None
+
+
+def _ver_tuple(v):
+    """'0.2.44' / 'v0.2.44' -> (0, 2, 44); a non-numeric part counts as 0. Only for comparing."""
+    parts = []
+    for chunk in str(v or "").lstrip("vV").replace("-", ".").split("."):
+        num = ""
+        for ch in chunk:
+            if ch.isdigit():
+                num += ch
+            else:
+                break
+        parts.append(int(num) if num else 0)
+    return tuple(parts) or (0,)
+
+
+def updates_check(force: bool = False) -> None:
+    """Read the local versions; if enabled (or force), also compare with GitHub in background threads.
+    Runs detached at start and after the toggle; never raises."""
+    local = {"basalt": _exe_version(BASALT_BIN), "strata": _exe_version(STRATA_DESKTOP)}
+    with UPDATES_LOCK:
+        for eid, v in local.items():
+            _UPDATES["engines"].setdefault(eid, {})["local"] = v
+        _UPDATES["checked_at"] = now_str()
+    if not (UPDATES_ENABLED or force):
+        return
+    threads = [threading.Thread(target=_updates_check_engine, args=(eid, local.get(eid)), daemon=True)
+               for eid in UPDATES_REPOS]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=8)
+
+
+def _updates_check_engine(eid: str, local) -> None:
+    repo = UPDATES_REPOS.get(eid)
+    info = {"local": local, "latest": None, "update": False, "url": None}
+    if repo:
+        info["url"] = f"https://github.com/{repo}/releases"
+        code, body = http_get(f"https://api.github.com/repos/{repo}/releases/latest", timeout=5,
+                              headers={"User-Agent": "locAIdash", "Accept": "application/vnd.github+json"})
+        if code == 200:
+            try:
+                tag = str(json.loads(body).get("tag_name") or "")
+            except Exception:
+                tag = ""
+            if tag:
+                info["latest"] = tag.lstrip("vV")
+                if local:
+                    info["update"] = _ver_tuple(tag) > _ver_tuple(local)
+    with UPDATES_LOCK:
+        _UPDATES["engines"][eid] = info
+
+
+def updates_payload() -> dict:
+    with UPDATES_LOCK:
+        return {"enabled": UPDATES_ENABLED, "checked_at": _UPDATES["checked_at"],
+                "engines": {k: dict(v) for k, v in _UPDATES["engines"].items()}}
+
+
+def updates_toggle(body: dict, who: str = "") -> dict:
+    """Admin (any device): switch the engine update check on or off (config.json backup before the write)."""
+    global UPDATES_ENABLED
+    v = body.get("enabled")
+    if not isinstance(v, bool):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+
+    def mut(d):
+        u = d.get("updates")
+        if not isinstance(u, dict):
+            u = {}
+            d["updates"] = u
+        u["enabled"] = v
+    bak = config_write(mut)
+    UPDATES_ENABLED = v
+    suffix = f" von {who}" if who else ""
+    log_action(f"Update-Pruefung {'an' if v else 'aus'}{suffix}")
+    if v:
+        threading.Thread(target=updates_check, kwargs={"force": True}, name="updates-check", daemon=True).start()
+    return {"ok": True, "enabled": v, "message": f"Gespeichert. Sicherung: {bak}"}
+
+
+def act_strata_update() -> dict:
+    """Run Strata's own 'strata update' (app and engine ship together in one release)."""
+    cmd = _x(_P.get("strata_cmd", r"%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd"))
+    if not cmd.exists():
+        return {"ok": False, "message": f"Nicht gefunden: {cmd} (Pfad 'strata_cmd' in config.json pruefen)."}
+    code, out = run(["cmd.exe", "/c", str(cmd), "update"], timeout=600)
+    tail = " ".join(out.strip().splitlines()[-5:])[:500]
+    if code != 0:
+        return {"ok": False, "message": f"Strata-Update abgebrochen (Code {code}). {tail}"}
+    updates_check(force=True)
+    return {"ok": True, "message": "Strata-Update abgeschlossen." + (f" {tail}" if tail else "")}
 
 
 # ---------------------------------------------------------------- speed test
@@ -7695,6 +7841,7 @@ ACTIONS = {
     "basalt_stop": lambda b: act_basalt("stop", None),
     "strata_start": lambda b: act_strata("start", b.get("model"), b.get("strata_opts") if isinstance(b.get("strata_opts"), dict) else None),
     "strata_stop": lambda b: act_strata("stop"),
+    "strata_update": lambda b: act_strata_update(),
     "owui_start": lambda b: act_owui("start"),
     "owui_restart": lambda b: act_owui("restart"),
     "owui_stop": lambda b: act_owui("stop"),
@@ -8771,6 +8918,8 @@ T = {
         "set_reach": "erreichbar", "set_unreach": "nicht erreichbar", "set_noload": "nur Status, Modell und Geschwindigkeitstest",
         "set_ex_t": "Nur eine Engine hält ein Modell", "set_ex_on": "Sperre an (empfohlen)",
         "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Phone umschalten.",
+        "set_upd_t": "Update-Prüfung", "set_upd_on": "Prüfen, ob neue Versionen verfügbar sind",
+        "set_upd_hint": "Beim Start wird GitHub einmal nach neuen Basalt- und Strata-Versionen gefragt. Kommt kein Ergebnis durch (z. B. kein Netz), erscheint nichts. Die Prüfung läuft im Hintergrund und verändert nichts.",
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
         "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Die linke Leiste mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
@@ -8819,6 +8968,8 @@ T = {
         "set_reach": "reachable", "set_unreach": "not reachable", "set_noload": "status, model and speed test only",
         "set_ex_t": "Only one engine holds a model", "set_ex_on": "Lock on (recommended)",
         "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Admins can also switch the lock on the home screen and from a phone.",
+        "set_upd_t": "Update check", "set_upd_on": "Check whether new versions are available",
+        "set_upd_hint": "At start, GitHub is asked once for new Basalt and Strata versions. If no result comes through (e.g. no network), nothing is shown. The check runs in the background and changes nothing.",
         "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
         "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The left rail with model, speed and AI Full Stop, and the messages, always stay visible.",
@@ -9111,6 +9262,8 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
                f'<form class="edit" id="tilef"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
             + f'<div class="card"><h2>{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl">'
             + f' {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
+            + f'<div class="card"><h2>{t["set_upd_t"]}</h2><label class="chk"><input type="checkbox" id="updChk">'
+            + f' {t["set_upd_on"]}</label><p>{t["set_upd_hint"]}</p></div>'
             + f'<div class="card"><h2>{t["set_hide_t"]}</h2><p>{t["set_hide_hint"]}</p><div id="hidebox"></div></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
@@ -9123,6 +9276,9 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
               "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
               "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
+              "document.getElementById('updChk').addEventListener('change',async function(){var c=this;"
+              "try{var j=await post('/api/updates/toggle',{enabled:c.checked});msg(j.message,j.ok);if(!j.ok)c.checked=!c.checked;}catch(e){c.checked=!c.checked;msg('error');}});"
+              "fetch('/api/updates',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){var c=document.getElementById('updChk');if(c)c.checked=!!j.enabled;}).catch(function(){});"
               "var HT=[['steuerung','set_hide_steuerung'],['chat','set_hide_chat'],['history','set_hide_history']];"
               "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
               "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
@@ -11187,6 +11343,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, backup_status())
         elif path == "/api/models":
             self.send_json(200, models_payload())
+        elif path == "/api/updates":
+            self.send_json(200, updates_payload())
         elif path == "/api/speedhistory":
             self.send_json(200, {"items": speed_history()})
         elif path == "/api/chat/memory":
@@ -11427,6 +11585,21 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 body = {}
             res = ui_set_hide(body)
+            res["message"] = tr(res.get("message", ""), lang)
+            self.send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/updates/toggle":
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            who = "localhost" if ctx["local"] else (ctx.get("device") or {}).get("label") or ctx["ip"]
+            res = updates_toggle(body, who)
             res["message"] = tr(res.get("message", ""), lang)
             self.send_json(200 if res.get("ok") else 400, res)
             return
@@ -11919,6 +12092,8 @@ def main() -> None:
     log_action(f"locAIdash gestartet auf {BIND}:{PORT} ({SCHEME})")
     if SEARXNG_AUTOSTART and not DRY_RUN:
         threading.Thread(target=_searxng_autostart, name="searxng-autostart", daemon=True).start()
+    # Engine update check (27.12.): read local versions + (if enabled) compare with GitHub, detached.
+    threading.Thread(target=updates_check, name="updates-check", daemon=True).start()
     srv.serve_forever()
 
 

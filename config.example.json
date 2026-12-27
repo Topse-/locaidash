@@ -49,6 +49,9 @@
     "distro_preferred": "Ubuntu-24.04",
     "odysseus_project": "odysseus"
   },
+  "updates": {
+    "enabled": true
+  },
   "vram_warn_mib": 2048,
   "session_hours": 12,
   "speedtest": {

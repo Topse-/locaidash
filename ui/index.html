@@ -190,6 +190,9 @@ body.chat-full .foot{display:none}
 .pill.on{background:rgba(var(--green-rgb),.14);color:var(--green)}.pill.lockp{background:rgba(var(--amber-rgb),.14);color:var(--amber)}
 select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:var(--btn);border:1px solid var(--line2);padding:0 12px;margin-bottom:8px}
 .emodel{font-size:14px;color:var(--muted);border:1px solid var(--line2);border-radius:var(--ri);min-height:44px;display:flex;align-items:center;padding:0 12px;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.engine-h .ver{font-size:12px;color:var(--muted);font-weight:400}
+.upd-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--amber);margin-bottom:8px}
+.upd-tag{font-weight:600}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:var(--ri);font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:var(--btn);color:var(--text)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 .btn.fit{background:rgba(var(--green-rgb),.18);color:var(--green);border-color:rgba(var(--green-rgb),.55)}
@@ -786,11 +789,13 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       <!-- Sperre-Anzeige (16.12.): aus der Uebersicht hierher gezogen; sichtbar nur, solange die Sperre greift -->
       <div class="lock" id="lockBar" hidden><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
       <div class="engine" id="engBasalt">
-        <div class="engine-h"><h3>Basalt</h3><span class="pill" id="pBasalt">–</span></div>
+        <div class="engine-h"><h3>Basalt</h3><span class="ver" id="basaltVer"></span><span class="pill" id="pBasalt">–</span></div>
         <div class="emodel" id="bActive" hidden>–</div>
         <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
         <div class="settings" id="basaltSettings"></div>
         <div class="rec" id="bRec"></div>
+        <!-- Update-Hinweis (27.12.): nur sichtbar wenn eine neuere Version vorliegt; Basalt aktualisiert sich nicht selbst -->
+        <div class="upd-row" id="basaltUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <button class="btn sm" type="button" id="basaltUpdBtn" data-i18n="upd_open">Release-Seite öffnen</button></div>
         <div class="btn-row">
           <button class="btn btn-green" type="button" data-act="basalt_start" data-model="1" data-i18n="start">Starten</button>
           <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
@@ -798,12 +803,14 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       </div>
       <div id="engList" class="eng-list"></div>
       <div class="engine" id="engStrata">
-        <div class="engine-h"><h3>Strata</h3><span class="pill" id="pStrata">–</span></div>
+        <div class="engine-h"><h3>Strata</h3><span class="ver" id="strataVer"></span><span class="pill" id="pStrata">–</span></div>
         <div class="emodel" id="sModel">–</div>
         <!-- Modellauswahl fuer Strata: sichtbar nur mit konfiguriertem Startskript (paths.strata_start);
              die Eintraege kommen aus config.json (strata_models), siehe renderStrataSel(). -->
         <select class="model-sel" id="smodel" aria-label="Strata model" hidden></select>
         <div class="settings" id="strataSettings"></div>
+        <!-- Update-Hinweis (27.12.): Knopf fuehrt "strata update" aus (App + Engine kommen im Release zusammen) -->
+        <div class="upd-row" id="strataUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <button class="btn sm btn-green" type="button" data-act="strata_update" data-confirm="c_upd_strata" data-i18n="upd_do">Aktualisieren</button></div>
         <div class="btn-row">
           <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-smodel="1" data-i18n="start">Starten</button>
           <button class="btn btn-red" type="button" data-act="strata_stop" data-confirm="c_strata_stop" data-i18n="stop">Stoppen</button>
@@ -1337,7 +1344,7 @@ const I18N = {
   bk_dlg_note:"Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.",
   bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
   dlg_cancel:"Abbrechen",
-  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",
+  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",
   set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
@@ -1486,7 +1493,7 @@ const I18N = {
   bk_dlg_note:"Configuration, scripts and the secret vault are always included. Every run creates a new dated folder.",
   bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
   dlg_cancel:"Cancel",
-  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",
+  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",c_upd_strata:"Update Strata now? This may take a while.",
   set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
@@ -2141,6 +2148,26 @@ function renderBackup(){
 }
 async function loadBackup(){ if (BOOT.role !== "admin") return; try { bkData = await api("/api/backup"); renderBackup(); } catch(e) {} }
 setInterval(() => { if (!document.hidden) loadBackup(); }, 60000);
+// Engine-Updates (27.12.): lokale Version + Update-Hinweis kommen aus /api/updates (Check beim
+// Start, Schalter auf /settings). Strata: Knopf fuehrt "strata update" aus; Basalt: nur Info + Seite.
+let UPD = null;
+function renderUpdates(){
+  const e = (UPD && UPD.engines) || {};
+  const setVer = (id, v) => { const x = $(id); if (x) x.textContent = v ? "v" + v : ""; };
+  setVer("basaltVer", (e.basalt || {}).local);
+  setVer("strataVer", (e.strata || {}).local);
+  const setUpd = (rowId, info) => {
+    const row = $(rowId); if (!row) return;
+    row.hidden = !(info && info.update);
+    const tag = row.querySelector("[data-upd-tag]");
+    if (tag) tag.textContent = info && info.latest ? "v" + info.latest : "";
+  };
+  setUpd("basaltUpd", e.basalt);
+  setUpd("strataUpd", e.strata);
+  const bBtn = $("basaltUpdBtn"); if (bBtn) bBtn.dataset.url = (e.basalt || {}).url || "";
+}
+async function loadUpdates(){ try { UPD = await api("/api/updates"); renderUpdates(); } catch(e) {} }
+$("basaltUpdBtn").addEventListener("click", () => { const u = $("basaltUpdBtn").dataset.url; if (u) window.open(u, "_blank", "noopener"); });
 
 // ---- backup selection dialog: ask what to back up, then send the chosen switches.
 // Only used when backup.options is configured; otherwise the menu item asks once and
@@ -2239,7 +2266,7 @@ async function actRun(act, body, btn){
     msg(r.message || JSON.stringify(r), r.ok);
   }
   catch(e) { msg(t("err_conn"), false); }
-  finally { btn.disabled = false; pollM(); pollS(true); if (act === "backup") loadBackup(); }
+  finally { btn.disabled = false; pollM(); pollS(true); loadUpdates(); if (act === "backup") loadBackup(); }
 }
 function actBody(btn){
   const body = {action: btn.dataset.act};
@@ -5083,7 +5110,7 @@ let t0 = "steuerung"; try { t0 = localStorage.getItem("aib_tab") || "steuerung";
 // Manifest-Verknüpfungen (18.12.): /?tab=chat usw. öffnet direkt den passenden Reiter.
 // Alte Namen (engines/services) mappt TAB_ALIAS seit 19.12. auf "steuerung".
 try { const qtab = new URLSearchParams(location.search).get("tab"); if (qtab && (TABS.indexOf(qtab) >= 0 || TAB_ALIAS[qtab])) t0 = qtab; } catch(e) {}
-showTab(t0); chatAccessApply(CHAT.access || {}); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup();
+showTab(t0); chatAccessApply(CHAT.access || {}); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup(); loadUpdates();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/", updateViaCache: "none"}).then(reg => {
   // Update-Hinweis (18.12.): läuft schon ein alter Worker? Dann nur melden, nie allein neu laden.

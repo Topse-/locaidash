@@ -706,6 +706,88 @@ class T(unittest.TestCase):
         self.assertIn('const blockedA = mdl && mdl.exclusive !== false && (mdl.holders || {}).basalt;', html)
         self.assertIn('o.style.color = (blockedA || (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA)) ? "var(--red)" : "";', html)
 
+    def test_updates_ver_tuple(self):
+        """27.12.: version compare for the update check: leading v stripped, missing/non-numeric
+        parts count as 0, so 'v0.2.44' > '0.2.43' and '1.0' < '1.0.1'; a missing file -> None."""
+        self.assertEqual(L._ver_tuple("v0.2.44"), (0, 2, 44))
+        self.assertGreater(L._ver_tuple("v0.2.44"), L._ver_tuple("0.2.43"))
+        self.assertGreater(L._ver_tuple("0.11.1"), L._ver_tuple("0.11.0"))
+        self.assertEqual(L._ver_tuple(""), (0,))
+        self.assertLess(L._ver_tuple("1.0"), L._ver_tuple("1.0.1"))
+        self.assertIsNone(L._exe_version(TMP / "does-not-exist.exe"))
+
+    def test_updates_check_and_toggle(self):
+        """27.12.: the background check compares the local version with the latest GitHub tag
+        (User-Agent sent); with updates.enabled off nothing is sent; the toggle writes config.json
+        (backup first) and flips the flag; a non-boolean value is rejected."""
+        saved = {k: getattr(L, k) for k in ("http_get", "_exe_version", "UPDATES_ENABLED")}
+        saved_engines = dict(L._UPDATES["engines"])
+        saved_checked = L._UPDATES["checked_at"]
+
+        def restore():
+            for k, v in saved.items():
+                setattr(L, k, v)
+            L._UPDATES["engines"].clear()
+            L._UPDATES["engines"].update(saved_engines)
+            L._UPDATES["checked_at"] = saved_checked
+            p = TMP / "config.json"
+            c = json.loads(p.read_text(encoding="utf-8"))
+            c.pop("updates", None)
+            p.write_text(json.dumps(c), encoding="utf-8")
+        self.addCleanup(restore)
+
+        L._exe_version = lambda p: "0.1.0"
+        calls = []
+
+        def fake_http(url, *a, **k):
+            calls.append((url, k.get("headers") or {}))
+            return (200, '{"tag_name": "v0.11.1"}' if "jesdga95" in url else '{"tag_name": "v0.2.44"}')
+        L.http_get = fake_http
+        L.UPDATES_ENABLED = True
+        L.updates_check(force=True)
+        pay = L.updates_payload()
+        self.assertEqual(pay["engines"]["basalt"]["local"], "0.1.0")
+        self.assertEqual(pay["engines"]["basalt"]["latest"], "0.11.1")
+        self.assertTrue(pay["engines"]["basalt"]["update"])
+        self.assertTrue(pay["engines"]["strata"]["update"])
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all("api.github.com" in u for u, _ in calls))
+        self.assertTrue(all(h.get("User-Agent") for _, h in calls))   # GitHub rejects requests without one
+        # off: local versions are still read, but nothing is sent
+        L.UPDATES_ENABLED = False
+        calls.clear()
+        L.updates_check()
+        self.assertEqual(calls, [])
+        self.assertEqual(L.updates_payload()["engines"]["strata"]["local"], "0.1.0")
+        # toggle: invalid value rejected; valid value lands in config.json
+        self.assertFalse(L.updates_toggle({"enabled": "yes"})["ok"])
+        r = L.updates_toggle({"enabled": False}, "test")
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(L.UPDATES_ENABLED)
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertFalse(cfg["updates"]["enabled"])
+
+    def test_updates_ui_routes_and_settings(self):
+        """27.12.: engine cards carry the version span + update rows (Strata button = action with
+        confirm, Basalt = release page only); routes, action registration and the settings card exist."""
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        html = ui.read_text(encoding="utf-8")
+        for k in ("upd_avail", "upd_do", "upd_open", "c_upd_strata"):
+            self.assertEqual(html.count(k + ":"), 2)          # both i18n dictionaries carry the key
+        for needle in ('id="basaltVer"', 'id="strataVer"', 'id="basaltUpdBtn"',
+                       'data-act="strata_update" data-confirm="c_upd_strata"', "loadUpdates();"):
+            self.assertIn(needle, html)
+        src = inspect.getsource(L)
+        self.assertIn('elif path == "/api/updates":', src)
+        self.assertIn('if path == "/api/updates/toggle":', src)
+        self.assertIn(("updates", "enabled"), L._BOOL_FLAGS)
+        self.assertIn("strata_update", L.ACTIONS)
+        self.assertNotIn("strata_update", L.FAMILY_MODEL_ACTIONS)   # admin only
+        self.assertNotIn("strata_update", L.DRY_AWARE)              # dry run: plan only, no update
+        s = L.settings_page("de", "n", "c", True)
+        self.assertIn('id="updChk"', s)
+        self.assertIn("Update-Prüfung", s)   # card title rendered (the key itself stays server-side)
+
     def test_basalt_models_keep_last_known_on_helper_failure(self):
         """A helper timeout/crash must not silently empty the model list: basalt_models_list keeps
         the last successfully read list; only a valid answer without files is really empty."""
