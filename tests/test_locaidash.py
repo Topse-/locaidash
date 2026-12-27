@@ -213,6 +213,185 @@ class T(unittest.TestCase):
         self.assertEqual(len(h), L.SPEED_KEEP)
         self.assertEqual(h[-1]["tok_s"], L.SPEED_KEEP + 2)
 
+    def test_basalt_recommendation(self):
+        models = [{"file": "a.basalt", "alias": "A", "est_mib": 4000},
+                  {"file": "b.basalt", "alias": "B", "est_mib": 9000},
+                  {"file": "c.basalt", "alias": "C", "est_mib": 12000}]
+        r = L.basalt_recommendation(models, 10000, [{"model": "B", "tok_s": 42.5}])
+        self.assertEqual((r["alias"], r["tok_s"]), ("B", 42.5))
+        self.assertIsNone(r["held_model"])
+        self.assertFalse(L.basalt_recommendation(models, 3000)["fits"])
+        self.assertIsNone(L.basalt_recommendation(models, None))
+        self.assertIsNone(L.basalt_recommendation([], 10000))
+        # the model Basalt currently holds is passed through so the UI can explain it
+        r2 = L.basalt_recommendation(models, 3000, held_model="C")
+        self.assertFalse(r2["fits"])
+        self.assertEqual(r2["held_model"], "C")
+        self.assertEqual(L.basalt_recommendation(models, 10000, held_model="C")["held_model"], "C")
+
+    def test_available_vram_and_recommendation(self):
+        old_exclusive = L.ENGINE_EXCLUSIVE
+        try:
+            L.ENGINE_EXCLUSIVE = True
+            self.assertEqual(L.available_vram_mib(1000, {"strata_holds": True}, {"strata": 2000}), 3000)
+            self.assertEqual(L.available_vram_mib(1000, {"strata_holds": True}, {"strata": None}), 1000)
+            self.assertEqual(L.available_vram_mib(1000, {"strata_holds": False}, {"strata": None},
+                                                  [{"loaded": ["x"], "vram_mib": 500}]), 1500)
+            L.ENGINE_EXCLUSIVE = False
+            self.assertEqual(L.available_vram_mib(1000, {"strata_holds": True}, {"strata": 2000}), 1000)
+        finally:
+            L.ENGINE_EXCLUSIVE = old_exclusive
+        models = [{"file": "a.basalt", "alias": "A", "est_mib": 4000},
+                  {"file": "b.basalt", "alias": "B", "est_mib": 9000}]
+        r = L.basalt_recommendation(models, 3000, available_mib=10000)
+        self.assertEqual(r["alias"], "B")
+        self.assertEqual((r["free_mib"], r["available_mib"]), (3000, 10000))
+
+    def test_basalt_start_suggestions_and_apply(self):
+        cfg = TMP / "basalt_config.json"
+        cfg.write_text(json.dumps({"models": [{"model": "models/a.basalt", "alias": "A", "vision": "dynamic",
+                                              "max-context": 131072, "max-running": 4, "kv": "int8"}]}), encoding="utf-8")
+        old_m, old_ev, old_files, old_excl, old_dry = L.metrics, L.engine_vram_mib, L.basalt_config_files, L.ENGINE_EXCLUSIVE, L.DRY_RUN
+        try:
+            L.metrics = lambda lang="de": {"gpu": {"ok": True, "total_mib": 16303, "used_mib": 15000}}
+            L.engine_vram_mib = lambda: {"basalt": None, "strata": None}
+            L.basalt_config_files = lambda: [cfg]
+            L.ENGINE_EXCLUSIVE = True
+            L.DRY_RUN = False
+            s = L.basalt_start_suggestions("a.basalt", 20000)
+            self.assertEqual([x["key"] for x in s["suggestions"]], ["vision", "max-context", "max-running"])
+            self.assertIsNone(L.basalt_start_suggestions("a.basalt", 1000))
+            self.assertFalse(L.apply_basalt_config_changes("a.basalt", {"kv": "nvfp4"})["ok"])
+            r = L.apply_basalt_config_changes("a.basalt", {"vision": "off", "max-context": 32768, "max-running": 1})
+            self.assertTrue(r["ok"])
+            self.assertEqual(json.loads(cfg.read_text(encoding="utf-8"))["models"][0]["vision"], "off")
+            self.assertTrue(any(p.name.startswith("basalt_config.json.bak-") for p in TMP.iterdir()))
+        finally:
+            L.metrics, L.engine_vram_mib, L.basalt_config_files, L.ENGINE_EXCLUSIVE, L.DRY_RUN = old_m, old_ev, old_files, old_excl, old_dry
+
+    def test_model_settings(self):
+        cfg = TMP / "basalt_config.json"
+        cfg.write_text(json.dumps({"models": [{"model": "models/a.basalt", "alias": "A", "vision": "dynamic",
+                                              "max-context": 131072, "max-running": 4, "kv": "int8", "spec": 4}]}), encoding="utf-8")
+        old = L.basalt_config_files
+        try:
+            L.basalt_config_files = lambda: [cfg]
+            s = L.basalt_model_settings("a.basalt")
+            self.assertEqual([x["key"] for x in s], ["vision", "max-context", "max-running", "kv", "spec"])
+            self.assertEqual([x["apply"] for x in s], [True, True, True, False, False])
+        finally:
+            L.basalt_config_files = old
+        ss = L.strata_model_settings({"id": "x", "family": "qwen", "model": "q2_0", "context": "128k"},
+                                     launch={})
+        self.assertEqual([x["key"] for x in ss], ["context", "vision", "parallel", "kv", "mtp"])
+        self.assertEqual(ss[0]["to"], "32k")
+        self.assertEqual(ss[1]["current"], "not_set")  # no assumed default
+        # actual launch values win over assumed defaults
+        d = TMP / "launch"; d.mkdir(exist_ok=True)
+        (d / "ultra-128k.json").write_text(json.dumps({"family": "nemochonk", "model_name": "nemochonk-ultra",
+            "args": ["--ctx", "131072", "--parallel", "1", "--kv", "auto", "--vision-mode", "cpu"], "mtp": False}),
+            encoding="utf-8")
+        old = L.STRATA_LAUNCH
+        try:
+            L.STRATA_LAUNCH = d
+            vals = L._strata_launch_values({"family": "nemochonk", "model": "Ultra"})
+            self.assertEqual(vals["context"], "131072")
+            self.assertEqual(vals["vision"], "cpu")
+            got = {x["key"]: x for x in L.strata_model_settings({"id": "u", "family": "nemochonk", "model": "Ultra"}, vals)}
+            self.assertEqual(got["context"]["current"], "128k")
+            self.assertEqual(got["parallel"]["apply"], False)
+            self.assertEqual(got["kv"]["apply"], False)  # 'auto' is shown, not guessed
+            self.assertEqual(got["mtp"]["apply"], False)
+        finally:
+            L.STRATA_LAUNCH = old
+
+    def test_strata_model_file_values(self):
+        # Strata\install\strata-*.json holds the configured values; a real launch file
+        # (rebuilt at every launch) wins, saved choices only fill gaps.
+        d = TMP / "strata-install"; d.mkdir(exist_ok=True)
+        (d / "strata-iq3_s.json").write_text(json.dumps({
+            "model_name": "qwen3.8-flash-next-iq3_s",
+            "args": ["--pack", "p", "--max-context", "131072", "--kv", "int8",
+                     "--mtp", "mtp-rt", "--vision", "--vram-reserve-mib", "1536"]}), encoding="utf-8")
+        (d / "strata-glimmer-gsq-rco-iq3_s.json").write_text(json.dumps({
+            "model_name": "glimmer-gsq-rco-iq3_s",
+            "args": ["--max-context", "65536", "--kv", "fp16"]}), encoding="utf-8")
+        ld = TMP / "strata-launch-mfv"; ld.mkdir(exist_ok=True)
+        q = {"family": "qwen", "model": "IQ3_S"}
+        old_l, old_i = L.STRATA_LAUNCH, L.STRATA_LOG_DIR
+        try:
+            L.STRATA_LOG_DIR = d
+            L.STRATA_LAUNCH = TMP / "strata-launch-mfv-empty"
+            L.STRATA_LAUNCH.mkdir(exist_ok=True)
+            # no launch file: the configured model file supplies the values
+            vals = L._strata_launch_values(q)
+            self.assertEqual((vals["context"], vals["kv"], vals["mtp"], vals["vision"]),
+                             ("131072", "int8", "on", "on"))
+            # a same-sized name from another family must not match
+            self.assertEqual(L._strata_model_file_values(q)["context"], "131072")
+            g = L._strata_model_file_values({"family": "glimmer", "model": "GSQ-RCO-IQ3_S"})
+            self.assertEqual((g["context"], g["kv"]), ("65536", "fp16"))
+            # a real launch file wins over the model file; gaps stay filled from it
+            (ld / "iq3_s-128k.json").write_text(json.dumps(
+                {"family": "qwen", "model_name": "qwen3.8-flash-next-iq3_s",
+                 "args": ["--ctx", "32768", "--kv", "q4_0"]}), encoding="utf-8")
+            L.STRATA_LAUNCH = ld
+            vals = L._strata_launch_values(q)
+            self.assertEqual((vals["context"], vals["kv"]), ("32768", "q4_0"))
+            self.assertEqual(vals["mtp"], "on")
+            # "ran before" stays tied to real launch files, not to the model file
+            self.assertTrue(L._strata_launch_file_values(q))
+            L.STRATA_LAUNCH = TMP / "strata-launch-mfv-empty"
+            self.assertFalse(L._strata_launch_file_values(q))
+            self.assertTrue(L._strata_launch_values(q))   # values still come from the model file
+        finally:
+            L.STRATA_LAUNCH, L.STRATA_LOG_DIR = old_l, old_i
+
+    def test_strata_model_est(self):
+        # Hybrid (27.12.): single-file models (--model) are estimated from file size + overhead,
+        # packs (--pack) have no single file to measure and stay neutral (None), and an explicit
+        # config override (strata_models[].est_mib) always wins.
+        d = TMP / "strata-install-est"; d.mkdir(exist_ok=True)
+        model_file = TMP / "strata-est-model.gguf"
+        model_file.write_bytes(b"x" * (3 * 2**20))   # exactly 3 MiB
+        (d / "strata-glimmer-x.json").write_text(json.dumps(
+            {"model_name": "glimmer-x", "args": ["--model", str(model_file), "--ctx", "4096"]}), encoding="utf-8")
+        (d / "strata-pack-x.json").write_text(json.dumps(
+            {"model_name": "pack-x", "args": ["--pack", str(TMP / "no-such-pack"), "--ctx", "4096"]}), encoding="utf-8")
+        old_i = L.STRATA_LOG_DIR
+        try:
+            L.STRATA_LOG_DIR = d
+            glim = {"family": "glimmer", "model": "X"}
+            pack = {"family": "pack", "model": "X"}
+            # single file -> size + overhead, source "size"
+            self.assertEqual(L._strata_model_est(glim), (3 + L.VRAM_OVERHEAD_MIB, "size"))
+            # pack -> no reliable signal, stays neutral
+            self.assertEqual(L._strata_model_est(pack), (None, None))
+            # config override wins (also for packs)
+            self.assertEqual(L._strata_model_est(dict(pack, est_mib=8000)), (8000, "config"))
+            # artifact kinds drive the decision
+            self.assertEqual(L._strata_model_artifact(glim), (str(model_file), "file"))
+            self.assertEqual(L._strata_model_artifact(pack)[1], "pack")
+        finally:
+            L.STRATA_LOG_DIR = old_i
+
+    def test_basalt_start_applies_checked_settings(self):
+        # unknown lever is rejected before anything starts
+        old_dry, old_act = L.DRY_RUN, L.act_basalt
+        try:
+            L.DRY_RUN = False
+            L.act_basalt = lambda *a, **k: {"ok": True, "message": "started"}
+            r = L._basalt_start({"model": "a.basalt", "config_apply": {"kv": "q4_0"}})
+            self.assertFalse(r.get("ok"))
+            self.assertIn("Unbekannte Config-Aenderung", r.get("message", ""))
+        finally:
+            L.DRY_RUN, L.act_basalt = old_dry, old_act
+
+    def test_speed_kinds_and_record(self):
+        self.assertEqual(tuple(L.SPEED_KINDS), ("text", "chat", "json", "prefill"))
+        L.speed_record({"at": "x", "engine": "Basalt", "model": "m", "kind": "json", "tok_s": 1, "tokens": 2, "ttft_ms": 3})
+        self.assertEqual(L.speed_history()[-1]["kind"], "json")
+
     def test_backup(self):
         self.assertEqual(L.parse_backup_text("  Dauer: 10.5 Minuten\n  nichts fehlgeschlagen.\n\nFEHLER:\n"),
                          {"errors": 0, "minutes": "10.5"})
@@ -502,6 +681,25 @@ class T(unittest.TestCase):
         self.assertIn("const L = items.find(x => x.loaded); if (L) want = L.key;", html)
         # with nothing loaded the previous selection stays
         self.assertIn("else if (keys.has(prev)) want = prev;", html)
+
+    def test_settings_note_once_and_nofit_marking(self):
+        """27.12.: the info note must appear once per row (effect text OR suffix, never both),
+        and a model whose estimate predictably exceeds the VRAM gets the red 'nofit' state."""
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        html = ui.read_text(encoding="utf-8")
+        for k in ("set_fit", "set_nofit"):
+            self.assertEqual(html.count(k + ":"), 2)          # both i18n dictionaries carry the key
+        # info rows: no extra "(Nur zur Info)" when the effect text already says it
+        self.assertIn('span.textContent = s.effect ? txt : txt + " (" + t("set_info") + ")"', html)
+        # red state: CSS + the shared renderSettings wiring
+        self.assertIn(".settings.nofit{border-left:3px solid var(--red)", html)
+        self.assertIn('box.classList.toggle("nofit", state === "nofit")', html)
+        # Strata (27.12.): ran_before wins, otherwise the estimate predicts fit/nofit;
+        # the #smodel dropdown shows red entries for models that predictably do not fit.
+        self.assertIn('if (m && m.ran_before) state = "ran";', html)
+        self.assertIn('else if (est && g.ok && available != null) state = (est <= available ? "fit" : "nofit");', html)
+        self.assertIn('renderSettings($("strataSettings"), m ? m.settings : [], state);', html)
+        self.assertIn('o.style.color = (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA) ? "var(--red)" : "";', html)
 
     def test_basalt_models_keep_last_known_on_helper_failure(self):
         """A helper timeout/crash must not silently empty the model list: basalt_models_list keeps
@@ -2437,9 +2635,19 @@ class StrataStart(unittest.TestCase):
     def test_models_payload_lists_configured_selection(self):
         L.STRATA_START = self.script
         p = L.models_payload()
-        self.assertEqual(p["strata"]["models"], [{"id": "m1", "label": "Modell eins"},
-                                                 {"id": "m2", "label": "Modell zwei"}])
+        self.assertEqual([(m["id"], m["label"]) for m in p["strata"]["models"]],
+                         [("m1", "Modell eins"), ("m2", "Modell zwei")])
+        self.assertTrue(all(m["settings"] for m in p["strata"]["models"]))
         self.assertTrue(p["strata"]["start_script"])
+        # no launch file -> no green "ran before" mark, even when values are known
+        empty = Path(tempfile.mkdtemp(prefix="locaidash-launch-", dir=str(TMP)))
+        saved_launch, saved_install = L.STRATA_LAUNCH, L.STRATA_LOG_DIR
+        L.STRATA_LAUNCH, L.STRATA_LOG_DIR = empty, empty
+        try:
+            p = L.models_payload()
+            self.assertFalse(any(m["ran_before"] for m in p["strata"]["models"]))
+        finally:
+            L.STRATA_LAUNCH, L.STRATA_LOG_DIR = saved_launch, saved_install
         L.STRATA_START = None
         p = L.models_payload()
         self.assertFalse(p["strata"]["start_script"])
@@ -2473,7 +2681,8 @@ class StrataStart(unittest.TestCase):
         self.assertIn("function renderStrataSel(){", html)
         self.assertIn("sel.hidden = !st.start_script;", html)
         self.assertIn("o.value = m.id; o.textContent = m.label;", html)
-        self.assertIn('if (btn.dataset.smodel) body.model = $("smodel").value;', html)
+        self.assertIn('if (btn.dataset.smodel) { body.model = $("smodel").value;', html)
+        self.assertIn("body.strata_opts", html)
         self.assertIn("btn.dataset.noModels", html)
         self.assertIn("if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = ex && !!lk.basalt_holds;", html)
         for k in ("strata_pick_hint", "strata_no_models"):
@@ -7732,6 +7941,10 @@ class ConfigFlags(unittest.TestCase):
                               '{"id": "a", "label": "y", "family": "f2", "model": "m2"}]}'),   # doppelte ID
             ("strata_models[0].context", '{"strata_models": [{"id": "a", "label": "x", "family": "f", '
                                          '"model": "m", "context": true}]}'),
+            ("strata_models[0].est_mib", '{"strata_models": [{"id": "a", "label": "x", "family": "f", '
+                                         '"model": "m", "est_mib": "viel"}]}'),
+            ("strata_models[0].est_mib", '{"strata_models": [{"id": "a", "label": "x", "family": "f", '
+                                         '"model": "m", "est_mib": 0}]}'),
             ("paths.strata_start", '{"paths": {"strata_start": 5}}'),
             ("", '[1, 2]'),                              # Wurzel muss ein Objekt sein
             ("", '"text"'),

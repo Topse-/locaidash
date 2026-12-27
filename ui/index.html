@@ -192,6 +192,8 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .emodel{font-size:14px;color:var(--muted);border:1px solid var(--line2);border-radius:var(--ri);min-height:44px;display:flex;align-items:center;padding:0 12px;margin-bottom:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:var(--ri);font-weight:500;font-size:14px;white-space:nowrap;border:1px solid var(--line2);background:var(--btn);color:var(--text)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.fit{background:rgba(var(--green-rgb),.18);color:var(--green);border-color:rgba(var(--green-rgb),.55)}
+.settings summary{cursor:pointer;font-weight:500}.settings summary .fit-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:7px}.settings summary .nofit-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--red);margin-right:7px}.settings-body{display:grid;gap:2px;margin-top:6px}.settings-body .chk{margin-bottom:6px}.settings.fit{border-left:3px solid var(--green);padding-left:8px}.settings.nofit{border-left:3px solid var(--red);padding-left:8px}
 /* Knoppern zurueckhaltend (Topse, 17.12.): Gruen/Cyan entfallen, die Knoppern sehen wie .btn
    aus (dunkelgrau); Rot bleibt nur bei Stoppen. Klassen bleiben im Markup fuer spaeteren Umbau. */
 .btn-red{background:rgba(var(--red-rgb),.12);color:#ff8fa0;border-color:rgba(var(--red-rgb),.35)}
@@ -276,8 +278,9 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .ch-h{display:flex;justify-content:space-between;gap:6px;font-size:13px;font-weight:500;color:var(--text);white-space:nowrap}
 .ch-h b{color:var(--text);font-weight:300;font-size:18px;font-variant-numeric:tabular-nums}
 .sp-h{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:14px;font-weight:500;color:var(--text)}
+#speedKind{flex:none;min-height:34px;border-radius:var(--ri);background:var(--btn);border:1px solid var(--line2);padding:0 10px;font-size:12px;font-weight:400;color:var(--text)}
 .sp-h svg{flex:1;height:22px;min-width:0}
-.sp-list{font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
+.disk-view{margin-top:10px}.disk-row{margin-bottom:8px}.disk-row .dl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.disk-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:4px}.disk-bar i{display:block;height:100%;background:var(--cyan)}.rec{font-size:12px;color:var(--muted);margin:-2px 0 8px;font-variant-numeric:tabular-nums}.rec b{color:var(--cyan);font-weight:600}.sp-list{font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
 .sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid rgba(154,164,173,.07)}.sp-list div:first-child{border-top:0}
 .sp-list .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-list b{color:var(--cyan)}
 .ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
@@ -733,6 +736,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
           <button class="btn btn-red" type="button" data-act="power_shutdown" data-confirm="c_shutdown"><span data-i18n="shutdown">Herunterfahren</span><small>30 s</small></button>
         </div>
         </details>
+        <div class="disk-view" id="diskView"></div>
       </div>
     </div>
   </div>
@@ -774,6 +778,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
         <div class="engine-h"><h3 data-i18n="pick_t">Modell wählen</h3><span class="pill" id="pickSrc"></span></div>
         <select class="model-sel" id="pickSel" aria-label="Model"></select>
         <div class="est" id="pickEst"></div>
+        <div class="settings" id="pickSettings"></div>
         <div class="vbar"><i id="pickUsed"></i><i id="pickNeed"></i></div>
         <button class="btn btn-green" id="pickBtn" type="button" data-perm="model_start" data-i18n="pick_start">Ausgewähltes Modell starten</button>
       </div>
@@ -784,6 +789,8 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
         <div class="engine-h"><h3>Basalt</h3><span class="pill" id="pBasalt">–</span></div>
         <div class="emodel" id="bActive" hidden>–</div>
         <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
+        <div class="settings" id="basaltSettings"></div>
+        <div class="rec" id="bRec"></div>
         <div class="btn-row">
           <button class="btn btn-green" type="button" data-act="basalt_start" data-model="1" data-i18n="start">Starten</button>
           <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
@@ -796,6 +803,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
         <!-- Modellauswahl fuer Strata: sichtbar nur mit konfiguriertem Startskript (paths.strata_start);
              die Eintraege kommen aus config.json (strata_models), siehe renderStrataSel(). -->
         <select class="model-sel" id="smodel" aria-label="Strata model" hidden></select>
+        <div class="settings" id="strataSettings"></div>
         <div class="btn-row">
           <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-smodel="1" data-i18n="start">Starten</button>
           <button class="btn btn-red" type="button" data-act="strata_stop" data-confirm="c_strata_stop" data-i18n="stop">Stoppen</button>
@@ -965,7 +973,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
         <polyline id="sparkLine" fill="none" stroke="var(--gpu)" stroke-width="1.6" points=""/>
       </svg>
       </div>
-      <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg><button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button></div>
+      <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg><select id="speedKind" aria-label="Prüffrage"><option value="text" data-i18n="sp_kind_text">Text</option><option value="chat" data-i18n="sp_kind_chat">Gespräch</option><option value="json" data-i18n="sp_kind_json">JSON</option><option value="prefill" data-i18n="sp_kind_prefill">Vorfüllung</option></select><button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button></div>
       <div class="sp-list" id="spList"></div>
     </div>
     <div class="card">
@@ -1186,6 +1194,20 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
     </div>
   </div>
 </div>
+<!-- Config-Vorschlaege vor einem Basalt-Start (27.12.): nur wenn die VRAM-Schaetzung
+     ueber dem freien VRAM liegt. Haken = Aenderung wird mit Sicherung geschrieben. -->
+<div class="dlg-wrap" id="cfgDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="cfgDlgT">
+    <h3 id="cfgDlgT" data-i18n="cfg_t">Vorschlag vor dem Start</h3>
+    <p class="dlg-note" id="cfgNote"></p>
+    <div id="cfgRows"></div>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="cfgCancel" data-i18n="dlg_cancel">Abbrechen</button>
+      <button class="btn" type="button" id="cfgSkip" data-i18n="cfg_skip">Ohne Änderung starten</button>
+      <button class="btn btn-cyan" type="button" id="cfgApply" data-i18n="cfg_apply">Anwenden und starten</button>
+    </div>
+  </div>
+</div>
 <!-- Gear menu (16.12.): account links + theme switch, opened by the header ⚙ button. -->
 <div class="menu" id="gearMenu" hidden>
   <button class="x" id="gearX" type="button" data-i18n-title="theme_close" title="Schließen">×</button>
@@ -1214,6 +1236,10 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
         <span class="bk-stat" id="bkTxt"></span>
       </button>
     </div>
+  </div>
+  <div class="grp">
+    <h4 data-i18n="disk_show_title">Speicher</h4>
+    <label class="chk menu-check"><input type="checkbox" id="diskShow" checked> <span data-i18n="disk_show">Speicher anzeigen</span></label>
   </div>
   <div class="grp">
     <h4 data-i18n="theme_color">Farbe</h4>
@@ -1311,11 +1337,24 @@ const I18N = {
   bk_dlg_note:"Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.",
   bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
   dlg_cancel:"Abbrechen",
+  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",
+  set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
+  set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
+  set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
+  set_ctx_up_vram_up:"Größerer Kontext, mehr VRAM",set_vram_down_parallel:"Weniger VRAM, weniger Parallelität",
+  set_kv_half_vram:"KV-Kachel halb so groß, weniger VRAM",set_vram_down_slower:"Weniger VRAM, langsamer",
+  set_info_only:"Nur zur Info, wird nicht geändert",
+  cfg_t:"Vorschlag vor dem Start",cfg_skip:"Ohne Änderung starten",cfg_apply:"Anwenden und starten",
+  cfg_note:"Schätzung: ≈ {e} GB VRAM · frei {f} GB. Die Änderung gilt erst beim nächsten Start und wird mit Sicherung geschrieben.",
+  cfg_vision:"Vision: {from} → off",cfg_ctx:"Kontext: {from} → 32768",cfg_maxrunning:"max-running: {from} → 1",
   pick_t:"Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
   history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen.",
+  disk_show_title:"Speicher",disk_show:"Speicher anzeigen",
+  disk_free:"{f} von {t} GB frei",rec_fit:"Empfehlung: {a} · ≈ {e} GB VRAM · verfügbar {f} GB",rec_fit_speed:"Empfehlung: {a} · ≈ {e} GB VRAM · verfügbar {f} GB · gemessen {v} tok/s",rec_held:"Basalt hält gerade {m}",rec_none:"Kein Basalt-Modell passt in die verfügbaren {f} GB VRAM.",rec_unknown:"Kein VRAM-Wert – Empfehlung nicht möglich.",
+  sp_kind_text:"Text",sp_kind_chat:"Gespräch",sp_kind_json:"JSON",sp_kind_prefill:"Vorfüllung",
   tab_steuerung:"Steuerung",tab_chat:"Chat",tab_history:"Verlauf + Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
@@ -1447,11 +1486,24 @@ const I18N = {
   bk_dlg_note:"Configuration, scripts and the secret vault are always included. Every run creates a new dated folder.",
   bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
   dlg_cancel:"Cancel",
+  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",
+  set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
+  set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
+  set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
+  set_ctx_up_vram_up:"Larger context, more VRAM",set_vram_down_parallel:"Less VRAM, less parallelism",
+  set_kv_half_vram:"Half-size KV cache, less VRAM",set_vram_down_slower:"Less VRAM, slower",
+  set_info_only:"Info only, not changed",
+  cfg_t:"Suggestion before start",cfg_skip:"Start without changes",cfg_apply:"Apply and start",
+  cfg_note:"Estimate: ≈ {e} GB VRAM · free {f} GB. The change applies at the next start and is written with a backup.",
+  cfg_vision:"Vision: {from} → off",cfg_ctx:"Context: {from} → 32768",cfg_maxrunning:"max-running: {from} → 1",
   pick_t:"Choose model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
   history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired.",
+  disk_show_title:"Storage",disk_show:"Show storage",
+  disk_free:"{f} of {t} GB free",rec_fit:"Recommendation: {a} · ≈ {e} GB VRAM · available {f} GB",rec_fit_speed:"Recommendation: {a} · ≈ {e} GB VRAM · available {f} GB · measured {v} tok/s",rec_held:"Basalt is currently holding {m}",rec_none:"No Basalt model fits in the available {f} GB VRAM.",rec_unknown:"No VRAM reading – no recommendation possible.",
+  sp_kind_text:"Text",sp_kind_chat:"Chat",sp_kind_json:"JSON",sp_kind_prefill:"Prefill",
   tab_steuerung:"Controls",tab_chat:"Chat",tab_history:"History + Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
@@ -1630,8 +1682,25 @@ function pushHist(v){
   $("sparkFill").setAttribute("points", off.toFixed(1) + ",28 " + shifted.join(" ") + " 240,28");
 }
 function setRun(id, v){ $(id).dataset.run = v; }
+function disksShown(){ try { return localStorage.getItem("aib_disks_show") !== "0"; } catch(e) { return true; } }
+function renderDisks(s){
+  const box = $("diskView"); if (!box) return; box.innerHTML = "";
+  if (!disksShown()) return;
+  (s.disks || []).forEach(d => {
+    if (!d || !d.total_gib) return;
+    const row = document.createElement("div"); row.className = "disk-row";
+    const lab = document.createElement("div"); lab.className = "dl";
+    const name = document.createElement("span"); name.textContent = d.drive;
+    const val = document.createElement("span"); val.textContent = t("disk_free", {d: d.drive, f: nf(d.free_gib, 1), t: nf(d.total_gib, 0)});
+    lab.append(name, val);
+    const bar = document.createElement("div"); bar.className = "disk-bar";
+    const fill = document.createElement("i"); fill.style.width = Math.min(100, Math.max(0, (1 - d.free_gib / d.total_gib) * 100)) + "%";
+    bar.appendChild(fill); row.append(lab, bar); box.appendChild(row);
+  });
+}
 function renderS(s){
   lastS = s;
+  renderDisks(s);
   if (s.chat_access) chatAccessApply(s.chat_access);
   const sv = s.services || {}, lk = s.lock || {};
   // keep the model picker labels ("· loaded") in sync: reload the picker as soon as
@@ -1681,6 +1750,7 @@ function renderS(s){
     sel.innerHTML = ""; ms.forEach(m => { const o = document.createElement("option"); o.value = m.file; o.textContent = m.alias; sel.appendChild(o); });
     if (cur) sel.value = cur;
   }
+  if (typeof renderBasaltSettings === "function") renderBasaltSettings();
   // services
   const svc = [["dOwui","tOwui",sv.owui],["dSx","tSx",sv.searxng],["dOc","tOc",sv.opencode]];
   let n = 0; svc.forEach(([d,tx,o]) => {
@@ -1822,19 +1892,40 @@ let mdlUserPick = null; // manually picked entry (stable key); cleared when the 
 function pickItems(){
   const out = [];
   if (!mdl) return out;
-  (mdl.basalt || []).forEach(m => out.push({key: "basalt|" + m.file, engine: "basalt", ename: "Basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), loaded: !!m.loaded, est: m.est_mib, src: m.est_source}));
+  (mdl.basalt || []).forEach(m => out.push({key: "basalt|" + m.file, engine: "basalt", ename: "Basalt", model: m.file, label: m.alias + (m.loaded ? " · " + t("loaded") : ""), loaded: !!m.loaded, est: m.est_mib, src: m.est_source, settings: m.settings || []}));
   (mdl.engines || []).forEach(e => { if (!e.caps || !e.caps.can_load || !e.up) return;
     (e.models || []).forEach(m => out.push({key: e.id + "|" + m.id, engine: e.id, ename: e.name, model: m.id, label: m.id + (m.loaded ? " · " + t("loaded") : ""), loaded: !!m.loaded, est: m.est_mib, src: m.est_source})); });
   out.sort((a, b) => (b.loaded ? 1 : 0) - (a.loaded ? 1 : 0)); // loaded models first; the order inside a group stays (stable sort)
   return out;
 }
+function renderModelRec(){
+  const el = $("bRec"); if (!el) return;
+  const r = mdl && mdl.basalt_recommendation;
+  if (!r) { el.textContent = t("rec_unknown"); return; }
+  const available = r.available_mib != null ? r.available_mib : r.free_mib;
+  if (r.fits && r.alias) {
+    el.textContent = r.tok_s != null
+      ? t("rec_fit_speed", {a: r.alias, e: nf(r.est_mib / 1024, 1), f: nf(available / 1024, 1), v: nf(r.tok_s, 1)})
+      : t("rec_fit", {a: r.alias, e: nf(r.est_mib / 1024, 1), f: nf(available / 1024, 1)});
+  } else if (available != null) {
+    const held = r.held_model ? t("rec_held", {m: r.held_model}) + ". " : "";
+    el.textContent = held + t("rec_none", {f: nf(available / 1024, 1)});
+  } else {
+    el.textContent = t("rec_unknown");
+  }
+}
 function renderPicker(){
   const sel = $("pickSel"), prev = sel.value, items = pickItems(), keys = new Set(items.map(x => x.key));
+  const g0 = (mdl && mdl.gpu) || {};
   sel.innerHTML = "";
   const groups = [];
   items.forEach(x => { let g = groups.find(q => q.k === x.engine);
     if (!g) { g = {k: x.engine, el: document.createElement("optgroup")}; g.el.label = x.ename; groups.push(g); sel.appendChild(g.el); }
-    const o = document.createElement("option"); o.value = x.key; o.textContent = x.label; g.el.appendChild(o); });
+    const o = document.createElement("option"); o.value = x.key; o.textContent = x.label;
+    // red entry when the estimate predictably exceeds the VRAM (hint; desktop browsers show it)
+    const av = x.engine === "basalt" ? (g0.available_mib != null ? g0.available_mib : g0.free_mib) : g0.free_mib;
+    if (x.est != null && g0.ok && av != null && x.est > av) o.style.color = "var(--red)";
+    g.el.appendChild(o); });
   // selection: a manual pick stays until the held-model state changes; otherwise the loaded
   // model is shown (also in the closed picker); with nothing loaded the previous pick stays
   let want = null;
@@ -1843,6 +1934,8 @@ function renderPicker(){
   if (want != null && keys.has(want)) sel.value = want;
   renderEst();
   renderStrataSel();
+  renderModelRec();
+  renderBasaltSettings();
 }
 // Strata card: the model selection exists only with a configured start script (paths.strata_start)
 // and only the entries configured in config.json (strata_models). Without a script the start button
@@ -1854,6 +1947,12 @@ function renderStrataSel(){
     sel.innerHTML = ""; ms.forEach(m => { const o = document.createElement("option"); o.value = m.id; o.textContent = m.label; sel.appendChild(o); });
     if (prev && ms.some(m => m.id === prev)) sel.value = prev; else if (ms.length) sel.value = ms[0].id;
   }
+  // red entry when the estimate predictably exceeds the VRAM (hint; ran_before stays neutral)
+  const gA = (mdl && mdl.gpu) || {}, avA = gA.available_mib != null ? gA.available_mib : gA.free_mib;
+  Array.from(sel.options).forEach(o => {
+    const x = ms.find(q => q.id === o.value);
+    o.style.color = (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA) ? "var(--red)" : "";
+  });
   const btn = document.querySelector('#engStrata [data-act="strata_start"]');
   if (btn) {
     // no configured model: nothing to start (the server would refuse any id anyway)
@@ -1861,6 +1960,75 @@ function renderStrataSel(){
     else delete btn.dataset.noModels;   // renderS owns the disabled state again
   }
   sel.title = st.start_script && !ms.length ? t("strata_no_models") : "";
+  renderStrataSettings();
+}
+function renderSettings(box, settings, state){
+  box.innerHTML = ""; box.classList.toggle("fit", state === "fit" || state === "ran"); box.classList.toggle("nofit", state === "nofit");
+  if (!settings || !settings.length) return;
+  const details = document.createElement("details");
+  details.className = "settings-details";
+  details.open = box.dataset.open === "1";
+  const summary = document.createElement("summary");
+  // state: "ran" (green dot, ran before) · "fit" (green, estimate fits) · "nofit" (red, will probably not start)
+  if (state === "ran" || state === "fit") { const dot = document.createElement("span"); dot.className = "fit-dot"; dot.title = t(state === "ran" ? "set_ran" : "set_fit"); summary.appendChild(dot); }
+  if (state === "nofit") { const dot = document.createElement("span"); dot.className = "nofit-dot"; dot.title = t("set_nofit"); summary.appendChild(dot); }
+  const stTxt = state === "ran" ? " · " + t("set_ran") : state === "fit" ? " · " + t("set_fit") : state === "nofit" ? " · " + t("set_nofit") : "";
+  summary.appendChild(document.createTextNode(t("set_t") + stTxt));
+  details.appendChild(summary);
+  const body = document.createElement("div"); body.className = "settings-body";
+  settings.forEach(s => {
+    const lab = document.createElement("label"); lab.className = "chk";
+    const keyName = "set_" + (s.key === "max-context" ? "maxcontext" : s.key);
+    const cur = s.current === "not_set" ? t("set_not_set") : s.current;
+    const txt = (t(keyName) || s.key) + ": " + cur + (s.to != null ? " → " + s.to : "") + (s.effect ? " · " + (t("set_" + s.effect) || s.effect) : "");
+    if (s.apply) {
+      const inp = document.createElement("input"); inp.type = "checkbox"; inp.dataset.key = s.key; inp.dataset.to = s.to;
+      const span = document.createElement("span"); span.textContent = txt + " (" + t("set_apply") + ")";
+      lab.append(inp, span);
+    } else {
+      // the info_only effect already reads "Nur zur Info, wird nicht geändert" - an extra
+      // "(Nur zur Info)" suffix repeated the note (27.12.: einmal reicht)
+      const span = document.createElement("span"); span.textContent = s.effect ? txt : txt + " (" + t("set_info") + ")";
+      lab.append(span);
+    }
+    body.appendChild(lab);
+  });
+  details.appendChild(body);
+  details.addEventListener("toggle", () => { box.dataset.open = details.open ? "1" : "0"; });
+  box.appendChild(details);
+}
+function renderPickSettings(state){
+  const it = pickItems().find(x => x.key === $("pickSel").value);
+  renderSettings($("pickSettings"), it && it.engine === "basalt" ? it.settings : [], state);
+}
+function renderStrataSettings(){
+  const st = (mdl && mdl.strata) || {}, m = (st.models || []).find(x => x.id === $("smodel").value);
+  const g = (mdl && mdl.gpu) || {};
+  const available = g.available_mib != null ? g.available_mib : g.free_mib;
+  const est = m && m.est_mib;
+  // ran_before is real evidence and wins; otherwise the estimate predicts fit/nofit (27.12.)
+  let state = "";
+  if (m && m.ran_before) state = "ran";
+  else if (est && g.ok && available != null) state = (est <= available ? "fit" : "nofit");
+  renderSettings($("strataSettings"), m ? m.settings : [], state);
+  const btn = document.querySelector('#engStrata [data-act="strata_start"]');
+  if (btn) btn.classList.toggle("fit", state === "ran" || state === "fit");
+}
+function renderBasaltSettings(){
+  const m = ((mdl && mdl.basalt) || []).find(x => x.file === $("bmodel").value);
+  const g = (mdl && mdl.gpu) || {};
+  const available = g.available_mib != null ? g.available_mib : g.free_mib;
+  const est = m && m.est_mib;
+  // red "nofit": the estimate predictably exceeds the VRAM - a config change may help
+  const state = (est && g.ok && available != null) ? (est <= available ? "fit" : "nofit") : "";
+  renderSettings($("basaltSettings"), m ? m.settings : [], state);
+  const btn = document.querySelector('#engBasalt [data-act="basalt_start"]');
+  if (btn) btn.classList.toggle("fit", state === "fit");
+  const bm = (mdl && mdl.basalt) || [], bsel = $("bmodel");   // red entry in the model list (hint)
+  Array.from(bsel.options).forEach(o => {
+    const x = bm.find(q => q.file === o.value);
+    o.style.color = (x && x.est_mib && g.ok && available != null && x.est_mib > available) ? "var(--red)" : "";
+  });
 }
 function othersVram(it){
   // VRAM held by the other engines (known values only) and whether any other engine holds a model
@@ -1875,7 +2043,9 @@ function renderEst(){
   const est = $("pickEst"), used = $("pickUsed"), need = $("pickNeed");
   if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
   const o = othersVram(it), freeNow = g.free_mib, freeAfter = mdl.exclusive !== false && o.any && o.mib ? freeNow + o.mib : null;
-  const avail = freeAfter != null ? freeAfter : freeNow, e = it.est;
+  let avail = freeAfter != null ? freeAfter : freeNow;
+  if (it.engine === "basalt" && g.available_mib != null) avail = g.available_mib;
+  const e = it.est;
   let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : t("est_unknown", {f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)});
   if (freeAfter != null) s += t("est_after", {o: t("others"), a: nf(freeAfter/1024,1)});
   const bad = e && e > avail; if (bad) s += t("est_over");
@@ -1885,16 +2055,28 @@ function renderEst(){
   need.style.width = e ? Math.min(100 - Math.min(100, 100 * usedNow / g.total_mib), 100 * e / g.total_mib) + "%" : "0";
   need.classList.toggle("bad", !!bad);
   $("pickSrc").textContent = e ? (it.src === "config" ? t("est_cfg") : t("est_size", {o: nf((mdl.overhead_mib||0)/1024,1)})) : "";
+  const fits = !!e && !bad;
+  const pb = $("pickBtn"); if (pb) pb.classList.toggle("fit", fits);
+  renderPickSettings(bad ? "nofit" : (e ? "fit" : ""));
 }
 async function loadModels(holdKey){ try { mdl = await api("/api/models"); renderPicker(); if (typeof chatVisionUpdate === "function" && chatInited) chatVisionUpdate(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }
 $("pickSel").addEventListener("change", () => { mdlUserPick = $("pickSel").value; renderEst(); });
+$("smodel").addEventListener("change", () => renderStrataSettings());
+$("bmodel").addEventListener("change", () => renderBasaltSettings());
 $("pickBtn").addEventListener("click", async () => {
   const it = pickItems().find(x => x.key === $("pickSel").value); if (!it) return;
   if (!confirm(t("c_model", {m: it.label, e: it.ename}) + (mdl.exclusive === false && $("pickEst").classList.contains("bad") ? "\n\n" + t("c_vram_warn") : ""))) return;
   const b = $("pickBtn"); b.disabled = true; msg(t("working"));
   try {
     const body = {action: "engine_load", engine: it.engine, model: it.model};
+    const apply = {}; $("pickSettings").querySelectorAll("input:checked").forEach(i => { apply[i.dataset.key] = i.dataset.to === "off" ? "off" : Number(i.dataset.to); });
+    if (Object.keys(apply).length) { body.config_decided = 1; body.config_apply = apply; }
     let r = await api("/api/action", body);
+    while (r.needs_config) {
+      const extra = await cfgDlgAsk(r);
+      if (!extra) { msg(""); return; }
+      r = await api("/api/action", {...body, ...extra});
+    }
     if (r.needs_confirm) {
       if (!confirm(t("c_unload2", {o: (r.others || []).join(", "), e: it.ename}))) { msg(""); return; }
       msg(t("working")); body.unload_other = true; r = await api("/api/action", body);
@@ -1983,7 +2165,7 @@ function renderSpeedHist(){
   if (!items.length) { box.textContent = t("sp_none"); }
   items.slice(-8).reverse().forEach(it => {
     const d = document.createElement("div"), a = document.createElement("span"), m = document.createElement("span"), v = document.createElement("b");
-    a.textContent = (it.at || "").slice(0, 16); m.className = "m"; m.textContent = (it.engine || "") + " · " + (it.model || "");
+    a.textContent = (it.at || "").slice(0, 16); m.className = "m"; m.textContent = (it.engine || "") + " · " + (it.model || "") + (it.kind ? " · " + t("sp_kind_" + it.kind) : "");
     v.textContent = nf(it.tok_s, 1) + " tok/s"; d.append(a, m, v); box.appendChild(d);
   });
   const vals = items.map(x => x.tok_s).filter(x => x != null);
@@ -2016,16 +2198,51 @@ async function pollS(force){
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollM(); pollS(); chatBgWake(); } });
 setInterval(pollM, 2500); setInterval(pollS, 10000);
 
+// Config-Vorschlag (27.12.): Dialog mit Haken; loest mit {config_decided:1} (+ config_apply)
+// oder null (Abbruch) auf.
+function cfgDlgAsk(r){
+  return new Promise(resolve => {
+    const s = r.suggestions || {};
+    $("cfgNote").textContent = t("cfg_note", {e: nf((s.est_mib||0)/1024, 1), f: nf((s.free_mib||0)/1024, 1)});
+    const rows = $("cfgRows"); rows.innerHTML = "";
+    const keys = {vision: "cfg_vision", "max-context": "cfg_ctx", "max-running": "cfg_maxrunning"};
+    (s.suggestions || []).forEach(x => {
+      const lab = document.createElement("label"); lab.className = "dlg-row";
+      const inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = true; inp.dataset.key = x.key; inp.dataset.to = x.to;
+      const span = document.createElement("span"); span.className = "dlg-txt"; span.textContent = t(keys[x.key] || x.key, {from: x.from});
+      lab.append(inp, span); rows.appendChild(lab);
+    });
+    const dlg = $("cfgDlg"); dlg.hidden = false;
+    const handlers = {};
+    const done = (extra) => { dlg.hidden = true; Object.keys(handlers).forEach(id => $(id).removeEventListener("click", handlers[id])); resolve(extra); };
+    handlers.cfgCancel = () => done(null);
+    handlers.cfgSkip = () => done({config_decided: 1});
+    handlers.cfgApply = () => { const apply = {}; rows.querySelectorAll("input:checked").forEach(i => { apply[i.dataset.key] = i.dataset.to === "off" ? "off" : Number(i.dataset.to); }); done({config_decided: 1, config_apply: apply}); };
+    Object.keys(handlers).forEach(id => $(id).addEventListener("click", handlers[id]));
+  });
+}
 async function actRun(act, body, btn){
   msg(t("working")); btn.disabled = true;
-  try { const r = await api("/api/action", body); msg(r.message || JSON.stringify(r), r.ok); }
+  try {
+    let r = await api("/api/action", body);
+    while (r.needs_config) {
+      const extra = await cfgDlgAsk(r);
+      if (!extra) { msg(""); return; }
+      r = await api("/api/action", {...body, ...extra});
+    }
+    msg(r.message || JSON.stringify(r), r.ok);
+  }
   catch(e) { msg(t("err_conn"), false); }
   finally { btn.disabled = false; pollM(); pollS(true); if (act === "backup") loadBackup(); }
 }
 function actBody(btn){
   const body = {action: btn.dataset.act};
-  if (btn.dataset.model) body.model = $("bmodel").value;
-  if (btn.dataset.smodel) body.model = $("smodel").value;
+  if (btn.dataset.model) { body.model = $("bmodel").value;
+    const apply = {}; $("basaltSettings").querySelectorAll("input:checked").forEach(i => { apply[i.dataset.key] = i.dataset.to === "off" ? "off" : Number(i.dataset.to); });
+    if (Object.keys(apply).length) { body.config_decided = 1; body.config_apply = apply; } }
+  if (btn.dataset.smodel) { body.model = $("smodel").value;
+    const opts = {}; $("strataSettings").querySelectorAll("input:checked").forEach(i => { opts[i.dataset.key] = i.dataset.to === "off" ? "off" : (i.dataset.to === "on" ? "on" : (Number(i.dataset.to) || i.dataset.to)); });
+    if (Object.keys(opts).length) body.strata_opts = opts; }
   if (btn.dataset.projectSel) body.project = $(btn.dataset.projectSel).value;
   return body;
 }
@@ -2090,7 +2307,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") ["ocDeskDlg"
 $("speedBtn").addEventListener("click", async () => {
   const b = $("speedBtn"); b.disabled = true; msg(t("working"));
   try {
-    const r = await api("/api/speedtest", {});
+    const r = await api("/api/speedtest", {kind: $("speedKind").value});
     if (r.ok && r.dry_run) msg(t("sp_dry", {m: r.message}), true);
     else if (r.ok) { loadSpeedHist(); msg(t("sp_ok", {e: r.engine + " · " + r.model, v: nf(r.tok_s,1), n: r.tokens, f: r.ttft_ms}) + (r.approx ? t("approx") : ""), true); }
     else msg(r.message === "no_engine" ? t("sp_no_engine") : r.message === "busy" ? t("sp_busy") : t("sp_fail", {m: r.message}), false);
@@ -4827,6 +5044,12 @@ function setTheme(kind, val){
   try { localStorage.setItem(key, val); } catch(e) {}
   applyTheme();
   if (histData) renderHist(); if (spData) renderSpeedHist();   // redraw chart colors in the new palette
+}
+// Speicheransicht (27.12.): Haken im Zahnrad-Menue, pro Geraet gespeichert, Standard an
+const diskShowEl = $("diskShow");
+if (diskShowEl) {
+  diskShowEl.checked = disksShown();
+  diskShowEl.addEventListener("change", () => { try { localStorage.setItem("aib_disks_show", diskShowEl.checked ? "1" : "0"); } catch(e) {} if (lastS) renderDisks(lastS); });
 }
 document.querySelectorAll("[data-pal]").forEach(b => b.addEventListener("click", () => setTheme("pal", b.dataset.pal)));
 document.querySelectorAll("[data-shape]").forEach(b => b.addEventListener("click", () => setTheme("shape", b.dataset.shape)));

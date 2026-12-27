@@ -19,6 +19,10 @@ param(
     [string]$Family = '',
     [string]$Model = '',
     [string]$Context = '',
+    [string]$Vision = '',
+    [int]$Parallel = 0,
+    [string]$Kv = '',
+    [string]$Mtp = '',
     [string]$ConfigFile = '',
     [string]$StrataCmd = ''
 )
@@ -48,6 +52,10 @@ $stamp = Get-Date -Format 'yyyy-MM-dd_HHmmss'
 $logOut = Join-Path $Logs "strata-start-$stamp.out.log"; $logErr = Join-Path $Logs "strata-start-$stamp.err.log"
 $arg = @('launch', '--family', $Family, '--model', $Model, '--yes', '--no-tui', '--access', 'local', '--port', '8081')
 if ($Context) { $arg += @('--context', $Context) }
+if ($Vision) { $arg += @('--vision', $Vision) }
+if ($Parallel -gt 0) { $arg += @('--parallel', "$Parallel") }
+if ($Kv) { $arg += @('--kv', $Kv) }
+if ($Mtp) { $arg += @('--mtp', $Mtp) }
 $what = "family $Family, model $Model"; if ($Context) { $what += ", context $Context" }
 Say "Starting Strata (profile $Profile, $what). A missing model may be downloaded ..."
 $proc = Start-Process -FilePath $StrataCmd -ArgumentList $arg -WindowStyle Hidden -RedirectStandardOutput $logOut -RedirectStandardError $logErr -PassThru

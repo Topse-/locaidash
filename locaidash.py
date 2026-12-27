@@ -97,6 +97,9 @@ def _strata_models_problem(cfg) -> str:
         ctx = m.get("context")
         if ctx is not None and (isinstance(ctx, bool) or not isinstance(ctx, (str, int))):
             return f"config.json: 'strata_models[{i}].context' must be a string or number"
+        est = m.get("est_mib")
+        if est is not None and (isinstance(est, bool) or not isinstance(est, (int, float)) or est <= 0):
+            return f"config.json: 'strata_models[{i}].est_mib' must be a positive number"
     return ""
 
 
@@ -192,9 +195,15 @@ def _strata_models_cfg() -> list[dict]:
     for m in CFG.get("strata_models") or []:
         if not isinstance(m, dict):
             continue
+        est_raw = m.get("est_mib")
+        try:
+            est_mib = int(est_raw) if est_raw is not None else None
+        except (TypeError, ValueError):
+            est_mib = None
         entry = {"id": str(m.get("id") or "").strip(), "label": str(m.get("label") or "").strip(),
                  "family": str(m.get("family") or "").strip(), "model": str(m.get("model") or "").strip(),
-                 "context": "" if m.get("context") is None else str(m.get("context")).strip()}
+                 "context": "" if m.get("context") is None else str(m.get("context")).strip(),
+                 "est_mib": est_mib}
         if entry["id"] and entry["family"] and entry["model"]:
             out.append(entry)
     return out
@@ -1770,8 +1779,7 @@ def basalt_helper(*args: str, timeout: int = 240) -> tuple[int, dict, str]:
 # ---------------------------------------------------------------- GPU lock
 def gpu_holders() -> dict:
     procs = processes()
-    strata = sorted({p.get("Name") for p in procs if str(p.get("Name", "")).lower() in
-                     ("strata.exe", "strata-desktop.exe", "strata-vision.exe")})
+    strata = sorted({p.get("Name") for p in procs if str(p.get("Name", "")).lower().startswith("strata")})
     lis = listeners()
     strata_serving = PORTS["strata"] in lis
     basalt = any(str(p.get("Name", "")).lower() == "basalt.exe" for p in procs) or PORTS["basalt"] in lis
@@ -1797,12 +1805,30 @@ def ram_status() -> dict:
             "pct": int(m.dwMemoryLoad)}
 
 
+def _fixed_drive_roots() -> list[str]:
+    """Fixed drive roots present on this PC (C:, D:, F:, ...), via Win32 GetLogicalDrives."""
+    try:
+        import ctypes
+        mask = ctypes.windll.kernel32.GetLogicalDrives()
+        roots = []
+        for i in range(26):
+            if mask & (1 << i):
+                root = chr(ord("A") + i) + ":\\"
+                # DRIVE_FIXED = 3: skip removable, network and CD/DVD drives
+                if ctypes.windll.kernel32.GetDriveTypeW(root, 0) == 3:
+                    roots.append(root)
+        return roots
+    except Exception:
+        return ["C:\\", "D:\\"]
+
+
 def disk_status() -> list[dict]:
     out = []
-    for d in ("C:\\", "D:\\"):
+    for d in _fixed_drive_roots():
         try:
             u = shutil.disk_usage(d)
-            out.append({"drive": d[0], "free_gib": round(u.free / 2**30, 1), "total_gib": round(u.total / 2**30, 1)})
+            if u.total > 0:
+                out.append({"drive": d[0], "free_gib": round(u.free / 2**30, 1), "total_gib": round(u.total / 2**30, 1)})
         except Exception:
             pass
     return out
@@ -1820,6 +1846,7 @@ def uptime_str() -> str:
 
 STRATA_RUNTIME = _x(_P.get("strata_runtime", r"%LOCALAPPDATA%\Strata\runtime"))
 STRATA_PROFILES = _x(_P.get("strata_profiles", r"%APPDATA%\Strata\profiles"))
+STRATA_LAUNCH = _x(_P.get("strata_launch", r"%LOCALAPPDATA%\Strata\launch"))
 
 
 def _strata_key(value) -> str | None:
@@ -2538,7 +2565,7 @@ def speed_history() -> list[dict]:
 
 def speed_record(res: dict) -> None:
     """Keep the last SPEED_KEEP results locally in data/speedtests.json (nothing leaves the PC)."""
-    entry = {k: res.get(k) for k in ("at", "engine", "model", "tok_s", "tokens", "ttft_ms", "approx")}
+    entry = {k: res.get(k) for k in ("at", "engine", "model", "kind", "tok_s", "tokens", "ttft_ms", "approx")}
     entry["ts"] = int(time.time())
     with _SPEED_FILE_LOCK:
         h = speed_history()
@@ -2550,7 +2577,18 @@ def speed_record(res: dict) -> None:
         os.replace(tmp, SPEED_FILE)
 
 
-def speed_test() -> dict:
+# Benchmark kinds (27.12.): one user-triggered probe per call, fixed prompts only.
+# "text" uses the configured speedtest prompt; "prefill" sends an assistant prefill.
+SPEED_PROMPTS = {
+    "chat": "Answer briefly in German: What is 7 + 8, and name one colour?",
+    "json": 'Return only a JSON object with keys "answer" (a short sentence) and "number" (the number 42). No other text.',
+    "prefill": "Continue the sentence.",
+}
+SPEED_KINDS = ("text", "chat", "json", "prefill")
+
+
+def speed_test(kind: str = "text") -> dict:
+    kind = kind if kind in SPEED_KINDS else "text"
     if not SPEED_LOCK.acquire(blocking=False):
         return {"ok": False, "message": "busy"}
     try:
@@ -2581,14 +2619,20 @@ def speed_test() -> dict:
                 engine, base, model = e["name"], e["base_url"], pr["loaded"][0]
                 headers.update(_engine_headers(e))
         if DRY_RUN:
-            return {"ok": True, "dry_run": True, "engine": engine, "model": model,
-                    "message": f"DRY-RUN: Speed-Test gegen {engine} ({model}) wuerde jetzt laufen. Nichts gesendet."}
+            return {"ok": True, "dry_run": True, "engine": engine, "model": model, "kind": kind,
+                    "message": f"DRY-RUN: Speed-Test ({kind}) gegen {engine} ({model}) wuerde jetzt laufen. Nichts gesendet."}
+        if kind == "prefill":
+            messages = [{"role": "user", "content": SPEED_PROMPTS["prefill"]},
+                        {"role": "assistant", "content": "The capital of France is"}]
+        else:
+            prompt = SPEED_PROMPTS.get(kind) or SPEED.get(
+                "prompt", "Write about 150 words about the history of the bicycle. No lists.")
+            messages = [{"role": "user", "content": prompt}]
         payload = {
             "model": model, "stream": True, "temperature": 0,
             "max_tokens": int(SPEED.get("max_tokens", 256)),
             "stream_options": {"include_usage": True},
-            "messages": [{"role": "user", "content": SPEED.get(
-                "prompt", "Write about 150 words about the history of the bicycle. No lists.")}],
+            "messages": messages,
         }
         req = urllib.request.Request(base + "/v1/chat/completions", data=json.dumps(payload).encode("utf-8"),
                                      headers=headers, method="POST")
@@ -2627,7 +2671,7 @@ def speed_test() -> dict:
         tokens = usage_tokens or chunks
         gen = max(last - first, 1e-3)
         tok_s = round((tokens - 1) / gen, 1) if tokens > 1 else None
-        res = {"ok": True, "engine": engine, "model": model, "tok_s": tok_s, "tokens": tokens,
+        res = {"ok": True, "engine": engine, "model": model, "kind": kind, "tok_s": tok_s, "tokens": tokens,
                "ttft_ms": int((first - t0) * 1000), "approx": usage_tokens is None, "at": now_str()}
         STATE["speed"] = res
         speed_record(res)
@@ -3115,6 +3159,426 @@ def engine_vram_mib() -> dict:
     return res
 
 
+def basalt_config_entry(model_file: str) -> tuple[Path | None, dict | None]:
+    """The Basalt config file + entry for a model file (matched by file name), or (None, None)."""
+    for cfg_file in basalt_config_files():
+        try:
+            cfg = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        for e in cfg.get("models") or []:
+            if str(e.get("model", "")).replace("\\", "/").split("/")[-1] == model_file:
+                return cfg_file, e
+    return None, None
+
+
+def basalt_start_suggestions(model_file: str, est_mib: int) -> dict | None:
+    """Risky-start suggestions (27.12.): when the VRAM estimate exceeds the available VRAM
+    (free now, plus other engines' VRAM when exclusive unload will free it), propose the
+    three safe levers only: vision off, max-context 32768, max-running 1. No claim that
+    the new estimate fits - the KV bytes per token are not known here."""
+    g = (metrics().get("gpu") or {})
+    total, used = g.get("total_mib"), g.get("used_mib")
+    if not g.get("ok") or not total or used is None or not est_mib:
+        return None
+    free = total - used
+    if ENGINE_EXCLUSIVE:
+        free += (engine_vram_mib().get("strata") or 0)
+    if est_mib <= free:
+        return None
+    cfg_path, entry = basalt_config_entry(model_file)
+    if not entry:
+        return None
+    sugg = []
+    if entry.get("vision") not in (None, "off"):
+        sugg.append({"key": "vision", "from": entry.get("vision"), "to": "off"})
+    try:
+        ctx = int(entry.get("max-context") or 0)
+    except (TypeError, ValueError):
+        ctx = 0
+    if ctx > 32768:
+        sugg.append({"key": "max-context", "from": ctx, "to": 32768})
+    try:
+        mr = int(entry.get("max-running") or 0)
+    except (TypeError, ValueError):
+        mr = 0
+    if mr > 1:
+        sugg.append({"key": "max-running", "from": mr, "to": 1})
+    if not sugg:
+        return None
+    return {"est_mib": est_mib, "free_mib": free, "config": str(cfg_path), "suggestions": sugg}
+
+
+def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
+    """Apply only the three whitelisted levers to one model entry, with a timestamped
+    backup of the config file first. Unknown keys/values are rejected; nothing starts
+    if the write fails. Skipped in dry_run."""
+    if DRY_RUN:
+        return {"ok": True, "dry_run": True, "changed": sorted(changes)}
+    allowed = {"vision": ("off",), "max-context": None, "max-running": None}
+    for k, v in changes.items():
+        if k not in allowed:
+            return {"ok": False, "message": f"Unbekannte Config-Aenderung: {k}"}
+        if k == "vision" and v != "off":
+            return {"ok": False, "message": "Vision darf nur auf off gesetzt werden."}
+        if k in ("max-context", "max-running") and not isinstance(v, int):
+            return {"ok": False, "message": f"{k} muss eine ganze Zahl sein."}
+    if "max-context" in changes and not (1024 <= changes["max-context"] <= 262144):
+        return {"ok": False, "message": "max-context ausserhalb 1024..262144."}
+    if "max-running" in changes and not (1 <= changes["max-running"] <= 16):
+        return {"ok": False, "message": "max-running ausserhalb 1..16."}
+    cfg_path, entry = basalt_config_entry(model_file)
+    if not cfg_path or not entry:
+        return {"ok": False, "message": "Modell-Eintrag in keiner Basalt-Config gefunden."}
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+        dest = cfg_path.with_name(cfg_path.name + ".bak-" + datetime.now().strftime("%Y-%m-%d_%H%M%S"))
+        if not dest.exists():
+            shutil.copy2(cfg_path, dest)
+        for e in cfg.get("models") or []:
+            if str(e.get("model", "")).replace("\\", "/").split("/")[-1] == model_file:
+                e.update(changes)
+        tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, cfg_path)
+    except OSError as ex:
+        return {"ok": False, "message": f"Config konnte nicht geschrieben werden ({ex})."}
+    return {"ok": True, "changed": sorted(changes), "backup": str(dest)}
+
+
+def basalt_model_settings(model_file: str) -> list[dict]:
+    """Model-specific settings point (27.12.): current Basalt entry values plus the safe
+    levers only. kv/spec are shown for information, never applied here."""
+    _, entry = basalt_config_entry(model_file)
+    if not entry:
+        return []
+    out = []
+    if entry.get("vision") not in (None, "off"):
+        out.append({"key": "vision", "current": entry.get("vision"), "to": "off", "apply": True,
+                    "effect": "vram_down_no_images"})
+    try:
+        ctx = int(entry.get("max-context") or 0)
+    except (TypeError, ValueError):
+        ctx = 0
+    if ctx > 32768:
+        out.append({"key": "max-context", "current": ctx, "to": 32768, "apply": True,
+                    "effect": "vram_down_ctx"})
+    elif ctx and ctx < 32768:
+        out.append({"key": "max-context", "current": ctx, "to": 32768, "apply": True,
+                    "effect": "ctx_up_vram_up"})
+    try:
+        mr = int(entry.get("max-running") or 0)
+    except (TypeError, ValueError):
+        mr = 0
+    if mr > 1:
+        out.append({"key": "max-running", "current": mr, "to": 1, "apply": True,
+                    "effect": "vram_down_parallel"})
+    if entry.get("kv"):
+        out.append({"key": "kv", "current": entry.get("kv"), "to": None, "apply": False,
+                    "effect": "info_only"})
+    if entry.get("spec") is not None:
+        out.append({"key": "spec", "current": entry.get("spec"), "to": None, "apply": False,
+                    "effect": "info_only"})
+    return out
+
+
+def _strata_install_match(entry: dict) -> dict | None:
+    """The newest Strata install file (Strata\\install\\strata-*.json) whose model_name matches
+    the entry's model/family, or None. Shared by the value and the artifact readers below."""
+    def norm(s):
+        return str(s or "").strip().lower().replace("_", "-")
+    fam, mod = norm(entry.get("family")), norm(entry.get("model"))
+    if not mod:
+        return None
+    try:
+        files = sorted(STRATA_LOG_DIR.glob("strata-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except Exception:
+        return None
+    for path in files:
+        try:
+            j = json.loads(path.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        if not isinstance(j, dict):
+            continue
+        name = norm(j.get("model_name") or j.get("model") or "")
+        file_fam = norm(j.get("family") or "")
+        if not (name == mod or name.endswith("-" + mod)):
+            continue
+        if fam and not (name.startswith(fam) or file_fam == fam):
+            continue
+        return j   # newest matching model file is enough
+    return None
+
+
+def _strata_model_file_values(entry: dict) -> dict:
+    """Configured values from the Strata model file (Strata\\install\\strata-*.json).
+
+    Only values actually present in the file are returned. The file is matched by
+    family and model name; an unrelated file with a similar size name is skipped.
+    """
+    j = _strata_install_match(entry)
+    if not j:
+        return {}
+    found = {}
+    args = j.get("args") or []
+    for i, a in enumerate(args):
+        if i + 1 >= len(args):
+            if a == "--vision":
+                found.setdefault("vision", "on")
+            continue
+        v = str(args[i + 1])
+        if a in ("--ctx", "--max-context"):
+            found.setdefault("context", v)
+        elif a == "--kv":
+            found.setdefault("kv", v.lower())
+        elif a == "--parallel":
+            found.setdefault("parallel", v)
+        elif a == "--vision-mode":
+            found.setdefault("vision", v.lower())
+        elif a == "--vision":
+            found.setdefault("vision", "on")
+        elif a == "--mtp":
+            lv = v.strip().lower()
+            found.setdefault("mtp", "off" if lv in ("off", "false", "0") else "on")
+    if "mtp" not in found:
+        if j.get("qwen4_mtp"):
+            found["mtp"] = "on"
+        elif j.get("qwen4_mtp") is False:
+            found["mtp"] = "off"
+    return found
+
+
+def _strata_model_artifact(entry: dict) -> tuple[str | None, str | None]:
+    """(path, kind) of the model artifact the matching Strata install file launches: 'file' for
+    --model <path>, 'pack' for --pack <dir>; (None, None) when not found. Only a single file can be
+    sized; a pack has no one file to measure."""
+    j = _strata_install_match(entry)
+    if not j:
+        return None, None
+    for field in ("args", "args_written"):
+        arr = j.get(field)
+        if not isinstance(arr, list):
+            continue
+        for i, a in enumerate(arr):
+            if a in ("--model", "--pack") and i + 1 < len(arr):
+                return str(arr[i + 1]), ("file" if a == "--model" else "pack")
+    return None, None
+
+
+def _strata_model_est(entry: dict) -> tuple[int | None, str | None]:
+    """VRAM estimate for a Strata model (27.12. hybrid decision):
+    1. explicit config override (strata_models[].est_mib)         -> source 'config'
+    2. single-file model (--model <file>) -> file size + overhead -> source 'size'
+    3. pack model (--pack) or unresolvable   -> (None, None): no reliable signal, so the
+       dashboard stays neutral instead of guessing (Strata offloads MoE experts to RAM)."""
+    cfg = entry.get("est_mib")
+    if cfg:
+        return int(cfg), "config"
+    path, kind = _strata_model_artifact(entry)
+    if kind == "file" and path:
+        try:
+            size = Path(path).stat().st_size
+        except OSError:
+            return None, None
+        if size:
+            return int(size / 2**20) + VRAM_OVERHEAD_MIB, "size"
+    return None, None
+
+
+def _strata_launch_file_values(entry: dict) -> dict:
+    """Values from the newest real launch file (Strata\\launch, not .choices.json).
+
+    Strata rebuilds these files at every launch, so their existence proves that the
+    model ran before with the recorded args.
+    """
+    def norm(s):
+        return str(s or "").strip().lower().replace("_", "-")
+    fam, mod = norm(entry.get("family")), norm(entry.get("model"))
+    if not fam or not mod:
+        return {}
+    found = {}
+    try:
+        files = sorted(STRATA_LAUNCH.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except Exception:
+        return {}
+    for path in files:
+        if path.name.endswith(".choices.json"):
+            continue
+        try:
+            j = json.loads(path.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        if not isinstance(j, dict) or norm(j.get("family")) != fam:
+            continue
+        if not (norm(j.get("model_name")).endswith("-" + mod) or norm(j.get("model_name")) == mod
+                or norm(j.get("model")) == mod):
+            continue
+        args = j.get("args") or []
+        for i, a in enumerate(args[:-1]):
+            if a == "--ctx":
+                found.setdefault("context", args[i + 1])
+            elif a == "--parallel":
+                found.setdefault("parallel", args[i + 1])
+            elif a == "--kv":
+                found.setdefault("kv", str(args[i + 1]).lower())
+            elif a == "--vision-mode":
+                found.setdefault("vision", str(args[i + 1]).lower())
+        if "mtp" in j:
+            found.setdefault("mtp", "on" if j.get("mtp") else "off")
+        break  # newest real launch file for this model is enough
+    return found
+
+
+def _strata_launch_values(entry: dict) -> dict:
+    """Shown values for this model (read-only).
+
+    Precedence: newest real launch file, then the configured model file
+    (Strata\\install\\strata-*.json), then the saved choices. Only values actually
+    written are returned; a missing value stays 'not set'. The start script does
+    not persist flags by itself.
+    """
+    found = _strata_launch_file_values(entry)
+    for k, v in _strata_model_file_values(entry).items():   # configured model file
+        found.setdefault(k, v)
+
+    def norm(s):
+        return str(s or "").strip().lower().replace("_", "-")
+    fam, mod = norm(entry.get("family")), norm(entry.get("model"))
+    if not fam or not mod:
+        return found
+    try:
+        files = sorted(STRATA_LAUNCH.glob("*.choices.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    except Exception:
+        files = []
+    for path in files:                      # saved choices only fill gaps
+        try:
+            j = json.loads(path.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        if not isinstance(j, dict) or norm(j.get("family")) != fam or norm(j.get("model")) != mod:
+            continue
+        if j.get("context"):
+            found.setdefault("context", j["context"])
+        if j.get("vision") and "vision" not in found:
+            found["vision"] = str(j["vision"]).lower()
+    return found
+
+
+def _ctx_label(v) -> str:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return str(v or "").strip()
+    return {32768: "32k", 65536: "64k", 131072: "128k", 262144: "256k"}.get(n, str(n))
+
+
+def strata_model_settings(entry: dict, launch: dict | None = None) -> list[dict]:
+    """Model-specific settings point for Strata (27.12.): launch flags for this start only.
+    Current values come from the last launch/configured values when present, else from
+    the configured context, else 'not set' - no assumed defaults are shown."""
+    if launch is None:
+        launch = _strata_launch_values(entry)
+    out = []
+    ctx = launch.get("context") or entry.get("context") or ""
+    ctx_label = _ctx_label(ctx) if ctx else ""
+    if ctx_label and ctx_label not in ("32k", "32768"):
+        out.append({"key": "context", "current": ctx_label, "to": "32k", "apply": True,
+                    "effect": "vram_down_ctx"})
+    elif ctx_label:
+        out.append({"key": "context", "current": ctx_label, "to": None, "apply": False,
+                    "effect": "info_only"})
+    else:
+        out.append({"key": "context", "current": "not_set", "to": "64k", "apply": True,
+                    "effect": "ctx_up_vram_up"})
+    vision = launch.get("vision") or ""
+    if vision and vision not in ("off",):
+        out.append({"key": "vision", "current": vision, "to": "off", "apply": True,
+                    "effect": "vram_down_no_images"})
+    elif vision:
+        out.append({"key": "vision", "current": vision, "to": None, "apply": False,
+                    "effect": "info_only"})
+    else:
+        out.append({"key": "vision", "current": "not_set", "to": "off", "apply": True,
+                    "effect": "vram_down_no_images"})
+    try:
+        par = int(launch.get("parallel") or 0)
+    except (TypeError, ValueError):
+        par = 0
+    if par > 1:
+        out.append({"key": "parallel", "current": par, "to": 1, "apply": True,
+                    "effect": "vram_down_parallel"})
+    elif par == 1:
+        out.append({"key": "parallel", "current": 1, "to": None, "apply": False,
+                    "effect": "info_only"})
+    else:
+        out.append({"key": "parallel", "current": "not_set", "to": 1, "apply": True,
+                    "effect": "vram_down_parallel"})
+    kv = str(launch.get("kv") or "").lower()
+    if kv in ("int8", "fp16"):
+        out.append({"key": "kv", "current": kv, "to": "q4_0", "apply": True,
+                    "effect": "kv_half_vram"})
+    elif kv:
+        out.append({"key": "kv", "current": kv, "to": None, "apply": False,
+                    "effect": "info_only"})
+    else:
+        out.append({"key": "kv", "current": "not_set", "to": "q4_0", "apply": True,
+                    "effect": "kv_half_vram"})
+    mtp = launch.get("mtp") or ""
+    if mtp == "on":
+        out.append({"key": "mtp", "current": "on", "to": "off", "apply": True,
+                    "effect": "vram_down_slower"})
+    elif mtp == "off":
+        out.append({"key": "mtp", "current": "off", "to": None, "apply": False,
+                    "effect": "info_only"})
+    else:
+        out.append({"key": "mtp", "current": "not_set", "to": "off", "apply": True,
+                    "effect": "vram_down_slower"})
+    return out
+
+
+def available_vram_mib(free_mib: int | None, holders: dict, per_engine: dict,
+                       engines: list[dict] | None = None) -> int | None:
+    """VRAM available to Basalt after the exclusive unload of other engines.
+
+    Only known VRAM values are added. If another engine holds a model but its VRAM
+    is unknown, the current free value is kept instead of guessing.
+    """
+    if free_mib is None or not ENGINE_EXCLUSIVE:
+        return free_mib
+    released = 0
+    if holders.get("strata_holds") and per_engine.get("strata") is not None:
+        released += per_engine["strata"]
+    for engine in engines or []:
+        if engine.get("loaded") and engine.get("vram_mib") is not None:
+            released += engine["vram_mib"]
+    return free_mib + released
+
+
+def basalt_recommendation(models: list[dict], free_mib: int | None, history: list[dict] | None = None,
+                          available_mib: int | None = None, held_model: str | None = None) -> dict | None:
+    """Read-only pick: the largest Basalt model whose VRAM estimate fits the available VRAM.
+    Returns None without a usable GPU reading or without models; fits=False when none fits.
+    tok_s is the latest measured value for that model, if any. held_model is the model Basalt
+    currently holds (if any), so the UI can explain why little memory is free."""
+    available = free_mib if available_mib is None else available_mib
+    if not available or not models:
+        return None
+    fits = [m for m in models if m.get("est_mib") and m["est_mib"] <= available]
+    if not fits:
+        return {"fits": False, "free_mib": free_mib, "available_mib": available, "held_model": held_model,
+                "file": None, "alias": None, "est_mib": None, "tok_s": None}
+    best = max(fits, key=lambda m: m["est_mib"])
+    tok_s = None
+    for entry in reversed(history or []):
+        if entry.get("model") in (best.get("alias"), best.get("file")) and entry.get("tok_s") is not None:
+            tok_s = entry["tok_s"]
+            break
+    return {"fits": True, "free_mib": free_mib, "available_mib": available, "held_model": held_model,
+            "file": best.get("file"), "alias": best.get("alias"),
+            "est_mib": best.get("est_mib"), "tok_s": tok_s}
+
+
 def models_payload() -> dict:
     g = metrics().get("gpu") or {}
     holders = gpu_holders()
@@ -3135,20 +3599,34 @@ def models_payload() -> dict:
             size = 0
         est, src = vram_estimate(m["file"], size)
         basalt.append({"file": m["file"], "alias": m["alias"], "size_gib": round(size / 2**30, 1),
-                       "est_mib": est, "est_source": src, "loaded": bool(loaded and loaded == m["alias"])})
+                       "est_mib": est, "est_source": src, "loaded": bool(loaded and loaded == m["alias"]),
+                       "settings": basalt_model_settings(m["file"])})
     st = strata_model()
+    free_mib = (total - used) if g.get("ok") and total is not None and used is not None else None
+    engines = engines_models()
+    available_mib = available_vram_mib(free_mib, holders, per, engines)
+    st_models = []
+    for m in STRATA_MODELS:
+        # "ran before" stays tied to real launch files; shown values may also come
+        # from the configured model file (Strata\install) or the saved choices.
+        est, est_src = _strata_model_est(m)
+        st_models.append({"id": m["id"], "label": m["label"], "context": m.get("context", ""),
+                          "ran_before": bool(_strata_launch_file_values(m)),
+                          "est_mib": est, "est_source": est_src,
+                          "settings": strata_model_settings(m, _strata_launch_values(m))})
     return {"gpu": {"ok": bool(g.get("ok")), "total_mib": total, "used_mib": used,
-                    "free_mib": (total - used) if g.get("ok") else None},
+                    "free_mib": free_mib, "available_mib": available_mib},
+            "basalt_recommendation": basalt_recommendation(basalt, free_mib, speed_history(), available_mib,
+                                                           held_model=loaded),
             "holders": {"basalt": holders["basalt_holds"], "strata": holders["strata_holds"]},
             "exclusive": ENGINE_EXCLUSIVE,
             "engine_vram_mib": per,
             "basalt": basalt,
             # Strata: current model (read-only) + the explicitly configured start selection
-            "strata": {"current": st.get("model"),
-                       "models": [{"id": m["id"], "label": m["label"]} for m in STRATA_MODELS],
+            "strata": {"current": st.get("model"), "models": st_models,
                        "start_script": STRATA_START is not None},
             "overhead_mib": VRAM_OVERHEAD_MIB,
-            "engines": engines_models()}
+            "engines": engines}
 
 
 def engines_models() -> list[dict]:
@@ -3200,10 +3678,21 @@ def act_model_start(body: dict) -> dict:
         return {"ok": False, "message": "Unbekanntes Modell."}
     size = (BASALT_MODELS / model).stat().st_size
     kind = "switch" if gpu_holders()["basalt_holds"] else "start"
+    est = vram_estimate(model, size)[0]
+    if not body.get("config_decided") and not gpu_holders()["basalt_holds"]:
+        sugg = basalt_start_suggestions(model, est)
+        if sugg:
+            return {"ok": False, "needs_config": True, "suggestions": sugg,
+                    "message": f"Basalt: {model} braucht voraussichtlich etwa {est} MiB VRAM, frei sind {sugg['free_mib']} MiB. "
+                               "Vorschlaege zur Config vor dem Start."}
+    if body.get("config_apply"):
+        applied = apply_basalt_config_changes(model, body["config_apply"] if isinstance(body["config_apply"], dict) else {})
+        if not applied.get("ok"):
+            return applied
     return _with_warning(load_exclusive("basalt", "Basalt", bool(body.get("unload_other")),
                                         [f"Basalt wuerde gestartet: Modell {model} ({kind})"],
                                         lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model),
-                                        est_mib=vram_estimate(model, size)[0]), vram_over(model, size))
+                                        est_mib=est), vram_over(model, size))
 
 
 # ---------------------------------------------------------------- user-added engines (v0.3, experimental)
@@ -6443,10 +6932,17 @@ def refresh_after_strata(restart_oc: bool, restart_owui: bool) -> str:
     return "; ".join(bits)
 
 
-def _strata_start_script(model: str | None) -> dict:
+def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
     """Start through the configured optional start script. Only values from the configured
     whitelist (strata_models) reach the script; the script forwards them to strata.cmd.
+    opts are one-time launch flags from the settings point, whitelisted here.
     The key/endpoint refresh after a successful start stays the same as on the desktop path."""
+    opts = opts if isinstance(opts, dict) else {}
+    allowed = {"context": ("32k", "64k", "128k", "256k"), "vision": ("off", "on", "gpu", "cpu"),
+               "parallel": (1, 2, 3, 4), "kv": ("int8", "q4_0"), "mtp": ("on", "off")}
+    for k, v in opts.items():
+        if k not in allowed or v not in allowed[k]:
+            return {"ok": False, "message": f"Unbekannte Strata-Option: {k}={v}"}
     if not STRATA_START.is_file():
         return {"ok": False, "message": f"Nicht gefunden: {STRATA_START} (Pfad 'strata_start' in config.json pruefen)."}
     entry = strata_model_entry(model)
@@ -6457,8 +6953,18 @@ def _strata_start_script(model: str | None) -> dict:
     oc_was_up = PORTS["opencode"] in listeners()
     owui_was_up = PORTS["owui"] in listeners()
     args = ["-Family", entry["family"], "-Model", entry["model"]]
-    if entry["context"]:
+    if opts.get("context"):
+        args += ["-Context", opts["context"]]
+    elif entry["context"]:
         args += ["-Context", entry["context"]]
+    if opts.get("vision"):
+        args += ["-Vision", opts["vision"]]
+    if opts.get("parallel") is not None:
+        args += ["-Parallel", str(opts["parallel"])]
+    if opts.get("kv"):
+        args += ["-Kv", opts["kv"]]
+    if opts.get("mtp"):
+        args += ["-Mtp", opts["mtp"]]
     try:
         code, out = ps_file(STRATA_START, *args, timeout=900)
     except Exception as e:
@@ -6475,7 +6981,7 @@ def _strata_start_script(model: str | None) -> dict:
     return {"ok": True, "message": prefix + "; " + note + "."}
 
 
-def act_strata(kind: str, model: str | None = None) -> dict:
+def act_strata(kind: str, model: str | None = None, opts: dict | None = None) -> dict:
     if kind == "start":
         if ENGINE_EXCLUSIVE and gpu_holders()["basalt_holds"]:
             return {"ok": False, "message": "Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein "
@@ -6484,7 +6990,7 @@ def act_strata(kind: str, model: str | None = None) -> dict:
         if blk:
             return {"ok": False, "message": blk}
         if STRATA_START is not None:
-            return _strata_start_script(model)
+            return _strata_start_script(model, opts)
         if not STRATA_DESKTOP.exists():
             return {"ok": False, "message": f"Nicht gefunden: {STRATA_DESKTOP}"}
         oc_was_up = PORTS["opencode"] in listeners()
@@ -7173,11 +7679,21 @@ def act_stop_all(desktop: bool = False, engines: bool = True, web: bool = True, 
     return {"ok": ok, "message": "\n".join(lines)}
 
 
+def _basalt_start(body: dict) -> dict:
+    """Basalt card start: apply checked settings-point levers first (same whitelist as
+    act_model_start), then start. No dialog: the card already shows current -> suggestion."""
+    if isinstance(body.get("config_apply"), dict) and body["config_apply"] and body.get("model"):
+        applied = apply_basalt_config_changes(body["model"], body["config_apply"])
+        if not applied.get("ok"):
+            return applied
+    return act_basalt("start", body.get("model"))
+
+
 ACTIONS = {
-    "basalt_start": lambda b: act_basalt("start", b.get("model")),
+    "basalt_start": _basalt_start,
     "basalt_switch": lambda b: act_basalt("switch", b.get("model")),
     "basalt_stop": lambda b: act_basalt("stop", None),
-    "strata_start": lambda b: act_strata("start", b.get("model")),
+    "strata_start": lambda b: act_strata("start", b.get("model"), b.get("strata_opts") if isinstance(b.get("strata_opts"), dict) else None),
     "strata_stop": lambda b: act_strata("stop"),
     "owui_start": lambda b: act_owui("start"),
     "owui_restart": lambda b: act_owui("restart"),
@@ -10918,7 +11434,11 @@ class Handler(BaseHTTPRequestHandler):
             if not role_allows(ctx_role(ctx), "speedtest"):
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
-            res = dict(speed_test())
+            try:
+                _body = json.loads(body_raw or b"{}")
+            except Exception:
+                _body = {}
+            res = dict(speed_test(str(_body.get("kind") or "text") if isinstance(_body, dict) else "text"))
             if res.get("dry_run"):
                 res["message"] = tr(res["message"], lang)
             self.send_json(200, res)
