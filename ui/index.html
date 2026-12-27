@@ -803,7 +803,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       <div id="engList" class="eng-list"></div>
       <div class="engine" id="engStrata">
         <!-- Update-Hinweis (27.12., klein in der Engine-Zeile): Knopf fuehrt "strata update" aus (App + Engine kommen im Release zusammen) -->
-        <div class="engine-h"><h3>Strata</h3><span class="ver" id="strataVer"></span><span class="upd-row" id="strataUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <button class="btn sm btn-green" type="button" id="strataUpdBtn" data-act="strata_update" data-confirm="c_upd_strata" data-i18n="upd_do">Aktualisieren</button> <span id="strataUpdBusy" data-i18n="upd_busy" hidden></span></span><span class="pill" id="pStrata">–</span></div>
+        <div class="engine-h"><h3>Strata</h3><span class="ver" id="strataVer"></span><span class="upd-row" id="strataUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <button class="btn sm btn-green" type="button" id="strataUpdBtn" data-act="strata_update" data-confirm="c_upd_strata" data-i18n="upd_do">Aktualisieren</button> <span id="strataUpdBusy" hidden></span></span><span class="pill" id="pStrata">–</span></div>
         <div class="emodel" id="sModel">–</div>
         <!-- Modellauswahl fuer Strata: sichtbar nur mit konfiguriertem Startskript (paths.strata_start);
              die Eintraege kommen aus config.json (strata_models), siehe renderStrataSel(). -->
@@ -1342,7 +1342,7 @@ const I18N = {
   bk_dlg_note:"Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.",
   bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
   dlg_cancel:"Abbrechen",
-  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",
+  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",
   set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
@@ -1491,7 +1491,7 @@ const I18N = {
   bk_dlg_note:"Configuration, scripts and the secret vault are always included. Every run creates a new dated folder.",
   bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
   dlg_cancel:"Cancel",
-  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",
+  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",
   set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
@@ -1744,9 +1744,13 @@ function renderS(s){
   // Basalt/Strata: "Starten" wechselt dort auch das Modell, deshalb nur bei Strata ohne Auswahl ausblenden
   setRun("engBasalt", !b.up && !lk.basalt_holds ? "off" : "mid");
   setRun("engStrata", !st.up && !lk.strata_holds ? "off" : st.model && $("smodel").hidden ? "on" : "mid");
-  // Update-Knopf nur wenn Strata nicht laeuft (27.12.): sonst Hinweis statt Knopf; der Server sichert dasselbe ab.
+  // Update-Knopf nur wenn keine Engine laeuft (27.12.): sonst Hinweis statt Knopf; der Server sichert dasselbe ab.
   const uBtn = $("strataUpdBtn"), uBusy = $("strataUpdBusy");
-  if (uBtn && uBusy) { uBtn.hidden = !!st.up; uBusy.hidden = !st.up; }
+  if (uBtn && uBusy) {
+    const busy = st.up ? t("upd_busy") : b.up ? t("upd_busy_b") : "";
+    uBusy.textContent = busy;
+    uBtn.hidden = !!busy; uBusy.hidden = !busy;
+  }
   const exEl = $("exLock");
   if (exEl && document.activeElement !== exEl) exEl.checked = !ex;
   document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => x.disabled = ex && !!lk.strata_holds);

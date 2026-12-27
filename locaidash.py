@@ -2681,6 +2681,10 @@ def act_strata_update() -> dict:
     st = strata_model()
     if st.get("serving") or st.get("app_running"):
         return {"ok": False, "message": "Strata läuft – bitte zuerst beenden, dann aktualisieren."}
+    # Das Update testet den neuen Engine-Start mit einem Modell: bei vollem VRAM (Basalt laeuft)
+    # koennte der Teststart scheitern, deshalb auch hier verweigern.
+    if 8080 in listeners() or "basalt.exe" in [str(p.get("Name", "")).lower() for p in processes()]:
+        return {"ok": False, "message": "Basalt läuft – bitte zuerst beenden, dann aktualisieren."}
     code, out = run(["cmd.exe", "/c", str(cmd), "update"], timeout=600)
     tail = " ".join(out.strip().splitlines()[-5:])[:500]
     if code != 0:

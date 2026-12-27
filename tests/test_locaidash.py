@@ -779,12 +779,27 @@ class T(unittest.TestCase):
         self.assertFalse(r["ok"])
         self.assertIn("läuft", r["message"])
 
+    def test_strata_update_guard_when_basalt_running(self):
+        """27.12.: while Basalt runs, the Strata update is refused too (the update test-starts
+        a model; with Basalt holding VRAM that test start can fail)."""
+        saved = (L.strata_model, L.listeners, L.processes, L.run)
+        def restore():
+            L.strata_model, L.listeners, L.processes, L.run = saved
+        self.addCleanup(restore)
+        L.strata_model = lambda: {"serving": False, "app_running": False, "model": None}
+        L.listeners = lambda: {8080}
+        L.processes = lambda: []
+        L.run = lambda *a, **k: (_ for _ in ()).throw(AssertionError("cmd must not run"))
+        r = L.act_strata_update()
+        self.assertFalse(r["ok"])
+        self.assertIn("Basalt läuft", r["message"])
+
     def test_updates_ui_routes_and_settings(self):
         """27.12.: engine cards carry the version span + update rows (Strata button = action with
         confirm, Basalt = release page only); routes, action registration and the settings card exist."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
-        for k in ("upd_avail", "upd_do", "upd_open", "upd_busy", "c_upd_strata"):
+        for k in ("upd_avail", "upd_do", "upd_open", "upd_busy", "upd_busy_b", "c_upd_strata"):
             self.assertEqual(html.count(k + ":"), 2)          # both i18n dictionaries carry the key
         for needle in ('id="basaltVer"', 'id="strataVer"', 'id="basaltUpdBtn"', 'id="strataUpdBtn"', 'id="strataUpdBusy"',
                        'data-act="strata_update" data-confirm="c_upd_strata"', "loadUpdates();"):
