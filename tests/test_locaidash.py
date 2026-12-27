@@ -684,22 +684,27 @@ class T(unittest.TestCase):
 
     def test_settings_note_once_and_nofit_marking(self):
         """27.12.: the info note must appear once per row (effect text OR suffix, never both),
-        and a model whose estimate predictably exceeds the VRAM gets the red 'nofit' state."""
+        a model whose estimate predictably exceeds the VRAM gets the red 'nofit' state, and
+        with the exclusive lock on while Basalt holds a model the Strata entries go red too."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
-        for k in ("set_fit", "set_nofit"):
+        for k in ("set_fit", "set_nofit", "set_locked"):
             self.assertEqual(html.count(k + ":"), 2)          # both i18n dictionaries carry the key
         # info rows: no extra "(Nur zur Info)" when the effect text already says it
         self.assertIn('span.textContent = s.effect ? txt : txt + " (" + t("set_info") + ")"', html)
-        # red state: CSS + the shared renderSettings wiring
+        # red state: CSS + the shared renderSettings wiring ('locked' shares the nofit look)
         self.assertIn(".settings.nofit{border-left:3px solid var(--red)", html)
-        self.assertIn('box.classList.toggle("nofit", state === "nofit")', html)
-        # Strata (27.12.): ran_before wins, otherwise the estimate predicts fit/nofit;
-        # the #smodel dropdown shows red entries for models that predictably do not fit.
-        self.assertIn('if (m && m.ran_before) state = "ran";', html)
+        self.assertIn('box.classList.toggle("nofit", state === "nofit" || state === "locked")', html)
+        # Strata (27.12.): the exclusive lock blocks the start while Basalt holds -> red wins;
+        # otherwise ran_before is real evidence, else the estimate predicts fit/nofit.
+        self.assertIn('const blocked = mdl && mdl.exclusive !== false && (mdl.holders || {}).basalt;', html)
+        self.assertIn('if (blocked) state = "locked";', html)
+        self.assertIn('else if (m && m.ran_before) state = "ran";', html)
         self.assertIn('else if (est && g.ok && available != null) state = (est <= available ? "fit" : "nofit");', html)
         self.assertIn('renderSettings($("strataSettings"), m ? m.settings : [], state);', html)
-        self.assertIn('o.style.color = (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA) ? "var(--red)" : "";', html)
+        # the #smodel dropdown shows red entries: lock-blocked or predictably too big
+        self.assertIn('const blockedA = mdl && mdl.exclusive !== false && (mdl.holders || {}).basalt;', html)
+        self.assertIn('o.style.color = (blockedA || (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA)) ? "var(--red)" : "";', html)
 
     def test_basalt_models_keep_last_known_on_helper_failure(self):
         """A helper timeout/crash must not silently empty the model list: basalt_models_list keeps

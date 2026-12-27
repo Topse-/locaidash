@@ -1337,7 +1337,7 @@ const I18N = {
   bk_dlg_note:"Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.",
   bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
   dlg_cancel:"Abbrechen",
-  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",
+  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",
   set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
@@ -1486,7 +1486,7 @@ const I18N = {
   bk_dlg_note:"Configuration, scripts and the secret vault are always included. Every run creates a new dated folder.",
   bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
   dlg_cancel:"Cancel",
-  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",
+  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",
   set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
@@ -1947,11 +1947,13 @@ function renderStrataSel(){
     sel.innerHTML = ""; ms.forEach(m => { const o = document.createElement("option"); o.value = m.id; o.textContent = m.label; sel.appendChild(o); });
     if (prev && ms.some(m => m.id === prev)) sel.value = prev; else if (ms.length) sel.value = ms[0].id;
   }
-  // red entry when the estimate predictably exceeds the VRAM (hint; ran_before stays neutral)
+  // red entry when the estimate predictably exceeds the VRAM or the exclusive lock blocks the
+  // start while Basalt holds a model (hint)
   const gA = (mdl && mdl.gpu) || {}, avA = gA.available_mib != null ? gA.available_mib : gA.free_mib;
+  const blockedA = mdl && mdl.exclusive !== false && (mdl.holders || {}).basalt;
   Array.from(sel.options).forEach(o => {
     const x = ms.find(q => q.id === o.value);
-    o.style.color = (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA) ? "var(--red)" : "";
+    o.style.color = (blockedA || (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA)) ? "var(--red)" : "";
   });
   const btn = document.querySelector('#engStrata [data-act="strata_start"]');
   if (btn) {
@@ -1963,16 +1965,17 @@ function renderStrataSel(){
   renderStrataSettings();
 }
 function renderSettings(box, settings, state){
-  box.innerHTML = ""; box.classList.toggle("fit", state === "fit" || state === "ran"); box.classList.toggle("nofit", state === "nofit");
+  box.innerHTML = ""; box.classList.toggle("fit", state === "fit" || state === "ran"); box.classList.toggle("nofit", state === "nofit" || state === "locked");
   if (!settings || !settings.length) return;
   const details = document.createElement("details");
   details.className = "settings-details";
   details.open = box.dataset.open === "1";
   const summary = document.createElement("summary");
-  // state: "ran" (green dot, ran before) · "fit" (green, estimate fits) · "nofit" (red, will probably not start)
+  // state: "ran" (green dot, ran before) · "fit" (green, estimate fits) · "nofit" (red, will probably not
+  // start) · "locked" (red, the exclusive lock refuses the start while Basalt holds a model)
   if (state === "ran" || state === "fit") { const dot = document.createElement("span"); dot.className = "fit-dot"; dot.title = t(state === "ran" ? "set_ran" : "set_fit"); summary.appendChild(dot); }
-  if (state === "nofit") { const dot = document.createElement("span"); dot.className = "nofit-dot"; dot.title = t("set_nofit"); summary.appendChild(dot); }
-  const stTxt = state === "ran" ? " · " + t("set_ran") : state === "fit" ? " · " + t("set_fit") : state === "nofit" ? " · " + t("set_nofit") : "";
+  if (state === "nofit" || state === "locked") { const dot = document.createElement("span"); dot.className = "nofit-dot"; dot.title = t(state === "locked" ? "set_locked" : "set_nofit"); summary.appendChild(dot); }
+  const stTxt = state === "ran" ? " · " + t("set_ran") : state === "fit" ? " · " + t("set_fit") : state === "nofit" ? " · " + t("set_nofit") : state === "locked" ? " · " + t("set_locked") : "";
   summary.appendChild(document.createTextNode(t("set_t") + stTxt));
   details.appendChild(summary);
   const body = document.createElement("div"); body.className = "settings-body";
@@ -2006,9 +2009,12 @@ function renderStrataSettings(){
   const g = (mdl && mdl.gpu) || {};
   const available = g.available_mib != null ? g.available_mib : g.free_mib;
   const est = m && m.est_mib;
-  // ran_before is real evidence and wins; otherwise the estimate predicts fit/nofit (27.12.)
+  // the exclusive lock refuses the start while Basalt holds a model: red wins (27.12.);
+  // otherwise ran_before is real evidence, else the estimate predicts fit/nofit
+  const blocked = mdl && mdl.exclusive !== false && (mdl.holders || {}).basalt;
   let state = "";
-  if (m && m.ran_before) state = "ran";
+  if (blocked) state = "locked";
+  else if (m && m.ran_before) state = "ran";
   else if (est && g.ok && available != null) state = (est <= available ? "fit" : "nofit");
   renderSettings($("strataSettings"), m ? m.settings : [], state);
   const btn = document.querySelector('#engStrata [data-act="strata_start"]');
