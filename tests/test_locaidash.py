@@ -767,14 +767,26 @@ class T(unittest.TestCase):
         cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
         self.assertFalse(cfg["updates"]["enabled"])
 
+    def test_strata_update_guard_when_running(self):
+        """27.12.: while Strata runs, the update is refused with a message and no cmd is started."""
+        saved = (L.strata_model, L.run)
+        def restore():
+            L.strata_model, L.run = saved
+        self.addCleanup(restore)
+        L.strata_model = lambda: {"serving": True, "app_running": True, "model": None}
+        L.run = lambda *a, **k: (_ for _ in ()).throw(AssertionError("cmd must not run"))
+        r = L.act_strata_update()
+        self.assertFalse(r["ok"])
+        self.assertIn("läuft", r["message"])
+
     def test_updates_ui_routes_and_settings(self):
         """27.12.: engine cards carry the version span + update rows (Strata button = action with
         confirm, Basalt = release page only); routes, action registration and the settings card exist."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
-        for k in ("upd_avail", "upd_do", "upd_open", "c_upd_strata"):
+        for k in ("upd_avail", "upd_do", "upd_open", "upd_busy", "c_upd_strata"):
             self.assertEqual(html.count(k + ":"), 2)          # both i18n dictionaries carry the key
-        for needle in ('id="basaltVer"', 'id="strataVer"', 'id="basaltUpdBtn"',
+        for needle in ('id="basaltVer"', 'id="strataVer"', 'id="basaltUpdBtn"', 'id="strataUpdBtn"', 'id="strataUpdBusy"',
                        'data-act="strata_update" data-confirm="c_upd_strata"', "loadUpdates();"):
             self.assertIn(needle, html)
         # the update hint lives inside the engine title row, not as a separate row

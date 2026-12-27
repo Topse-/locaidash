@@ -2678,6 +2678,9 @@ def act_strata_update() -> dict:
     cmd = _x(_P.get("strata_cmd", r"%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd"))
     if not cmd.exists():
         return {"ok": False, "message": f"Nicht gefunden: {cmd} (Pfad 'strata_cmd' in config.json pruefen)."}
+    st = strata_model()
+    if st.get("serving") or st.get("app_running"):
+        return {"ok": False, "message": "Strata läuft – bitte zuerst beenden, dann aktualisieren."}
     code, out = run(["cmd.exe", "/c", str(cmd), "update"], timeout=600)
     tail = " ".join(out.strip().splitlines()[-5:])[:500]
     if code != 0:
