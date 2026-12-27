@@ -56,7 +56,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   VRAM. It is a prediction, not a start guarantee: parts may run in system RAM
   and the KV cache is not known. If Basalt's estimate exceeds available VRAM, a
   suggestion dialog can offer safe configuration changes before the start.
-  *Ran before* comes from real Strata launch files. With the exclusive lock on,
+  A model that is already loaded is shown green as *running now*; the estimate
+  does not turn it red. *Ran before* comes from real Strata launch files. With
+  the exclusive lock on,
   Strata is marked *Locked* while Basalt is running; estimates above available
   VRAM are marked red as well.
 - **Recommendation**: the picker suggests the largest Basalt model whose

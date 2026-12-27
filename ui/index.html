@@ -1355,7 +1355,7 @@ const I18N = {
   bk_dlg_note:"Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.",
   bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
   dlg_cancel:"Abbrechen",
-  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
+  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
   set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
@@ -1504,7 +1504,7 @@ const I18N = {
   bk_dlg_note:"Configuration, scripts and the secret vault are always included. Every run creates a new dated folder.",
   bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
   dlg_cancel:"Cancel",
-  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
+  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
   set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
@@ -1949,7 +1949,7 @@ function renderPicker(){
     const o = document.createElement("option"); o.value = x.key; o.textContent = x.label;
     // red entry when the estimate predictably exceeds the VRAM (hint; desktop browsers show it)
     const av = x.engine === "basalt" ? (g0.available_mib != null ? g0.available_mib : g0.free_mib) : g0.free_mib;
-    if (x.est != null && g0.ok && av != null && x.est > av) o.style.color = "var(--red)";
+    if (!x.loaded && x.est != null && g0.ok && av != null && x.est > av) o.style.color = "var(--red)";
     g.el.appendChild(o); });
   // selection: a manual pick stays until the held-model state changes; otherwise the loaded
   // model is shown (also in the closed picker); with nothing loaded the previous pick stays
@@ -1990,17 +1990,17 @@ function renderStrataSel(){
   renderStrataSettings();
 }
 function renderSettings(box, settings, state){
-  box.innerHTML = ""; box.classList.toggle("fit", state === "fit" || state === "ran"); box.classList.toggle("nofit", state === "nofit" || state === "locked");
+  box.innerHTML = ""; box.classList.toggle("fit", state === "fit" || state === "ran" || state === "loaded"); box.classList.toggle("nofit", state === "nofit" || state === "locked");
   if (!settings || !settings.length) return;
   const details = document.createElement("details");
   details.className = "settings-details";
   details.open = box.dataset.open === "1";
   const summary = document.createElement("summary");
-  // state: "ran" (green dot, ran before) · "fit" (green, estimate fits) · "nofit" (red, will probably not
-  // start) · "locked" (red, the exclusive lock refuses the start while Basalt holds a model)
-  if (state === "ran" || state === "fit") { const dot = document.createElement("span"); dot.className = "fit-dot"; dot.title = t(state === "ran" ? "set_ran" : "set_fit"); summary.appendChild(dot); }
+  // state: "loaded" (green, model is running now) · "ran" (green dot, ran before) · "fit" (green, estimate fits)
+  // · "nofit" (red, will probably not start) · "locked" (red, the exclusive lock refuses the start while Basalt holds a model)
+  if (state === "ran" || state === "fit" || state === "loaded") { const dot = document.createElement("span"); dot.className = "fit-dot"; dot.title = t(state === "ran" ? "set_ran" : state === "loaded" ? "set_loaded" : "set_fit"); summary.appendChild(dot); }
   if (state === "nofit" || state === "locked") { const dot = document.createElement("span"); dot.className = "nofit-dot"; dot.title = t(state === "locked" ? "set_locked" : "set_nofit"); summary.appendChild(dot); }
-  const stTxt = state === "ran" ? " · " + t("set_ran") : state === "fit" ? " · " + t("set_fit") : state === "nofit" ? " · " + t("set_nofit") : state === "locked" ? " · " + t("set_locked") : "";
+  const stTxt = state === "ran" ? " · " + t("set_ran") : state === "loaded" ? " · " + t("set_loaded") : state === "fit" ? " · " + t("set_fit") : state === "nofit" ? " · " + t("set_nofit") : state === "locked" ? " · " + t("set_locked") : "";
   summary.appendChild(document.createTextNode(t("set_t") + stTxt));
   details.appendChild(summary);
   const body = document.createElement("div"); body.className = "settings-body";
@@ -2027,6 +2027,7 @@ function renderSettings(box, settings, state){
 }
 function renderPickSettings(state){
   const it = pickItems().find(x => x.key === $("pickSel").value);
+  if (it && it.loaded) state = "loaded";
   renderSettings($("pickSettings"), it && it.engine === "basalt" ? it.settings : [], state);
 }
 function renderStrataSettings(){
@@ -2050,15 +2051,15 @@ function renderBasaltSettings(){
   const g = (mdl && mdl.gpu) || {};
   const available = g.available_mib != null ? g.available_mib : g.free_mib;
   const est = m && m.est_mib;
-  // red "nofit": the estimate predictably exceeds the VRAM - a config change may help
-  const state = (est && g.ok && available != null) ? (est <= available ? "fit" : "nofit") : "";
+  // a running model stays green; otherwise red "nofit" means the estimate exceeds the VRAM
+  const state = m && m.loaded ? "loaded" : (est && g.ok && available != null) ? (est <= available ? "fit" : "nofit") : "";
   renderSettings($("basaltSettings"), m ? m.settings : [], state);
   const btn = document.querySelector('#engBasalt [data-act="basalt_start"]');
   if (btn) btn.classList.toggle("fit", state === "fit");
   const bm = (mdl && mdl.basalt) || [], bsel = $("bmodel");   // red entry in the model list (hint)
   Array.from(bsel.options).forEach(o => {
     const x = bm.find(q => q.file === o.value);
-    o.style.color = (x && x.est_mib && g.ok && available != null && x.est_mib > available) ? "var(--red)" : "";
+    o.style.color = (x && !x.loaded && x.est_mib && g.ok && available != null && x.est_mib > available) ? "var(--red)" : "";
   });
 }
 function othersVram(it){
@@ -2072,14 +2073,14 @@ function othersVram(it){
 function renderEst(){
   const items = pickItems(), it = items.find(x => x.key === $("pickSel").value), g = (mdl && mdl.gpu) || {};
   const est = $("pickEst"), used = $("pickUsed"), need = $("pickNeed");
-  if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; return; }
+  if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; renderPickSettings(""); return; }
   const o = othersVram(it), freeNow = g.free_mib, freeAfter = mdl.exclusive !== false && o.any && o.mib ? freeNow + o.mib : null;
   let avail = freeAfter != null ? freeAfter : freeNow;
   if (it.engine === "basalt" && g.available_mib != null) avail = g.available_mib;
   const e = it.est;
   let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : t("est_unknown", {f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)});
   if (freeAfter != null) s += t("est_after", {o: t("others"), a: nf(freeAfter/1024,1)});
-  const bad = e && e > avail; if (bad) s += t("est_over");
+  const bad = !it.loaded && e && e > avail; if (bad) s += t("est_over");
   est.textContent = s; est.classList.toggle("bad", !!bad);
   const usedNow = freeAfter != null ? g.used_mib - o.mib : g.used_mib;
   used.style.width = Math.min(100, 100 * usedNow / g.total_mib) + "%";

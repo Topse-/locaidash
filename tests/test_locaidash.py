@@ -688,7 +688,7 @@ class T(unittest.TestCase):
         with the exclusive lock on while Basalt holds a model the Strata entries go red too."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
-        for k in ("set_fit", "set_nofit", "set_locked"):
+        for k in ("set_fit", "set_nofit", "set_locked", "set_loaded"):
             self.assertEqual(html.count(k + ":"), 2)          # both i18n dictionaries carry the key
         # info rows: no extra "(Nur zur Info)" when the effect text already says it
         self.assertIn('span.textContent = s.effect ? txt : txt + " (" + t("set_info") + ")"', html)
@@ -705,6 +705,19 @@ class T(unittest.TestCase):
         # the #smodel dropdown shows red entries: lock-blocked or predictably too big
         self.assertIn('const blockedA = mdl && mdl.exclusive !== false && (mdl.holders || {}).basalt;', html)
         self.assertIn('o.style.color = (blockedA || (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA)) ? "var(--red)" : "";', html)
+
+    def test_loaded_model_stays_green_instead_of_nofit(self):
+        """A currently loaded model must not be marked red by its VRAM estimate."""
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        html = ui.read_text(encoding="utf-8")
+        self.assertIn('if (it && it.loaded) state = "loaded";', html)
+        self.assertIn('const bad = !it.loaded && e && e > avail;', html)
+        self.assertIn('const state = m && m.loaded ? "loaded" :', html)
+        self.assertIn('state === "fit" || state === "ran" || state === "loaded"', html)
+        self.assertIn('if (!x.loaded && x.est != null', html)
+        self.assertIn('(x && !x.loaded && x.est_mib', html)
+        self.assertIn('set_loaded:"läuft gerade"', html)
+        self.assertIn('set_loaded:"running now"', html)
 
     def test_updates_ver_tuple(self):
         """27.12.: version compare for the update check: leading v stripped, missing/non-numeric

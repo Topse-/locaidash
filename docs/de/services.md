@@ -60,8 +60,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   verfügbaren VRAM. Das ist eine Prognose, keine Startgarantie: Teile können im
   Arbeitsspeicher laufen, und der KV-Cache ist unbekannt. Übersteigt Basalts Schätzung
   den verfügbaren VRAM, kann ein Vorschlags-Dialog sichere Konfigurationsänderungen
-  vor dem Start anbieten. „Bereits gelaufen" stammt aus echten Strata-Startdateien.
-  Bei aktivierter exklusiver Sperre ist Strata als „Gesperrt" markiert, solange Basalt
+  vor dem Start anbieten. Ein bereits geladenes Modell wird grün als „läuft gerade“
+  angezeigt; die Schätzung färbt es nicht rot. „Bereits gelaufen" stammt aus echten
+  Strata-Startdateien. Bei aktivierter exklusiver Sperre ist Strata als „Gesperrt" markiert, solange Basalt
   läuft; Schätzungen über dem verfügbaren VRAM werden ebenfalls rot markiert.
 - **Empfehlung**: die Modellauswahl schlägt das größte Basalt-Modell vor, dessen
   Schätzung passt, optional mit der zuletzt gemessenen tok/s-Zahl, und nennt das

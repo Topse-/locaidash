@@ -43,6 +43,12 @@ versioning: [SemVer](https://semver.org/).
 - The drive view can be hidden with *Show storage* in the gear menu; the choice
   is stored per device and defaults to on.
 
+### Fixed
+
+- A model that is already loaded now shows green *running now* in the model
+  settings instead of a red *does not fit* based on the VRAM estimate. The
+  loaded state also suppresses the red model-list warning.
+
 ## [0.20.0] - 2026-12-26
 
 ### Added
