@@ -4,6 +4,30 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Per-model settings for Basalt and Strata (collapsible). Shown values come
+  from the real launch and install files (Strata) or the saved choices, never
+  invented numbers. A fit prediction compares the VRAM estimate with the
+  available VRAM: green *fits* / red *does not fit*, *ran before* stays green.
+  Basalt estimates from file size plus overhead; Strata uses a hybrid:
+  single-file models (`--model`) from file size, pack models (`--pack`) from
+  the config value `strata_models[].est_mib` (packs stay neutral without it,
+  since Strata offloads MoE experts to RAM). Also: model recommendation with
+  a held-model hint, benchmark types, RAM display and dynamic drive detection.
+- Version number next to the Basalt and Strata titles, plus an update check at
+  every start against the GitHub releases of both projects: one background
+  request per repo, about five seconds per check, silent on any error. An
+  *update available* row shows the new tag: Strata gets a button that runs
+  `strata update` (admin, with confirmation), Basalt a link to its release
+  page. The check can be switched off on /settings (`updates.enabled`, admin).
+
+### Changed
+
+- Strata start template passes through vision, parallel, kv and mtp.
+- Strata entries are marked red while the exclusive lock (`engine_exclusive`)
+  blocks a start.
+
 ## [0.20.0] - 2026-12-26
 
 ### Added
