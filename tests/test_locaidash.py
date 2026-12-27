@@ -777,6 +777,10 @@ class T(unittest.TestCase):
         for needle in ('id="basaltVer"', 'id="strataVer"', 'id="basaltUpdBtn"',
                        'data-act="strata_update" data-confirm="c_upd_strata"', "loadUpdates();"):
             self.assertIn(needle, html)
+        # the update hint lives inside the engine title row, not as a separate row
+        self.assertNotIn('<div class="upd-row"', html)
+        self.assertIn('<span class="upd-row" id="basaltUpd"', html)
+        self.assertIn('<span class="upd-row" id="strataUpd"', html)
         src = inspect.getsource(L)
         self.assertIn('elif path == "/api/updates":', src)
         self.assertIn('if path == "/api/updates/toggle":', src)
