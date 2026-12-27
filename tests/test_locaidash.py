@@ -799,9 +799,11 @@ class T(unittest.TestCase):
         confirm, Basalt = release page only); routes, action registration and the settings card exist."""
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
-        for k in ("upd_avail", "upd_do", "upd_open", "upd_busy", "upd_busy_b", "c_upd_strata"):
+        for k in ("upd_avail", "upd_do", "upd_open", "upd_busy", "upd_busy_b", "c_upd_strata",
+                  "upd_strata_info_btn", "upd_strata_info_t", "upd_strata_info"):
             self.assertEqual(html.count(k + ":"), 2)          # both i18n dictionaries carry the key
         for needle in ('id="basaltVer"', 'id="strataVer"', 'id="basaltUpdBtn"', 'id="strataUpdBtn"', 'id="strataUpdBusy"',
+                       'id="strataUpdInfo"', 'id="strataUpdInfoDlg"', 'data-i18n="upd_strata_info"',
                        'data-act="strata_update" data-confirm="c_upd_strata"', "loadUpdates();"):
             self.assertIn(needle, html)
         # the update hint lives inside the engine title row, not as a separate row

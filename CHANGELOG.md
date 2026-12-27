@@ -21,6 +21,10 @@ versioning: [SemVer](https://semver.org/).
   *update available* row shows the new tag: Strata gets a button that runs
   `strata update` (admin, with confirmation), Basalt a link to its release
   page. The check can be switched off on /settings (`updates.enabled`, admin).
+- A clickable asterisk next to the Strata update notice opens a short explanation:
+  the dashboard button updates Engine and Control, while the desktop app is updated
+  separately in the Strata app. The dialog works in German and English and closes
+  with the button, a backdrop click, or Escape.
 
 ### Changed
 
