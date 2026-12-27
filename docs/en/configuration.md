@@ -20,6 +20,7 @@ See `config.example.json` for a complete template. Important keys:
 | `tls.extra_san` | Extra DNS names for the certificate, for example `my-pc` |
 | `pair_host` | Host name used in the pairing QR code (default: first non-local `allowed_hosts` entry) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (both `false` by default) |
+| `updates.enabled` | `true` (default) checks GitHub release metadata for Basalt and Strata at startup; `false` disables the check |
 | `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs |
 | `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |
 | `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
@@ -27,8 +28,9 @@ See `config.example.json` for a complete template. Important keys:
 | `dry_run` | `true` = test mode, nothing is started or stopped (see [Setup](setup.md#test-mode-dry-run)) |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
+| `paths.strata_cmd` | Path to `strata.cmd` for the dashboard's Strata update action (default `%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd`); the optional start script uses `strata_cmd` in its adjacent `strata.config.json` instead |
 | `paths.strata_start` | Optional start script for Strata with a model picker (template `templates/strata/Strata-start.ps1`, configured via `strata.config.json` next to it); empty = Strata starts via the app as before |
-| `strata_models` | Optional model list for the Strata card: `id`, `label`, `family`, `model`, optional `context`; only these values reach the start script |
+| `strata_models` | Optional model list for the Strata card: `id`, `label`, `family`, `model`, optional `context` and `est_mib` (positive MiB override for the VRAM estimate). `family`, `model` and `context` reach the start script; `est_mib` is dashboard-only |
 | `paths.opencode_desktop` | Path to the OpenCode desktop app `OpenCode.exe` (default: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |

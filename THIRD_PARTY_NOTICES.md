@@ -11,9 +11,12 @@ modules (`__future__`, `array`, `base64`, `concurrent.futures`, `ctypes`,
 `ssl`, `struct`, `subprocess`, `sys`, `tempfile`, `threading`, `time`, `urllib`,
 `zipfile`, `zlib`). Outbound HTTP stays local for the dashboard's own work:
 status probes, model calls and the SearXNG query go to `127.0.0.1` or the LAN
-address a service listens on. Exactly two features fetch content from the
-public internet — both only when the user triggers them, never in the
-background:
+address a service listens on. Internet access is limited to the user-triggered
+content downloads below and the optional startup update check. With
+`updates.enabled` (default `true`), the check requests the latest release metadata
+for Basalt and Strata from GitHub in the background; it sends no chat, library,
+device or settings data. The following content downloads happen only when the
+user triggers them:
 
 1. **Web search** (chat toggle *Websuche*, `POST /api/chat/send`): the loaded
    model first judges whether the question needs current information; when it

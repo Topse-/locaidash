@@ -16,8 +16,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   geschätzten VRAM-Bedarf neben dem freien VRAM und startet das gewählte Modell
   mit einem Tippen. Geladene Modelle rücken nach oben und werden vorausgewählt
   (neu in 0.4.0). Hält Strata gerade ein Modell, fragt locAIdash nach und stoppt
-  Strata, bevor Basalt startet — beide Engines halten nie gleichzeitig ein Modell.
-- **Basalt**: Start / Modell wechseln / Stopp. Unterstützt Basalt 0.7 (neu in
+  Strata, bevor Basalt startet, solange die exklusive Sperre aktiv ist. Ist die
+  Sperre aus, dürfen Basalt und Strata gleichzeitig laufen.
+- **Basalt**: Start / Stopp; ein anderes Modell wählst du über die Modellauswahl. Unterstützt Basalt 0.7 (neu in
   0.4.0): Modelle mit eigenen Flaggen liegen in separaten
   `basalt_config.<name>.json`-Dateien, und die Basalt-Ampel unterscheidet die
   Zustände — „Aktiv“ (Modell geladen), „lädt …“ und „Server läuft, kein Modell
@@ -39,6 +40,39 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   OpenAI-kompatiblen Server auf der Seite *Quellen* hinzufügen. Die harte
   Sperre gilt für alle Engines. Siehe
   [Hinzugefügte KI-Engines](#hinzugefügte-ki-engines-experimentell).
+
+## Modell-Einstellungen und Updates
+
+- **Modellspezifische Einstellungen**: der einklappbare Bereich *Modell-Einstellungen*
+  in der Modellauswahl zeigt die Werte für den nächsten Start. Basalt verwendet die
+  gespeicherte Modellkonfiguration; angehakte Werte werden vor dem Start in diese
+  Konfiguration gespeichert und dabei eine Sicherung mit Zeitstempel angelegt. Strata
+  verwendet die neueste echte Startdatei, danach die konfigurierte Installationsdatei
+  und gespeicherte Auswahlen; fehlende Werte werden als „nicht gesetzt" angezeigt und
+  können durch einen vorgeschlagenen Zielwert für den nächsten Start ersetzt werden.
+  Das Startskript gibt `Context`, `Vision`, `Parallel`, `Kv` und `Mtp` nur für diesen
+  Start weiter und speichert sie nicht dauerhaft.
+- **VRAM-Schätzung und Passung**: Basalt verwendet eine feste Schätzung, falls
+  konfiguriert, sonst Dateigröße plus Reserve. Bei Strata hat ein konfigurierter Wert
+  `strata_models[].est_mib` Vorrang; sonst verwenden Einzeldateien (`--model`)
+  dasselbe Verfahren, während Pakete (`--pack`) oder nicht auflösbare Artefakte ohne
+  diesen Wert neutral bleiben. Die Passungsanzeige vergleicht die Schätzung mit dem
+  verfügbaren VRAM. Das ist eine Prognose, keine Startgarantie: Teile können im
+  Arbeitsspeicher laufen, und der KV-Cache ist unbekannt. Übersteigt Basalts Schätzung
+  den verfügbaren VRAM, kann ein Vorschlags-Dialog sichere Konfigurationsänderungen
+  vor dem Start anbieten. „Bereits gelaufen" stammt aus echten Strata-Startdateien.
+  Bei aktivierter exklusiver Sperre ist Strata als „Gesperrt" markiert, solange Basalt
+  läuft; Schätzungen über dem verfügbaren VRAM werden ebenfalls rot markiert.
+- **Empfehlung**: die Modellauswahl schlägt das größte Basalt-Modell vor, dessen
+  Schätzung passt, optional mit der zuletzt gemessenen tok/s-Zahl, und nennt das
+  Modell, das Basalt gerade hält.
+- **Engine-Updates**: Beim Start liest das Dashboard mit `updates.enabled`
+  (Standard `true`) die lokalen Versionen und prüft Release-Metadaten für Basalt
+  und Strata bei GitHub. Fehler bleiben still. Basalt bietet die Release-Seite an.
+  Strata bietet einen Update-Knopf, der nach Bestätigung `strata update` ausführt
+  und das Update verweigert, solange Strata oder Basalt läuft. Er aktualisiert Engine
+  und Control; die Desktop-App aktualisierst du separat in der Strata-App. Das
+  Sternchen öffnet diese Erklärung.
 
 ## Dienste
 

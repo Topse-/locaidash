@@ -49,8 +49,8 @@ clear message stays. Never cloud: the image never leaves the PC.
 
 A *Fetch link* field in the library panel downloads **one web
 page from the public internet** into the library and indexes it like an upload.
-This is the second of exactly two features that load content from the internet
-(the first is the web-search full text in the [chat](chat.md)). Public
+This is a separate user-triggered internet download, like the web-search full
+text in the [chat](chat.md). Public
 http/https addresses only: the host must resolve to a public address and every
 redirect target is re-checked (`rag_url_check` rejects private, loopback and
 link-local addresses — an SSRF guard); the download itself runs via
@@ -95,9 +95,10 @@ in the library dialog (gear menu → *RAG*).
 
 ## Setup (once)
 
-`templates/rag/README.md` (own venv + one-time model download ~1.1 GB — the
-only internet use during setup; indexed files stay local. The separately marked
-*Fetch link* feature can still load a public page), then `chat.rag` in
+`templates/rag/README.md` (own venv + one-time model download ~1.1 GB;
+indexed files stay local. The separately marked *Fetch link* feature can still
+load a public page, and the optional startup update check only retrieves release
+metadata), then `chat.rag` in
 `config.json`; off by default. For searchable photos and scans
 set up `templates/ocr/README.md` as well (own venv; the models ship with the
 RapidOCR package) and configure `chat.ocr` — also off by default. All components are installed

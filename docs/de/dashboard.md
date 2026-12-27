@@ -31,11 +31,19 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
   GPU-Temperatur und Aufnahme in der Mitte, GPU- und CPU-Last als Werte darunter;
   die Live-Kurve der GPU-Last und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
 - **Aktuelles Modell** im Kopfbereich, dazu der
-  eingebaute **Speed-Test** (tok/s) im Tab *Verlauf + Protokoll*, mit
-  `/v1/chat/completions`. Die letzten 50 Ergebnisse werden lokal in
-  `data/speedtests.json` gespeichert und dort als Verlauf angezeigt. Ein
+  eingebaute **Speed-Test** (tok/s) im Tab *Verlauf + Protokoll*. Die Auswahl
+  bietet **Text** (den konfigurierten `speedtest.prompt`), **Chat**, **JSON**
+  und **Vorfüllung** (eine Assistenten-Fortsetzung). Jeder Test sendet eine
+  vom Nutzer ausgelöste Anfrage an `/v1/chat/completions`. Die letzten 50
+  Ergebnisse werden lokal in `data/speedtests.json` gespeichert; die Verlaufsliste
+  zeigt die letzten acht, neueste oben, mit der Benchmark-Art in jeder Zeile. Ein
   tok/s-Wert, den die Engine nicht exakt gemessen hat, bekommt den Zusatz
   „· geschätzt".
+- **Speicher und Laufwerke**: die Übersicht zeigt belegten und gesamten RAM
+  sowie VRAM. Die Laufwerksansicht listet freien und gesamten Speicher der
+  erkannten festen Laufwerke; entfernbare, Netz- und optische Laufwerke werden
+  übersprungen. Der Haken *Speicher anzeigen* im Zahnrad-Menü blendet diese
+  Ansicht ein oder aus; die Auswahl wird pro Gerät gespeichert und ist standardmäßig an.
 - **Dienstleiste** (Kopfbereich): kompakter Zustand von Basalt, Strata,
   Open WebUI, SearXNG und OpenCode (Phone, Desktop). Hinzugefügte KI-Engines und
   Status-Kacheln erscheinen dort von selbst, solange sie laufen; die Leiste wächst
@@ -125,7 +133,8 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden über die Karte
   1, 3 oder 6 Stunden. Alle 30 s in einen kleinen Ringpuffer in `data/`
   geschrieben; als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts
   aus dem Internet).
-- **Speed-Test-Verlauf**: die letzten 50 Ergebnisse mit kleinem Diagramm.
+- **Speed-Test-Verlauf**: die letzten 50 Ergebnisse werden mit kleinem Diagramm
+  gespeichert; die Liste zeigt die letzten acht, neueste oben, mit der Benchmark-Art.
 
 ## Protokoll
 

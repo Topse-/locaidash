@@ -2674,7 +2674,10 @@ def updates_toggle(body: dict, who: str = "") -> dict:
 
 
 def act_strata_update() -> dict:
-    """Run Strata's own 'strata update' (app and engine ship together in one release)."""
+    """Run Strata's own 'strata update' for Engine and Control.
+
+    The desktop app is updated separately in the Strata app.
+    """
     cmd = _x(_P.get("strata_cmd", r"%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd"))
     if not cmd.exists():
         return {"ok": False, "message": f"Nicht gefunden: {cmd} (Pfad 'strata_cmd' in config.json pruefen)."}

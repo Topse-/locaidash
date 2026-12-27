@@ -7,20 +7,29 @@ versioning: [SemVer](https://semver.org/).
 ### Added
 
 - Per-model settings for Basalt and Strata (collapsible). Shown values come
-  from the real launch and install files (Strata) or the saved choices, never
-  invented numbers. A fit prediction compares the VRAM estimate with the
-  available VRAM: green *fits* / red *does not fit*, *ran before* stays green.
-  Basalt estimates from file size plus overhead; Strata uses a hybrid:
-  single-file models (`--model`) from file size, pack models (`--pack`) from
-  the config value `strata_models[].est_mib` (packs stay neutral without it,
-  since Strata offloads MoE experts to RAM). Also: model recommendation with
-  a held-model hint, benchmark types, RAM display and dynamic drive detection.
+  from the real launch and install files (Strata) or the saved choices. Missing
+  values are marked *not set*; a suggested target value can be applied for the
+  next start. A fit prediction compares the VRAM estimate with the available
+  VRAM: green *fits* / red *does not fit*, *ran before* stays green. Basalt
+  estimates from a configured value or file size plus overhead; Strata uses a
+  hybrid: a configured `strata_models[].est_mib` value takes precedence,
+  otherwise single-file models (`--model`) use file size, while pack models
+  (`--pack`) and unresolved artifacts stay neutral without that value, since
+  Strata offloads MoE experts to RAM. Basalt checkboxes save the selected
+  values with a timestamped backup; insufficient-VRAM starts can offer
+  configuration suggestions. Also: model recommendation with a held-model hint,
+  benchmark types, RAM display and dynamic drive detection.
+- Speed tests offer four benchmark types: *Text*, *Chat*, *JSON* and *Prefill*.
+  The last 50 results are stored locally; the history list shows the last eight,
+  newest first, and labels each entry with its benchmark type.
 - Version number next to the Basalt and Strata titles, plus an update check at
   every start against the GitHub releases of both projects: one background
   request per repo, about five seconds per check, silent on any error. An
   *update available* row shows the new tag: Strata gets a button that runs
   `strata update` (admin, with confirmation), Basalt a link to its release
-  page. The check can be switched off on /settings (`updates.enabled`, admin).
+  page. The check is on by default (`updates.enabled`, default `true`) and can
+  be switched off on /settings (admin). Strata's update is refused while Strata
+  or Basalt is running.
 - A clickable asterisk next to the Strata update notice opens a short explanation:
   the dashboard button updates Engine and Control, while the desktop app is updated
   separately in the Strata app. The dialog works in German and English and closes
@@ -28,9 +37,11 @@ versioning: [SemVer](https://semver.org/).
 
 ### Changed
 
-- Strata start template passes through vision, parallel, kv and mtp.
+- Strata start template passes through context, vision, parallel, kv and mtp.
 - Strata entries are marked red while the exclusive lock (`engine_exclusive`)
   blocks a start.
+- The drive view can be hidden with *Show storage* in the gear menu; the choice
+  is stored per device and defaults to on.
 
 ## [0.20.0] - 2026-12-26
 

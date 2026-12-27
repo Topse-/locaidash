@@ -20,6 +20,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `tls.extra_san` | Zusätzliche DNS-Namen für das Zertifikat, zum Beispiel `my-pc` |
 | `pair_host` | Hostname im Kopplungs-QR-Code (Standard: erster nicht-lokaler Eintrag in `allowed_hosts`) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (beide standardmäßig `false`) |
+| `updates.enabled` | `true` (Standard) prüft beim Start Release-Metadaten für Basalt und Strata bei GitHub; `false` schaltet die Prüfung aus |
 | `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken |
 | `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |
 | `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
@@ -27,8 +28,9 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt (siehe [Einrichtung](setup.md#testmodus-trockenlauf)) |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
+| `paths.strata_cmd` | Pfad zu `strata.cmd` für die Strata-Update-Aktion des Dashboards (Standard `%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd`); das optionale Startskript verwendet stattdessen `strata_cmd` in seiner benachbarten `strata.config.json` |
 | `paths.strata_start` | Optionales Startskript für Strata mit Modellauswahl (Vorlage `templates/strata/Strata-start.ps1`, Konfiguration über `strata.config.json` daneben); leer = Strata startet über die App wie bisher |
-| `strata_models` | Optionale Modellliste für die Strata-Karte: `id`, `label`, `family`, `model`, optional `context`; nur diese Werte erreicht das Startskript |
+| `strata_models` | Optionale Modellliste für die Strata-Karte: `id`, `label`, `family`, `model`, optional `context` und `est_mib` (positive MiB-Überschreibung für die VRAM-Schätzung). `family`, `model` und `context` erreichen das Startskript; `est_mib` nur das Dashboard |
 | `paths.opencode_desktop` | Pfad zur OpenCode-Desktop-App `OpenCode.exe` (Standard: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |

@@ -39,30 +39,34 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
 ## Datenschutz
 
 <p align="center">
-  <img src="docs/badges/privacy-de.svg" alt="100 % lokal">
+  <img src="docs/badges/privacy-de.svg" alt="standardmäßig lokal">
   <img src="docs/badges/account-de.svg" alt="kein Konto">
   <img src="docs/badges/telemetry-de.svg" alt="keine Telemetrie">
   <img src="docs/badges/network-de.svg" alt="nur LAN/VPN">
   <img src="docs/badges/license.svg" alt="AGPL-3.0">
 </p>
 
-- **100 % lokal.** Alles läuft auf deinem eigenen PC. Kein Konto, keine Registrierung, kein Cloud-Dienst.
-- **Keine Telemetrie, kein Tracking.** Keine Analyse-, Nutzungs- oder Absturzdaten. Die App sendet
-  nichts an den Entwickler oder an Dritte. Ihre ausgehenden HTTP-Anfragen gehen an lokale
-  Dienste auf `127.0.0.1` (deine KI-Engines und Tools) — mit **zwei Ausnahmen, die du selbst
-  auslösest und die dort gekennzeichnet sind, wo sie liegen**: Die Websuche des Chats darf die
-  Volltexte ihrer Treffer aus dem Internet laden, und der Knopf „Link laden" in der
-  Bibliothek lädt eine Seite, deren Adresse du eingibst (siehe [Chat](docs/de/chat.md) und
-  [Bibliothek](docs/de/library.md)). Die Seite selbst lädt keine Schriften, Skripte oder Bilder
-  aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI) werden nur geöffnet,
-  wenn du sie antippst.
+- **Standardmäßig lokal.** Dashboard und KI-Engines laufen auf deinem eigenen PC.
+  Kein Konto, keine Registrierung, kein Cloud-Dienst.
+- **Keine Telemetrie, kein Tracking.** Es werden keine Analyse-, Nutzungs- oder Absturzdaten
+  an den Entwickler oder an Dritte gesendet. Die ausgehenden HTTP-Anfragen gehen an lokale
+  Dienste auf `127.0.0.1` (deine KI-Engines und Tools). Internet-Zugriffe sind auf klar
+  gekennzeichnete Funktionen beschränkt: Die Websuche des Chats darf die Volltexte ihrer
+  Treffer laden, und der Knopf „Link laden" in der Bibliothek lädt eine Seite, deren Adresse
+  du eingibst (siehe [Chat](docs/de/chat.md) und [Bibliothek](docs/de/library.md)). Bei
+  `updates.enabled` (Standard `true`) fragt eine Startprüfung außerdem bei GitHub
+  Release-Metadaten für Basalt und Strata ab; dort werden keine Chat-, Bibliotheks-,
+  Geräte- oder Einstellungsdaten gesendet. Die Seite selbst lädt keine Schriften, Skripte
+  oder Bilder aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI) werden
+  nur geöffnet, wenn du sie antippst.
 - **Nur LAN/VPN.** Erreichbar nur aus den Netzen, die du in `config.json` erlaubst.
 - **Deine Daten bleiben auf deinem PC.** Gerätekopplungen, Protokolle, Einstellungen, der Messwert-Verlauf und
   Speed-Test-Ergebnisse liegen in
   `data/`, `logs/` und `config.json` (dazu die Passwortdatei, die du wählst). Protokolle können die
   IP-Adressen und Bezeichnungen deiner eigenen Geräte enthalten; sie verlassen den PC nicht.
-- Es werden keine personenbezogenen Daten an den Entwickler oder an Dritte gesendet; du behältst
-  die Kontrolle über deine Daten (Datenschutz durch Technikgestaltung).
+- **Du behältst die Kontrolle.** Es werden keine personenbezogenen Daten an den Entwickler
+  gesendet. Bei Internet-Funktionen erhält der jeweilige Anbieter die für diese Anfrage
+  erforderlichen Daten (Datenschutz durch Technikgestaltung).
 
 > Hinweis, keine Rechtsberatung: Bei rein privater Nutzung zu Hause greift in der Regel die
 > Haushaltsausnahme der DSGVO (Art. 2 Abs. 2 lit. c). Wenn du locAIdash geschäftlich einsetzt oder
@@ -117,11 +121,11 @@ Ergebnisse und Fehler. Jeder Bereich hat eine eigene Seite:
   Open-WebUI-/SearXNG-/OpenCode-Knöpfe mit Fail-fast-Meldung, AI Full Stop,
   Energie und Sicherung.
 - **[Chat](docs/de/chat.md)** — nativer Chat mit Streaming, Websuche (sie darf
-  die Volltexte ihrer Treffer laden — eine von genau zwei Funktionen, die aus
-  dem Internet laden), Anhängen, Spracheingabe, Memory, Autocomplete und Modi.
+  die Volltexte ihrer Treffer aus dem Internet laden), Anhängen, Spracheingabe,
+  Memory, Autocomplete und Modi.
 - **[Bibliothek](docs/de/library.md)** — große Dokumente und ganze Ordner mit
   lokaler Suche (RAG), optionaler Texterkennung (OCR) für Fotos und Scans;
-  ihr Knopf „Link laden" lädt eine Seite aus dem Internet (die zweite).
+  ihr Knopf „Link laden" lädt auf Anfrage eine Seite aus dem Internet.
 - **[Phone und Zugang](docs/de/access.md)** — Geräte-Kopplung (6-stelliger Code
   oder QR), Rollen (Admin/Familie) und die PWA-Installation.
 - **[Sicherheit](docs/de/security.md)** — Sicherheitsmodell, HTTPS und das

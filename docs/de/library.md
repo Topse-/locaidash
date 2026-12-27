@@ -54,8 +54,8 @@ das Bild verlässt den PC nicht.
 
 Ein Feld „Link laden" im Bibliotheks-Panel lädt **eine Web-Seite aus dem
 öffentlichen Internet** in die Bibliothek und indexiert sie wie einen Upload.
-Das ist die zweite von genau zwei Funktionen, die Inhalte aus dem Internet
-laden (die erste ist der Volltext der Websuche im [Chat](chat.md)). Nur
+Das ist ein separater, vom Nutzer ausgelöster Internet-Download, wie der
+Volltext der Websuche im [Chat](chat.md). Nur
 öffentliche http/https-Adressen: Der Host muss sich auflösen, und jedes Ziel
 einer Weiterleitung wird neu geprüft (`rag_url_check` lehnt private,
 Loopback- und Link-Local-Adressen ab — ein SSRF-Schutz); der Download selbst
@@ -107,9 +107,9 @@ der Freischalt-Schalter pro Dokument liegt im Bibliotheks-Dialog (Zahnrad-Menü
 ## Einrichtung (einmalig)
 
 `templates/rag/README.de.md` (eigene Python-Umgebung + einmaliger
-Modell-Download ~1,1 GB — die einzige Internetnutzung beim Einrichten;
-indexierte Dateien bleiben lokal. Der gesondert gekennzeichnete Knopf „Link
-laden" kann weiterhin eine öffentliche Seite laden), dann `chat.rag` in
+Modell-Download ~1,1 GB; indexierte Dateien bleiben lokal. Der gesondert
+gezeichnete Knopf „Link laden" kann weiterhin eine öffentliche Seite laden, und
+die optionale Startprüfung lädt nur Release-Metadaten), dann `chat.rag` in
 `config.json`; standardmäßig aus. Wer Fotos und
 Scans durchsuchbar will, richtet zusätzlich `templates/ocr/README.de.md` ein
 (eigene venv; die Modelle sind im RapidOCR-Paket enthalten) und setzt `chat.ocr` — auch das standardmäßig

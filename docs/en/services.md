@@ -16,8 +16,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   VRAM need next to the free VRAM, and starts the chosen model with one tap.
   Loaded models sort to the top and are preselected (new in 0.4.0). If Strata
   holds a model, locAIdash asks first and then stops Strata before Basalt
-  starts — both engines never hold a model at the same time.
-- **Basalt**: start / switch model / stop. Supports Basalt 0.7 (new in 0.4.0):
+  starts while the exclusive lock is on. With the lock off, Basalt and Strata
+  may run at the same time.
+- **Basalt**: start / stop; choose another model through the model picker. Supports Basalt 0.7 (new in 0.4.0):
   models that need their own flags live in separate `basalt_config.<name>.json`
   files, and the Basalt light tells the states apart — “Active” (model loaded),
   “loading …” and “Server running, no model loaded”.
@@ -36,6 +37,38 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Ollama), llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible
   server on the *Sources* page. The hard lock covers all engines. See
   [Added AI engines](#added-ai-engines-experimental).
+
+## Model settings and updates
+
+- **Per-model settings**: the collapsible *Model settings* area in the model
+  picker shows the values for the next start. Basalt uses its saved model
+  configuration; checked values are saved to that configuration before the
+  start, with a timestamped backup. Strata uses the newest real launch file,
+  then the configured install file and saved choices; missing values are shown
+  as *not set* and can be replaced by a suggested target value for the next
+  start. The start template forwards `Context`, `Vision`, `Parallel`, `Kv` and
+  `Mtp` for that start only; it does not save them as permanent settings.
+- **VRAM estimate and fit**: Basalt uses a fixed estimate when configured,
+  otherwise file size plus overhead. Strata uses a configured
+  `strata_models[].est_mib` value first; otherwise single-file models (`--model`)
+  use the same method, while packs (`--pack`) or unresolved artifacts stay
+  neutral without that value. The fit label compares the estimate with available
+  VRAM. It is a prediction, not a start guarantee: parts may run in system RAM
+  and the KV cache is not known. If Basalt's estimate exceeds available VRAM, a
+  suggestion dialog can offer safe configuration changes before the start.
+  *Ran before* comes from real Strata launch files. With the exclusive lock on,
+  Strata is marked *Locked* while Basalt is running; estimates above available
+  VRAM are marked red as well.
+- **Recommendation**: the picker suggests the largest Basalt model whose
+  estimate fits, optionally with its last measured tok/s, and names the model
+  Basalt currently holds.
+- **Engine updates**: at startup, with `updates.enabled` (default `true`), the
+  dashboard reads the local versions and checks GitHub release metadata for
+  Basalt and Strata. Errors are silent. Basalt offers its release page. Strata
+  offers an update button that runs `strata update` after confirmation and
+  refuses to update while Strata or Basalt is running. It updates Engine and
+  Control; the desktop app is updated separately in the Strata app. The
+  asterisk opens this explanation.
 
 ## Services
 

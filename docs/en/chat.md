@@ -2,9 +2,9 @@
 
 A native chat tab between *Controls* and *History + Logs*: it talks directly
 to the model that is loaded right now (Basalt → Strata → your added engines) —
-no Open WebUI needed. Everything stays on your PC and inside your LAN/VPN —
-with one exception the chat can trigger itself: the web search may download
-the full text of its hits from the internet (marked below).
+no Open WebUI needed. The chat uses the local model and your LAN/VPN. Its web
+search may additionally download the full text of its hits from the internet
+(marked below).
 
 Related pages: [Library](library.md) · [Services](services.md) ·
 [Phone and access](access.md) · [Security](security.md)
@@ -121,11 +121,11 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   the question actually needs current information — greetings, small talk and
   pure knowledge questions skip the search silently, like the built-in search
   of other chat apps. When it does, locAIdash queries your local SearXNG and
-  then **downloads the top hit pages in full — one of exactly two features that
-  load content from the public internet** (`chat_search_rounds` →
+  then **downloads the top hit pages in full — a user-triggered download from
+  the public internet** (`chat_search_rounds` →
   `_chat_fetch_articles` → `_chat_fetch_page_text`): http/https HTML/text pages
-  only, no PDFs, with size, timeout and character caps; it never uploads
-  anything. The *Research* mode only raises those caps (8 full texts and
+  only, no PDFs, with size, timeout and character caps; the page download itself
+  uploads no content. The *Research* mode only raises those caps (8 full texts and
   24,000 characters instead of 3–5 and 12,000). A small note under your
   question shows the hit count — or a clear message when there are no hits or
   SearXNG is not answering. Below the answer a *Sources* list links the hits
@@ -175,8 +175,8 @@ Related pages: [Library](library.md) · [Services](services.md) ·
   server-side.
 - **Large documents and the library**: documents over the 2.5 MB attachment
   cap, folder imports and the local RAG search live in the library — see the
-  [Library](library.md) page (its *Fetch link* button is the second feature
-  that loads from the public internet).
+  [Library](library.md) page (its *Fetch link* button is another user-triggered
+  download from the public internet).
 - **Umlaut chips**: on an English keyboard type `ae`, `oe` or `ue` inside a word
   and tap the suggested chip to get ä/ö/ü — in the chat input, the prompt field
   and the memory text area. Nothing is replaced automatically.

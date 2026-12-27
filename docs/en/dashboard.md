@@ -30,10 +30,18 @@ Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
   temperature and power draw in the middle, GPU and CPU load as values below; the
   live GPU-load line and the history graphs live on the *History + Logs* tab.
 - **Active model** shown in the header, with a built-in
-  **speed test** (tok/s) on the *History + Logs* tab, using
-  `/v1/chat/completions`. The last 50 results are stored locally in
-  `data/speedtests.json` and shown as a history there. A tok/s value the
-  engine could not measure exactly is labelled „· estimated".
+  **speed test** (tok/s) on the *History + Logs* tab. The selector offers
+  **Text** (the configured `speedtest.prompt`), **Chat**, **JSON** and
+  **Prefill** (an assistant continuation). Each test sends one user-triggered
+  request to `/v1/chat/completions`. The last 50 results are stored locally in
+  `data/speedtests.json`; the history list shows the last eight, newest first,
+  and labels each row with its benchmark type. A tok/s value the engine could
+  not measure exactly is labelled „· estimated".
+- **Memory and drives**: the overview shows used and total RAM as well as VRAM.
+  The drive view lists free and total space for the fixed drives detected on
+  the PC; removable, network and optical drives are skipped. *Show storage* in
+  the gear menu hides or shows this view; the choice is stored per device and
+  defaults to on.
 - **Service strip** (header): a compact status of Basalt, Strata, Open WebUI,
   SearXNG and OpenCode (Phone, Desktop). Added AI engines and status tiles join
   the strip by themselves while they run; it grows with them, and from 17 entries
@@ -120,7 +128,8 @@ see [Configuration](configuration.md)).
 - **History graphs**: GPU temperature, power, load and RAM/VRAM over the last
   1, 3 or 6 hours. Sampled every 30 s into a small ring buffer in `data/`;
   drawn as inline SVG (no chart library, nothing loaded from the internet).
-- **Speed-test history**: the last 50 results with a small graph.
+- **Speed-test history**: the last 50 results are stored with a small graph;
+  the list shows the last eight, newest first, with the benchmark type.
 
 ## Logs
 

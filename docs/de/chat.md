@@ -2,9 +2,9 @@
 
 Ein nativer Chat-Tab zwischen „Steuerung" und „Verlauf + Protokoll": Er spricht
 direkt mit dem Modell, das gerade geladen ist (Basalt → Strata → deine eigenen
-Engines) — ohne Open WebUI. Alles bleibt auf deinem PC und in deinem LAN/VPN —
-mit einer Ausnahme, die der Chat selbst auslösen kann: Die Websuche darf die
-Volltexte ihrer Treffer aus dem Internet laden (unten gekennzeichnet).
+Engines) — ohne Open WebUI. Der Chat nutzt das lokale Modell und dein LAN/VPN.
+Die Websuche darf zusätzlich die Volltexte ihrer Treffer aus dem Internet laden
+(unten gekennzeichnet).
 
 Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md) ·
 [Phone und Zugang](access.md) · [Sicherheit](security.md)
@@ -127,11 +127,11 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   überhaupt aktuelle Informationen braucht — Begrüßungen, Small Talk und reine
   Wissensfragen überspringen die Suche still (wie die eingebaute Suche anderer
   Chat-Apps). Bei echten Info-Fragen fragt locAIdash das lokale SearXNG ab und
-  lädt danach die Top-Treffer-Seiten als Volltext nach — **eine von genau zwei
-  Funktionen, die Inhalte aus dem öffentlichen Internet laden**
+  lädt danach die Top-Treffer-Seiten als Volltext nach — **ein vom Nutzer
+  ausgelöster Download aus dem öffentlichen Internet**
   (`chat_search_rounds` → `_chat_fetch_articles` → `_chat_fetch_page_text`):
   nur http/https-HTML-/Textseiten, keine PDFs, mit Größen-, Zeit- und
-  Zeichen-Limits; hochgeladen werden nie Inhalte. Der Modus „Recherche"
+  Zeichen-Limits; der Seiten-Download lädt keine Inhalte hoch. Der Modus „Recherche"
   hebt nur diese Grenzen an (8 Volltexte und 24.000 Zeichen statt 3–5 und
   12.000). Eine kleine Zeile unter der Frage zeigt die Trefferzahl — oder eine
   klare Meldung, wenn keine Treffer da sind oder SearXNG nicht antwortet. Unter
@@ -184,8 +184,8 @@ Verwandte Seiten: [Bibliothek](library.md) · [Engines und Dienste](services.md)
   Browser, es wird nichts serverseitig gespeichert.
 - **Große Dokumente und die Bibliothek**: Dokumente über dem Anhang-Limit von
   2,5 MB, Ordner-Importe und die lokale RAG-Suche gehören zur Bibliothek —
-  siehe die Seite [Bibliothek](library.md) (ihr Knopf „Link laden" ist die
-  zweite Funktion, die aus dem öffentlichen Internet lädt).
+  siehe die Seite [Bibliothek](library.md) (ihr Knopf „Link laden" ist ein
+  weiterer, vom Nutzer ausgelöster Download aus dem öffentlichen Internet).
 - **Umlaut-Chips**: Auf englischer Tastatur `ae`, `oe` oder `ue` im Wort tippen
   und den vorgeschlagenen Chip antippen für ä/ö/ü — im Chat-Eingabefeld, im
   Prompt-Feld und im Memory-Textfeld. Ersetzt wird nie automatisch.

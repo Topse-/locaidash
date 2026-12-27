@@ -38,30 +38,32 @@ and desktop, with a dark UI, in German and English.
 ## Privacy
 
 <p align="center">
-  <img src="docs/badges/privacy-en.svg" alt="100% local">
+  <img src="docs/badges/privacy-en.svg" alt="local by default">
   <img src="docs/badges/account-en.svg" alt="no account">
   <img src="docs/badges/telemetry-en.svg" alt="no telemetry">
   <img src="docs/badges/network-en.svg" alt="LAN/VPN only">
   <img src="docs/badges/license.svg" alt="AGPL-3.0">
 </p>
 
-- **100% local.** Everything runs on your own PC. No account, no sign-up, no cloud service.
-- **No telemetry, no tracking.** No analytics, usage statistics or crash reports. The app sends
-  nothing to the developer or any third party. Its outgoing HTTP requests go to local
-  services on `127.0.0.1` (your AI engines and tools) — with **two exceptions that you
-  trigger yourself and that are marked where they live**: the chat's web search may
-  download the full text of its hits from the internet, and the library's *Fetch link*
-  button loads one page whose address you type (see [Chat](docs/en/chat.md) and
-  [Library](docs/en/library.md)). The page itself loads no fonts, scripts or images
-  from the internet. Links in the UI (for example to Open WebUI) are only followed
-  when you tap them.
+- **Local by default.** The dashboard and AI engines run on your own PC. No account,
+  no sign-up, no cloud service.
+- **No telemetry, no tracking.** No analytics, usage statistics or crash reports are sent
+  to the developer or any third party. Its outgoing HTTP requests go to local
+  services on `127.0.0.1` (your AI engines and tools). Internet access is limited to
+  clearly marked features: the chat's web search may download the full text of its hits,
+  and the library's *Fetch link* button loads one page whose address you type (see
+  [Chat](docs/en/chat.md) and [Library](docs/en/library.md)). With `updates.enabled`
+  (default `true`), a startup check also retrieves release metadata from GitHub for
+  Basalt and Strata; it sends no chat, library, device or settings data there. The page
+  itself loads no fonts, scripts or images from the internet. Links in the UI (for
+  example to Open WebUI) are only followed when you tap them.
 - **LAN/VPN only.** Reachable only from the networks you allow in `config.json`.
 - **Your data stays on your PC.** Device pairings, logs, settings, the metrics history and
   speed test results live in `data/`, `logs/`
   and `config.json` (plus the password file you choose). Logs can contain the IP addresses
   and labels of your own devices; they never leave the PC.
-- No personal data is sent to the developer or to any third party; you stay in control of
-  your data (privacy by design).
+- **You stay in control.** No personal data is sent to the developer. For internet features,
+  the respective provider receives the request data necessary for that request (privacy by design).
 
 > Note, not legal advice: for purely private use at home, the "household exemption" of the
 > GDPR (Art. 2(2)(c)) usually applies. If you use locAIdash in a business or give other people
@@ -112,11 +114,11 @@ the bottom of every view collects results and errors. Every area has its own pag
   script, added AI engines (experimental), the Open WebUI / SearXNG / OpenCode
   buttons with fail-fast reporting, AI Full Stop, power and backup.
 - **[Chat](docs/en/chat.md)** — native chat with streaming, web search (it may
-  download the full text of its hits — one of exactly two features that load
-  from the internet), attachments, voice input, memory, autocomplete and modes.
+  download the full text of its hits from the internet), attachments, voice
+  input, memory, autocomplete and modes.
 - **[Library](docs/en/library.md)** — large documents and whole folders with
   local search (RAG), optional text recognition (OCR) for photos and scans;
-  its *Fetch link* button loads one page from the internet (the second one).
+  its *Fetch link* button loads one page from the internet on request.
 - **[Phone and access](docs/en/access.md)** — device pairing (6-digit code or
   QR), roles (admin/family) and the PWA install.
 - **[Security](docs/en/security.md)** — security model, HTTPS and the phone
