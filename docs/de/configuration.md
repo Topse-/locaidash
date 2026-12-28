@@ -26,6 +26,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
 | `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional); `options` ordnet die Haken des Sicherungs-Dialogs den Schaltern deines Skripts zu (`basalt_all`, `qwen_skip`, `wsl`) |
 | `backup.selectable` | `false` (Standard). Bei `true` lassen sich Sicherungsteile auswählen: Dein Skript antwortet auf `-Liste` mit einer JSON-Zeile `{"items":[{"id","group","label","bytes","default"}],"free_bytes":int\|null}` und sichert nur die gewählten Teile über `-Auswahl id1,id2` |
+| `backup.restore_script` | Optionaler Pfad zu deinem eigenen Wiederherstellungsskript; leer (Standard) = kein Eintrag. Wenn gesetzt, zeigt das ⚙-Menü *Aus Sicherung wiederherstellen* – nur direkt am PC (Admin, 127.0.0.1): Das Dashboard öffnet dein interaktives Skript in einem neuen Konsolenfenster, als *Probelauf* oder als *Wiederherstellen* (mit `-Echt`). Es wiederhergestellt niemals selbst |
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt (siehe [Einrichtung](setup.md#testmodus-trockenlauf)) |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |

@@ -77,8 +77,9 @@ and desktop, with a dark UI, in German and English.
 The desktop dashboard with the **Controls** tab: engine lock, model pickers and
 services. The left column (rings, active model, running services, system block)
 stays visible on every tab, and so does the message bar at the bottom. AI Full
-Stop and the power actions are admin only; the backup sits in the ⚙ menu. The
-interface is bilingual, the ⚙ menu switches between English and German. The
+Stop and the power actions are admin only; the backup sits in the ⚙ menu, with an
+optional restore entry (`backup.restore_script`) that opens your own restore script
+on the PC only. The interface is bilingual, the ⚙ menu switches between English and German. The
 screenshots show the real interface with sample data, in the *Neon* colour
 theme. More of them (Controls, Chat, History, Logs) are on the topic pages below.
 

@@ -393,6 +393,69 @@ class T(unittest.TestCase):
         self.assertEqual(L.basalt_reset_values("r.basalt"), [])
         self.assertFalse(L.role_allows("family", "basalt_reset"))
 
+    def test_basalt_config_entry_pref_ordering(self):
+        """28.12.: when several configs list one model, the file the Basalt start script
+        actually reads wins over the stale default (_basalt_config_pref): a specific file
+        whose '-' tokens all occur in the model file name comes first, of those the one
+        with the most tokens wins, basalt_config.json is only the fallback."""
+        d = Path(tempfile.mkdtemp(prefix="locaidash-cfgpref-", dir=str(TMP)))
+        model = "qwen4-35b-a3b.basalt"
+
+        def write(name, ctx):
+            p = d / name
+            p.write_text(json.dumps({"models": [{"model": "models/" + model, "alias": "Q",
+                                                 "max-context": ctx}]}), encoding="utf-8")
+            return p
+
+        default = write("basalt_config.json", 4096)
+        specific = write("basalt_config.qwen4.json", 8192)
+        mistral = write("basalt_config.mistral-qwen4.json", 16384)
+        longer = write("basalt_config.qwen4-35b.json", 32768)
+        saved = L.basalt_config_files
+        self.addCleanup(lambda: setattr(L, "basalt_config_files", saved))
+        # the default is listed first, exactly like basalt_config_files() does
+        L.basalt_config_files = lambda: [default, specific, mistral, longer]
+        # qwen4-35b (2 matching tokens) beats qwen4 (1 token) and the stale default
+        self.assertEqual(L.basalt_config_entry(model)[0], longer)
+        # without the 2-token file: qwen4 beats mistral-qwen4 ("mistral" is not in the
+        # model name, so that file drops behind the matching ones) and the default
+        L.basalt_config_files = lambda: [default, specific, mistral]
+        self.assertEqual(L.basalt_config_entry(model)[0], specific)
+        # only the default lists this model (the specific one lists another) -> default
+        (d / "basalt_config.json").write_text(json.dumps({"models": [
+            {"model": "models/gemma-4b.basalt", "alias": "G", "max-context": 4096}]}), encoding="utf-8")
+        L.basalt_config_files = lambda: [default, specific]
+        path, entry = L.basalt_config_entry("gemma-4b.basalt")
+        self.assertEqual(path, default)
+        self.assertEqual(entry["max-context"], 4096)
+
+    def test_basalt_config_change_and_context_use_specific_file(self):
+        """28.12.: lever changes and the context size follow the same order: they land in /
+        are read from the specific file the start script uses, not the stale default that
+        happens to be listed first."""
+        d = Path(tempfile.mkdtemp(prefix="locaidash-cfgspec-", dir=str(TMP)))
+        model = "qwen4-35b-a3b.basalt"
+        default = d / "basalt_config.json"
+        specific = d / "basalt_config.qwen4.json"
+        for p, ctx, mr in ((default, 4096, 4), (specific, 8192, 2)):
+            p.write_text(json.dumps({"models": [{"model": "models/" + model, "alias": "Q",
+                                                 "max-context": ctx, "max-running": mr}]}), encoding="utf-8")
+        saved = (L.basalt_config_files, L.DRY_RUN, L.BASALT_ORIG_FILE)
+        self.addCleanup(lambda: (setattr(L, "basalt_config_files", saved[0]),
+                                 setattr(L, "DRY_RUN", saved[1]), setattr(L, "BASALT_ORIG_FILE", saved[2])))
+        L.basalt_config_files = lambda: [default, specific]
+        L.DRY_RUN = False
+        L.BASALT_ORIG_FILE = d / "orig-test.json"
+        # context size: the specific file wins over the stale default entry
+        self.assertEqual(L.basalt_context("Q"), 8192)
+        # the change lands in the specific file; the default stays untouched
+        r = L.apply_basalt_config_changes(model, {"max-context": 16384})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(json.loads(specific.read_text(encoding="utf-8"))["models"][0]["max-context"], 16384)
+        self.assertEqual(json.loads(default.read_text(encoding="utf-8"))["models"][0]["max-context"], 4096)
+        self.assertTrue(any(p.name.startswith("basalt_config.qwen4.json.bak-") for p in d.iterdir()))
+        self.assertFalse(any(p.name.startswith("basalt_config.json.bak-") for p in d.iterdir()))
+
     def test_basalt_measured_vram(self):
         saved = L.BASALT_VRAM_FILE
         self.addCleanup(lambda: setattr(L, "BASALT_VRAM_FILE", saved))
@@ -684,6 +747,33 @@ class T(unittest.TestCase):
         finally:
             L.subprocess.run = saved
 
+    def test_backup_item_id_projekt_folder(self):
+        """28.12.: the script now lists one "projekt:<folder>" item per project instead of the
+        single id "projekte". Folder names may hold non-ASCII letters (umlauts) but never a
+        comma, slash, backslash or quote; the plain "projekte" id stays valid."""
+        ok = ["projekte", "projekt:Bücher", "projekt:Meine Dokumente", "projekt:Café",
+              "projekt:a.b_c-d e", "projekt:" + "x" * 150]
+        bad = ["projekt:", "projekt:" + "x" * 151, "projekt:a,b", "projekt:a/b",
+               "projekt:a\\b", 'projekt:a"b', "projekt:a'b", "projekten", "xprojekt:y"]
+        for i in ok:
+            self.assertTrue(L._BACKUP_ITEM_ID_RE.match(i), i)
+        for i in bad:
+            self.assertIsNone(L._BACKUP_ITEM_ID_RE.match(i), i)
+        # backup_items() keeps the well-formed project and filters the forbidden-id one out
+        import subprocess as _sp
+        saved = L.subprocess.run
+        try:
+            items = [{"id": "projekt:Bücher", "group": "projekte", "label": "Bücher",
+                      "bytes": 5, "default": True},
+                     {"id": "projekt:a,b", "group": "projekte", "label": "x",
+                      "bytes": 1, "default": True}]
+            L.subprocess.run = lambda cmd, **kw: _sp.CompletedProcess(
+                cmd, 0, stdout=json.dumps({"items": items, "free_bytes": None}).encode("utf-8"),
+                stderr=b"")
+            self.assertEqual([it["id"] for it in L.backup_items()["items"]], ["projekt:Bücher"])
+        finally:
+            L.subprocess.run = saved
+
     def test_backup_selectable_act(self):
         """Selectable backup in act_backup: with backup.selectable on and a "backup_items" list the
         ids are checked against the script's "-Liste" answer and passed as -Auswahl id1,id2; the
@@ -718,6 +808,80 @@ class T(unittest.TestCase):
             self.assertEqual(L.tr("Unbekannte Sicherungs-Auswahl.", "en"), "Unknown backup selection.")
         finally:
             L.BACKUP_SELECTABLE, L.DRY_RUN, L.backup_items = saved
+
+    def test_backup_restore_cmd_and_modes(self):
+        """28.12.: backup_restore opens the configured restore script in a new console window:
+        correct command line (no -NonInteractive: the script is interactive), -Echt only for the
+        real mode, unknown modes and a missing script are refused, dry run plans instead of
+        starting, and the entry is invisible without a configured script."""
+        saved = {k: getattr(L, k) for k in ("RESTORE_SCRIPT", "DRY_RUN")}
+        try:
+            # not configured (the test config has no backup.restore_script) -> refused + invisible
+            self.assertFalse(L.backup_status()["restore_configured"])
+            r = L.act_backup_restore({"mode": "dry"})
+            self.assertFalse(r["ok"])
+            self.assertEqual(L.tr(r["message"], "en"), "Restore script not configured or not found.")
+            L.RESTORE_SCRIPT = TMP / "backup.ps1"   # exists in the test setup
+            L.DRY_RUN = True
+            self.assertTrue(L.backup_status()["restore_configured"])
+            # dry run: plan only, nothing started; no -Echt, no -NonInteractive (interactive script)
+            r = L.act_backup_restore({"mode": "dry"})
+            self.assertTrue(r.get("dry_run"), r)
+            cmd = r["plan"][0]
+            self.assertIn("-File", cmd)
+            self.assertIn(str(TMP / "backup.ps1"), cmd)
+            self.assertNotIn("-Echt", cmd)
+            self.assertNotIn("-NonInteractive", cmd)
+            # real mode: -Echt appended
+            r = L.act_backup_restore({"mode": "echt"})
+            self.assertIn("-Echt", r["plan"][0])
+            # unknown / missing mode -> refused, nothing started
+            for body in ({"mode": "gal", "x": 1}, {"mode": 5}, {}, None):
+                r = L.act_backup_restore(body)
+                self.assertFalse(r["ok"], body)
+            self.assertEqual(L.tr("Unbekannter Modus.", "en"), "Unknown mode.")
+        finally:
+            for k, v in saved.items():
+                setattr(L, k, v)
+
+    def test_backup_restore_spawns_new_console(self):
+        """28.12.: the real start opens the script like _pc_spawn: powershell.exe -NoProfile
+        -ExecutionPolicy Bypass -File <script> [-Echt], own visible console (CREATE_NEW_CONSOLE),
+        cwd = the script's folder, no output capture, no waiting."""
+        saved = {k: getattr(L, k) for k in ("RESTORE_SCRIPT", "DRY_RUN")}
+        calls = []
+        real_popen = L.subprocess.Popen
+        try:
+            (TMP / "restore-test.ps1").write_text("# test", encoding="utf-8")
+            L.RESTORE_SCRIPT = TMP / "restore-test.ps1"
+            L.DRY_RUN = False
+
+            class FakeProc:
+                pid = 4242
+
+            def fake_popen(cmd, **kw):
+                calls.append((list(cmd), kw))
+                return FakeProc()
+
+            L.subprocess.Popen = fake_popen
+            r = L.act_backup_restore({"mode": "echt"})
+            self.assertTrue(r["ok"], r)
+            cmd, kw = calls[-1]
+            self.assertEqual(cmd[:6], ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                                       str(TMP / "restore-test.ps1")])
+            self.assertEqual(cmd[6:], ["-Echt"])
+            self.assertEqual(kw.get("creationflags"), L.NEW_CONSOLE)
+            self.assertEqual(kw.get("cwd"), str(TMP))
+            self.assertNotIn("stdout", kw)          # no capture: the window itself is the interface
+            self.assertNotIn("stderr", kw)
+            self.assertIn("4242", r["message"])
+            r = L.act_backup_restore({"mode": "dry"})
+            cmd, kw = calls[-1]
+            self.assertEqual(len(cmd), 6)           # dry: no -Echt
+        finally:
+            L.subprocess.Popen = real_popen
+            for k, v in saved.items():
+                setattr(L, k, v)
 
     def test_backup_snapshot_failed_and_age(self):
         from datetime import datetime, timedelta
@@ -1090,6 +1254,22 @@ class T(unittest.TestCase):
         self.assertNotIn('bkSelList").innerHTML', html)
         self.assertIn(".bk-sel-list{max-height:40vh;overflow-y:auto}", html)
 
+    def test_backup_projekt_group_ui(self):
+        """28.12.: the script lists one "projekt:<folder>" item per project (group "projekte").
+        The dialog shows them under their own heading (Projekte/Projects) like the other groups;
+        a stored "projekte" selection still checks ALL projects, and a project the store never
+        saw is checked when its "default" is true (new models stay unchecked)."""
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        # the new heading lives in BOTH dictionaries and joins the group map after "basis"
+        self.assertEqual(html.count("bk_grp_projekte:"), 2)
+        self.assertIn('bk_grp_projekte:"Projekte"', html)
+        self.assertIn('bk_grp_projekte:"Projects"', html)
+        self.assertIn('const bkGrpKeys = {basis: "bk_grp_basis", projekte: "bk_grp_projekte", basalt:', html)
+        # stored legacy "projekte" -> every projekt:* item checked; a new project follows its
+        # "default" (true from the script), so it starts checked while new models stay unchecked
+        self.assertIn('const legacy = st.sel.includes("projekte");', html)
+        self.assertIn('if (legacy || (bkSelNew.has(i.id) && i.default)) bkSelSel.add(i.id);', html)
+
     def test_backup_progress_ui(self):
         """28.12.: the backup card shows a progress bar while a backup runs: percent, a GB/label/
         minutes line (textContent only), a one-time msg() announcement when the run finishes and
@@ -1129,6 +1309,45 @@ class T(unittest.TestCase):
         self.assertIn("catch(e) {} bkArm(); }", html)
         # opening the gear menu re-arms the timer (card becomes visible -> 3 s while running)
         self.assertIn("gearMenuEl.hidden = !gearMenuEl.hidden; gearPlace(); bkArm();", html)
+
+    def test_backup_running_hides_previous_run_errors(self):
+        """28.12.: while a backup runs, the PREVIOUS run's errors must not show: no result
+        text on the "Last backup" line (date-only key bk_last_a) and no "Errors from the
+        protocol" lines. Date, minutes and the age warning stay; after the run everything
+        shows as before."""
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        # the new date-only string lives in BOTH dictionaries
+        self.assertEqual(html.count("bk_last_a:"), 2)
+        self.assertIn('bk_last_a:"Letzte Sicherung: {a}"', html)
+        self.assertIn('bk_last_a:"Last backup: {a}"', html)
+        # while running: date-only line instead of the previous snapshot's result text
+        self.assertIn('lines.push((b.running ? t("bk_last_a", {a: ls.at}) : t("bk_last", {a: ls.at, r: res(ls.errors)}))', html)
+        # while running: the previous run's error lines (header + » lines) are suppressed
+        self.assertIn('if (fails.length && !b.running) { lines.push(t("bk_fails")); fails.forEach(x => lines.push("» " + x)); }', html)
+        # not an error, so it stays while running
+        self.assertIn('if ((ls.age_days ?? 0) >= 7) lines.push(t("bk_old", {n: ls.age_days}));', html)
+
+    def test_restore_entry_hidden_unless_configured_and_local(self):
+        """28.12.: the restore entry (backup.restore_script) only shows when a restore script is
+        configured AND the page runs on the PC itself; the dialog offers exactly the two modes and
+        every new string lives in both dictionaries."""
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        # the entry button starts hidden; renderBackup shows it only with restore_configured + BOOT.local
+        self.assertIn('id="bkRestoreBtn" type="button" hidden', html)
+        self.assertIn('$("bkRestoreBtn").hidden = !(b.restore_configured && BOOT.local);', html)
+        # the dialog offers exactly the two modes; anything else never leaves the UI
+        self.assertIn('id="bkResDry"', html)
+        self.assertIn('id="bkResGo"', html)
+        self.assertIn('bkRun({action: "backup_restore", mode: "dry"})', html)
+        self.assertIn('bkRun({action: "backup_restore", mode: "echt"})', html)
+        # every new string lives in BOTH dictionaries
+        for k in ("bk_restore_btn", "bk_res_t", "bk_res_d", "bk_res_c1", "bk_res_c2", "bk_res_c3",
+                  "bk_res_c4", "bk_res_c5", "bk_res_dry", "bk_res_go"):
+            self.assertEqual(html.count(k + ":"), 2, k)
+        self.assertIn('bk_res_dry:"Probelauf"', html)
+        self.assertIn('bk_res_dry:"Dry run"', html)
+        self.assertIn('bk_res_go:"Wiederherstellen"', html)
+        self.assertIn('bk_res_go:"Restore"', html)
 
     def test_settings_note_once_and_nofit_marking(self):
         """27.12.: the info note must appear once per row (effect text OR suffix, never both),
@@ -2239,6 +2458,46 @@ class ExclusiveHttp(unittest.TestCase):
         st, hdr, data = self._req("GET", "/pair", headers={"Accept-Language": "de"}, ip="192.168.1.30")
         self.assertEqual(st, 200)
         self.assertNotIn("brauchst du keinen Code", data.decode())
+
+    def test_restore_action_local_only(self):
+        """28.12.: backup_restore runs only from the PC itself: a family device gets 403 (role),
+        an admin device on the LAN gets 403 (not loopback, same check as device approval), and
+        loopback passes the gate (dry run in the test config: plan only, nothing opens)."""
+        import json as _json
+        body = _json.dumps({"action": "backup_restore", "mode": "dry"})
+        # family device on the LAN -> 403 by role
+        tok, sess, s = self._dev("family", "Tablet")
+        st, hdr, data = self._req("POST", "/api/action", body,
+                                  {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+                                   "Cookie": f"aib_device={tok}; aib_session={sess}",
+                                   "Origin": f"http://{self.host}"}, "192.168.1.20")
+        self.assertEqual(st, 403, data)
+        self.assertFalse(_json.loads(data).get("ok"))
+        # admin device on the LAN -> 403: the PC itself only
+        tok, sess, s = self._dev("admin", "Laptop")
+        st, hdr, data = self._req("POST", "/api/action", body,
+                                  {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+                                   "Cookie": f"aib_device={tok}; aib_session={sess}",
+                                   "Origin": f"http://{self.host}"}, "192.168.1.20")
+        self.assertEqual(st, 403, data)
+        r = _json.loads(data)
+        self.assertFalse(r.get("ok"))
+        self.assertIn("PC", r.get("message", ""))
+        # loopback (the PC itself) -> gate passes; DRY_RUN in the test config so nothing opens
+        saved = L.RESTORE_SCRIPT
+        try:
+            L.RESTORE_SCRIPT = TMP / "backup.ps1"
+            sess, s = L.session_new(True, None)
+            st, hdr, data = self._req("POST", "/api/action", body,
+                                      {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+                                       "Cookie": f"aib_session={sess}",
+                                       "Origin": f"http://{self.host}"}, "127.0.0.1")
+            self.assertEqual(st, 200, data)
+            r = _json.loads(data)
+            self.assertTrue(r.get("dry_run"), r)
+            self.assertIn("backup_restore", r.get("message", ""))
+        finally:
+            L.RESTORE_SCRIPT = saved
 
 
 class DeviceKeyAuth(unittest.TestCase):

@@ -59,6 +59,10 @@ versioning: [SemVer](https://semver.org/).
   (percent, GB done/total, the script's label, elapsed minutes) when the
   script prints `##P|<doneBytes>|<totalBytes>|<label>` lines, and the finished
   run is announced once. Scripts without those lines behave exactly as before.
+- Optional restore entry (`backup.restore_script`, default empty): on the PC itself only
+  (admin + 127.0.0.1), the ⚙ menu offers *Restore from backup*, which opens the user's own
+  interactive restore script in a new console window (*Dry run* or *Restore*, the latter adds
+  `-Echt`); the dashboard never restores by itself.
 
 ### Changed
 
@@ -71,6 +75,9 @@ versioning: [SemVer](https://semver.org/).
 - Model settings: context choice (32k, 64k, 128k), a *permanent* note and an
   admin-only *Original values* button for Basalt, the VRAM taken at the last
   Basalt start, and remembered Strata choices per model and device.
+- The backup selection lists the script's per-project items under their own
+  "Projects" heading; a remembered "projekte" choice still selects all
+  projects, and new projects default to checked.
 
 ### Fixed
 
@@ -105,6 +112,11 @@ versioning: [SemVer](https://semver.org/).
 - Fixed the German spelling in the hint *Gesperrt: Basalt läuft*.
 - The Basalt (and Strata) model list is rebuilt when a model is swapped for
   another, not only when the number of models changes.
+- Basalt settings and context size now use the config the start script reads:
+  when several configs list a model, the matching `basalt_config.<name>.json`
+  wins over the stale default `basalt_config.json`.
+- While a backup is running, the backup card hides the previous run's errors
+  (result text and protocol error lines); they show again after the run.
 
 ## [0.20.0] - 2026-12-26
 

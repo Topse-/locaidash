@@ -258,6 +258,8 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .dlg-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
 .dlg-txt small{font-size:12px;color:var(--muted)}
 .dlg-note{font-size:12px;color:var(--muted);margin-top:10px}
+.bk-res-list{margin:10px 0 0;padding-left:18px;font-size:12px;color:var(--muted)}
+.bk-res-list li{margin:3px 0}
 /* Sicherungs-Auswahl (backup.selectable, 28.12.): lange Liste scrollt im Dialog (Phone),
    Gruppen Überschriften, "neu"-Marke und Warnfarbe, wenn die Summe über den freien Platz geht. */
 .bk-sel-list{max-height:40vh;overflow-y:auto}
@@ -1175,6 +1177,27 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
     </div>
   </div>
 </div>
+<!-- Restore dialog (backup.restore_script, 28.12.): opens the user's own interactive restore
+     script in a new console window on the PC. The entry only shows on the PC itself (renderBackup);
+     the server only accepts the action from loopback. locAIdash does not run the restore itself. -->
+<div class="dlg-wrap" id="bkResDlg" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="bkResDlgT">
+    <h3 id="bkResDlgT" data-i18n="bk_res_t">Aus Sicherung wiederherstellen</h3>
+    <div class="dlg-txt"><small data-i18n="bk_res_d">Das Wiederherstellungsfenster öffnet sich auf diesem PC. Das Skript fragt selbst nach den Teilen, der Bestätigung und dem Passwort.</small></div>
+    <ul class="bk-res-list">
+      <li data-i18n="bk_res_c1">Das Fenster öffnet sich auf dem PC.</li>
+      <li data-i18n="bk_res_c2">Es wird nichts gelöscht – alte Dateien werden zuerst kopiert.</li>
+      <li data-i18n="bk_res_c3">Für die Wiederherstellung der Einstellungen: Strata, OpenCode und Basalt schließen und locAIdash stoppen, wenn das Fenster danach fragt.</li>
+      <li data-i18n="bk_res_c4">Das Passwort kommt auf einem neuen PC aus dem Passwort-Manager.</li>
+      <li data-i18n="bk_res_c5">Anschließend die Programme starten und prüfen.</li>
+    </ul>
+    <div class="dlg-btns">
+      <button class="btn" type="button" id="bkResDlgX" data-i18n="dlg_cancel">Abbrechen</button>
+      <button class="btn" type="button" id="bkResDry" data-i18n="bk_res_dry">Probelauf</button>
+      <button class="btn btn-cyan" type="button" id="bkResGo" data-i18n="bk_res_go">Wiederherstellen</button>
+    </div>
+  </div>
+</div>
 <!-- OpenCode stop dialogs: the red buttons ask first, with the session warning a plain
      confirm() cannot carry. Go runs the action; cancel, backdrop and Escape just close. -->
 <div class="dlg-wrap" id="ocDeskDlg" hidden>
@@ -1285,6 +1308,11 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
           <span class="bk-prog-line" id="bkProgLine"></span>
         </span>
       </button>
+      <!-- 28.12.: restore from backup (backup.restore_script). Only shown when a restore script
+           is configured AND the page was opened on the PC itself (BOOT.local) - the server only
+           accepts the action from loopback anyway. Opens the user's interactive script in its
+           own console window; locAIdash does not run the restore itself. -->
+      <button class="menu-item" id="bkRestoreBtn" type="button" hidden data-i18n="bk_restore_btn">Aus Sicherung wiederherstellen</button>
     </div>
   </div>
   <div class="grp">
@@ -1377,7 +1405,7 @@ const I18N = {
   est_unknown:"VRAM-Bedarf unbekannt · frei {f} von {t} GB",others:"anderen Engines",unreachable:"nicht erreichbar",unload:"Entladen",
   c_unload2:"{o} hält gerade ein Modell. Zuerst dort entladen/stoppen und dann {e} laden?",c_eunload:"Modell in {e} entladen?",
   bk_t:"Sicherung",bk_btn:"Sicherung starten",bk_running:"läuft",bk_ok:"OK",bk_err:"{n} Fehler",bk_none:"keine",
-  bk_last:"Letzte Sicherung: {a} · {r}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
+  bk_last:"Letzte Sicherung: {a} · {r}",bk_last_a:"Letzte Sicherung: {a}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
   bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
   bk_old:"Die letzte Sicherung ist {n} Tage alt.",bk_alt:"{n} Tage alt",bk_fails:"Fehler aus dem Protokoll:",
   bk_pct:"{p} %",bk_prog:"{d} von {t} GB · {l} · seit {m} Min.",bk_prog_nl:"{d} von {t} GB · seit {m} Min.",
@@ -1391,9 +1419,15 @@ const I18N = {
   bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
   bk_load:"Liste der Sicherungsteile wird geladen … das kann eine Weile dauern.",
   bk_load_err:"Liste der Sicherungsteile fehlgeschlagen.",
-  bk_grp_basis:"Allgemeine Teile",bk_grp_basalt:"Basalt-Modelle",bk_grp_strata:"Strata-Modelle",bk_grp_extra:"Weitere Teile",
+  bk_grp_basis:"Allgemeine Teile",bk_grp_projekte:"Projekte",bk_grp_basalt:"Basalt-Modelle",bk_grp_strata:"Strata-Modelle",bk_grp_extra:"Weitere Teile",
   bk_item_config:"Einstellungen und Schlüssel",bk_item_projekte:"Projekte",bk_item_owui:"Open WebUI",bk_item_tools:"Werkzeuge und Verknüpfungen",bk_item_wsl:"WSL komplett",
   bk_new:"neu",bk_sum:"Summe: {s} GB · frei: {f} GB",bk_sum_nf:"Summe: {s} GB",bk_miss:"Nicht dabei: {l}",
+  bk_restore_btn:"Aus Sicherung wiederherstellen",bk_res_t:"Aus Sicherung wiederherstellen",
+  bk_res_d:"Das Wiederherstellungsfenster öffnet sich auf diesem PC. Das Skript fragt selbst nach den Teilen, der Bestätigung und dem Passwort.",
+  bk_res_c1:"Das Fenster öffnet sich auf dem PC.",bk_res_c2:"Es wird nichts gelöscht – alte Dateien werden zuerst kopiert.",
+  bk_res_c3:"Für die Wiederherstellung der Einstellungen: Strata, OpenCode und Basalt schließen und locAIdash stoppen, wenn das Fenster danach fragt.",
+  bk_res_c4:"Das Passwort kommt auf einem neuen PC aus dem Passwort-Manager.",bk_res_c5:"Anschließend die Programme starten und prüfen.",
+  bk_res_dry:"Probelauf",bk_res_go:"Wiederherstellen",
   dlg_cancel:"Abbrechen",
   set_t:"Modell-Einstellungen",set_ctx_choice:"Kleiner = weniger VRAM",set_unchanged:"unverändert",set_perm:"Änderungen gelten dauerhaft (Basalt-Datei).",set_once:"Gilt nur für den jeweiligen Start. Deine Wahl wird auf diesem Gerät gemerkt.",set_remembered:"{n} gemerkt",set_measured:"Beim letzten Start belegt: etwa {g} GB VRAM",set_reset:"Ursprüngliche Werte",set_reset_c:"Ursprüngliche Werte für dieses Modell wiederherstellen?",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt läuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
   set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
@@ -1534,7 +1568,7 @@ const I18N = {
   est_unknown:"VRAM need unknown · free {f} of {t} GB",others:"other engines",unreachable:"not reachable",unload:"Unload",
   c_unload2:"{o} is holding a model. Unload/stop it first and then load {e}?",c_eunload:"Unload the model in {e}?",
   bk_t:"Backup",bk_btn:"Start backup",bk_running:"running",bk_ok:"OK",bk_err:"{n} errors",bk_none:"none",
-  bk_last:"Last backup: {a} · {r}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
+  bk_last:"Last backup: {a} · {r}",bk_last_a:"Last backup: {a}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
   bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
   bk_old:"The last backup is {n} days old.",bk_alt:"{n} d old",bk_fails:"Errors from the protocol:",
   bk_pct:"{p} %",bk_prog:"{d} of {t} GB · {l} · {m} min in",bk_prog_nl:"{d} of {t} GB · {m} min in",
@@ -1548,9 +1582,15 @@ const I18N = {
   bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
   bk_load:"Loading the list of backup parts … this can take a while.",
   bk_load_err:"Loading the list of backup parts failed.",
-  bk_grp_basis:"General parts",bk_grp_basalt:"Basalt models",bk_grp_strata:"Strata models",bk_grp_extra:"Extra parts",
+  bk_grp_basis:"General parts",bk_grp_projekte:"Projects",bk_grp_basalt:"Basalt models",bk_grp_strata:"Strata models",bk_grp_extra:"Extra parts",
   bk_item_config:"Settings and keys",bk_item_projekte:"Projects",bk_item_owui:"Open WebUI",bk_item_tools:"Tools and shortcuts",bk_item_wsl:"WSL (complete)",
   bk_new:"new",bk_sum:"Total: {s} GB · free: {f} GB",bk_sum_nf:"Total: {s} GB",bk_miss:"Not included: {l}",
+  bk_restore_btn:"Restore from backup",bk_res_t:"Restore from backup",
+  bk_res_d:"The restore window opens on this PC. The script asks for the parts, the confirmation and the password itself.",
+  bk_res_c1:"The window opens on the PC.",bk_res_c2:"Nothing is deleted – old files are copied first.",
+  bk_res_c3:"To restore settings: close Strata, OpenCode and Basalt and stop locAIdash when the window asks.",
+  bk_res_c4:"On a new PC the password comes from the password manager.",bk_res_c5:"Afterwards start the programs and check them.",
+  bk_res_dry:"Dry run",bk_res_go:"Restore",
   dlg_cancel:"Cancel",
   set_t:"Model settings",set_ctx_choice:"Smaller = less VRAM",set_unchanged:"unchanged",set_perm:"Changes are permanent (Basalt file).",set_once:"Applies to that start only. Your choice is remembered on this device.",set_remembered:"{n} remembered",set_measured:"Used at the last start: about {g} GB VRAM",set_reset:"Original values",set_reset_c:"Restore the original values for this model?",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
   set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
@@ -2277,6 +2317,9 @@ function renderBackup(){
   // No backup configured -> the menu item stays hidden (19.12.: the backup
   // lives in the gear menu now, Topse).
   $("bkMenuBtn").hidden = !b.configured;
+  // Restore entry (28.12.): only when a restore script is configured AND the page was
+  // opened on the PC itself - the server only accepts backup_restore from loopback.
+  $("bkRestoreBtn").hidden = !(b.restore_configured && BOOT.local);
   // Once per run (28.12.): when the status flips from running to finished, announce the
   // result in the message bar. The result lines below stay as they are.
   if (bkWasRunning && !b.running && b.last_run && b.last_run.finished) {
@@ -2291,10 +2334,14 @@ function renderBackup(){
   const res = x => x == null ? t("bk_unknown") : x === 0 ? t("bk_clean") : t("bk_err", {n: x});
   const ls = b.last_snapshot;
   if (ls) {
-    lines.push(t("bk_last", {a: ls.at, r: res(ls.errors)}) + (ls.minutes ? t("bk_min", {m: ls.minutes}) : ""));
+    // While a run is in progress (28.12.) the PREVIOUS run's errors stay hidden: the result
+    // text and the protocol's error lines are suppressed; date, minutes and age warning
+    // remain. After the run everything shows as before.
+    lines.push((b.running ? t("bk_last_a", {a: ls.at}) : t("bk_last", {a: ls.at, r: res(ls.errors)}))
+               + (ls.minutes ? t("bk_min", {m: ls.minutes}) : ""));
     // Both are shown: the failed lines first, then the age warning (the pill keeps errors first).
     const fails = Array.isArray(ls.failed) ? ls.failed : [];
-    if (fails.length) { lines.push(t("bk_fails")); fails.forEach(x => lines.push("» " + x)); }
+    if (fails.length && !b.running) { lines.push(t("bk_fails")); fails.forEach(x => lines.push("» " + x)); }
     if ((ls.age_days ?? 0) >= 7) lines.push(t("bk_old", {n: ls.age_days}));
   }
   if (b.last_run && b.last_run.finished) lines.push(t("bk_run", {s: b.last_run.started, r: res(b.last_run.errors) + " (exit " + b.last_run.exit_code + ")"}));
@@ -2372,6 +2419,16 @@ $("bkMenuBtn").addEventListener("click", () => {
   if (confirm(t("c_backup"))) bkRun({action: "backup"});
 });
 
+// ---- restore dialog (28.12.): opens the user's own interactive restore script (backup.restore_script)
+// in a new console window on the PC. The entry only shows there (renderBackup); the server only
+// accepts the action from loopback. "Probelauf" opens the script dry, "Wiederherstellen" adds -Echt.
+$("bkRestoreBtn").addEventListener("click", () => { $("gearMenu").hidden = true; $("bkResDlg").hidden = false; });
+$("bkResDlgX").addEventListener("click", () => { $("bkResDlg").hidden = true; });
+$("bkResDlg").addEventListener("click", e => { if (e.target === $("bkResDlg")) $("bkResDlg").hidden = true; });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("bkResDlg").hidden) $("bkResDlg").hidden = true; });
+$("bkResDry").addEventListener("click", () => { $("bkResDlg").hidden = true; bkRun({action: "backup_restore", mode: "dry"}); });
+$("bkResGo").addEventListener("click", () => { $("bkResDlg").hidden = true; bkRun({action: "backup_restore", mode: "echt"}); });
+
 // ---- selectable backup list (backup.selectable): the parts come from the script's own
 // "-Liste" answer (GET /api/backup/items). Each part gets a checkbox with its size, the
 // footer sums the checked parts against the free space (shared files count only once),
@@ -2379,7 +2436,7 @@ $("bkMenuBtn").addEventListener("click", () => {
 // Everything is built with textContent/createElement — never innerHTML with server data.
 let bkSelTok = 0, bkSelItems = null, bkSelFree = null;
 let bkSelSel = new Set(), bkSelNew = new Set();
-const bkGrpKeys = {basis: "bk_grp_basis", basalt: "bk_grp_basalt", strata: "bk_grp_strata", extra: "bk_grp_extra"};
+const bkGrpKeys = {basis: "bk_grp_basis", projekte: "bk_grp_projekte", basalt: "bk_grp_basalt", strata: "bk_grp_strata", extra: "bk_grp_extra"};
 // Size in GB via the shared number formatter; fewer decimals for big, more for small parts.
 const bkSize = b => { const g = b / 1073741824; return nf(g, g >= 100 ? 0 : g >= 1 ? 1 : 2); };
 // Basis/extra labels come German from the script -> translate by id; model labels stay as they are.
@@ -2390,8 +2447,8 @@ function bkSelStore(){
 function bkSelSave(){
   try { localStorage.setItem("bkItems", JSON.stringify({sel: [...bkSelSel], known: bkSelItems.map(i => i.id)})); } catch(e) {}
 }
-// Stored selection wins; ids the store has never seen are NEW -> unchecked and marked "neu".
-// First time (no store): the script's defaults are checked.
+// Stored selection wins; ids the store has never seen are NEW -> unchecked and marked "neu"
+// (exception: projects, see below). First time (no store): the script's defaults are checked.
 function bkSelInit(){
   const ids = bkSelItems.map(i => i.id), st = bkSelStore();
   bkSelSel = new Set(); bkSelNew = new Set();
@@ -2400,6 +2457,14 @@ function bkSelInit(){
     const known = new Set(st.known);
     ids.forEach(id => { if (!known.has(id)) bkSelNew.add(id); });
     st.sel.forEach(id => { if (ids.includes(id) && !bkSelNew.has(id)) bkSelSel.add(id); });
+    // 28.12.: the script replaced the single "projekte" item with one "projekt:<folder>" item
+    // per project. A stored "projekte" still means ALL projects; a project the store never saw
+    // is new but checked when its "default" is true (unlike new models, which stay unchecked).
+    const legacy = st.sel.includes("projekte");
+    bkSelItems.forEach(i => {
+      if (!i.id.startsWith("projekt:")) return;
+      if (legacy || (bkSelNew.has(i.id) && i.default)) bkSelSel.add(i.id);
+    });
   }
 }
 async function bkSelOpen(){

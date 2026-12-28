@@ -83,7 +83,9 @@ Das Desktop-Dashboard mit dem Tab *Steuerung*: Engine-Sperre, Modellwahl und
 Dienste. Die linke Spalte (Ringe, aktuelles Modell, laufende Dienste,
 System-Block) bleibt auf jedem Tab sichtbar, ebenso die Meldungsleiste ganz
 unten. AI Full Stop und die Energie-Aktionen sieht nur der Admin; die Sicherung
-sitzt im ⚙-Menü. Die Oberfläche ist zweisprachig, umgeschaltet wird im ⚙-Menü.
+sitzt im ⚙-Menü, mit einem optionalen Eintrag (`backup.restore_script`), der dein
+eigenes Wiederherstellungsskript nur direkt am PC öffnet. Die Oberfläche ist
+zweisprachig, umgeschaltet wird im ⚙-Menü.
 Die Screenshots zeigen die echte Oberfläche auf Englisch mit Beispieldaten, im
 Farbschema *Neon*. Weitere Bilder (Steuerung, Chat, Verlauf, Protokoll) stehen
 auf den passenden Themenseiten unten.

@@ -177,6 +177,33 @@ def basalt_config_files() -> list:
         if p not in files:
             files.append(p)
     return [p for p in files if p.exists()]
+
+
+def _basalt_config_pref(model_file: str, files: list | None = None) -> list:
+    """basalt_config_files() ordered by which file the Basalt start script reads for a model.
+
+    A specific basalt_config.<name>.json whose '-'-separated tokens all occur in the
+    lowercased model file name wins (most tokens first); failing that the other specific
+    files keep their sorted order; basalt_config.json is the last fallback. basalt_config_entry
+    and basalt_context share this so settings are shown and written to the file the server
+    actually starts with, not the first one that happens to list the model."""
+    files = basalt_config_files() if files is None else files
+    low = str(model_file or "").lower()
+    prefix, suffix = "basalt_config.", ".json"
+
+    def rank(p: Path):
+        name = p.name
+        if name == "basalt_config.json":
+            return (2, 0)                       # default config: last
+        if name.startswith(prefix) and name.endswith(suffix):
+            toks = [t for t in name[len(prefix):-len(suffix)].split("-") if t]
+            if toks and all(t.lower() in low for t in toks):
+                return (0, -len(toks))          # every token matches: most tokens first
+        return (1, 0)                           # other specific file: keep sorted order
+
+    return sorted(files, key=rank)              # stable: equal ranks keep the given order
+
+
 BASALT_CUDA = BASALT_ROOT / "cuda-libs"
 BASALT_MODELS = _x(_P["basalt_models_dir"]) if _P.get("basalt_models_dir") else BASALT_ROOT / "models"
 BASALT_KEY = BASALT_ROOT / "basalt-api.key"
@@ -1727,6 +1754,11 @@ VRAM_ESTIMATES = {str(k): int(v) for k, v in (CFG.get("vram_estimates_mib") or {
 BACKUP_CFG = CFG.get("backup") or {}
 BACKUP_SCRIPT = _x(BACKUP_CFG["script"]) if BACKUP_CFG.get("script") else None
 BACKUP_ARGS = [str(a) for a in (BACKUP_CFG.get("args") or [])]
+# Optional restore (backup.restore_script, 28.12.): the user's own interactive restore script.
+# locAIdash never restores by itself - it only opens the script in a new visible console window
+# (act_backup_restore). Admin role AND the PC itself only; the check lives in /api/action.
+# Empty/unset = the restore entry stays invisible in the UI.
+RESTORE_SCRIPT = _x(BACKUP_CFG["restore_script"]) if BACKUP_CFG.get("restore_script") else None
 BACKUP_DIR = _x(BACKUP_CFG["target_dir"]) if BACKUP_CFG.get("target_dir") else None
 # Optional: map the backup dialog's three checkboxes onto the backup script's own switches.
 # Keys: "basalt_all" (checked = all Basalt models), "qwen_skip" (unchecked = skip the Qwen
@@ -2754,19 +2786,33 @@ def _data_dict_write(path: Path, d: dict) -> None:
 
 
 def basalt_context(alias: str | None) -> int | None:
-    for cfg_file in basalt_config_files():
+    files = basalt_config_files()
+    hits = []                        # (cfg_file, entry) of every matching entry, in list order
+    model_file = ""
+    for cfg_file in files:
         try:
             cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-            models = cfg.get("models") or []
-            if isinstance(models, dict):
-                models = [models]
-            for e in models:
-                if not alias or e.get("alias") == alias:
-                    v = e.get("max-context") or e.get("max_context") or e.get("context")
-                    if v:
-                        return int(v)
         except Exception:
             continue
+        models = cfg.get("models") or []
+        if isinstance(models, dict):
+            models = [models]
+        for e in models:
+            if not alias or e.get("alias") == alias:
+                hits.append((cfg_file, e))
+                if not model_file:
+                    model_file = str(e.get("model", "")).replace("\\", "/").split("/")[-1]
+    if not hits:
+        return None
+    if alias:
+        # Same order as basalt_config_entry: the config the start script reads for this model
+        # file comes first, so a stale default entry cannot win the context size.
+        order = _basalt_config_pref(model_file, files)
+        hits.sort(key=lambda h: order.index(h[0]))
+    for _cfg, e in hits:
+        v = e.get("max-context") or e.get("max_context") or e.get("context")
+        if v:
+            return int(v)
     return None
 
 
@@ -3616,8 +3662,9 @@ def engine_vram_mib() -> dict:
 
 
 def basalt_config_entry(model_file: str) -> tuple[Path | None, dict | None]:
-    """The Basalt config file + entry for a model file (matched by file name), or (None, None)."""
-    for cfg_file in basalt_config_files():
+    """The Basalt config file + entry for a model file (matched by file name), or (None, None).
+    When several configs list the model, the file the start script uses wins (_basalt_config_pref)."""
+    for cfg_file in _basalt_config_pref(model_file):
         try:
             cfg = json.loads(cfg_file.read_text(encoding="utf-8-sig"))
         except Exception:
@@ -7428,6 +7475,7 @@ def backup_status() -> dict:
     return {"configured": bool(BACKUP_SCRIPT and BACKUP_SCRIPT.exists()), "running": running,
             "progress": backup_progress(st) if running else None,
             "options": bool(BACKUP_OPTIONS), "selectable": BACKUP_SELECTABLE,
+            "restore_configured": bool(RESTORE_SCRIPT and RESTORE_SCRIPT.exists()),
             "last_run": {k: st.get(k) for k in ("started", "finished", "exit_code", "errors", "minutes", "result")}
             if st.get("started") else None,
             "last_snapshot": backup_last_snapshot(), "dry_run": DRY_RUN}
@@ -7440,7 +7488,7 @@ def backup_cmd(extra: list[str] | None = None) -> list[str]:
 
 
 # Selectable backup: the ids a user's script may list with "-Liste". Anything else is filtered out.
-_BACKUP_ITEM_ID_RE = re.compile(r"^(config|projekte|owui|tools|wsl|(basalt|strata):[A-Za-z0-9._ -]{1,150})$")
+_BACKUP_ITEM_ID_RE = re.compile(r"^(config|projekte|owui|tools|wsl|(basalt|strata):[A-Za-z0-9._ -]{1,150}|projekt:[^,\\/\"']{1,150})$")
 
 
 def backup_items() -> dict | None:
@@ -7588,6 +7636,29 @@ def act_backup(body: dict | None = None) -> dict:
         backup_state_save({"running": True, "pid": proc.pid, "started": now_str(), "log": logf.name})
     threading.Thread(target=_backup_watch, args=(proc, logf, fh), name="backup", daemon=True).start()
     return {"ok": True, "message": f"Sicherung gestartet (PID {proc.pid}). Das kann lange dauern."}
+
+
+def act_backup_restore(body: dict | None = None) -> dict:
+    """28.12.: opens the user's own restore script (backup.restore_script) in a new visible console
+    window - like _pc_spawn: CREATE_NEW_CONSOLE, no output capture, no waiting; the window survives
+    stopping locAIdash. The script is interactive (it lists the parts and asks for confirmation and
+    the password itself), so the only argument added is -Echt for the real restore. Admin role AND
+    loopback are enforced in the /api/action handler (same check as device approval)."""
+    if not RESTORE_SCRIPT or not RESTORE_SCRIPT.exists():
+        return {"ok": False, "message": "Wiederherstellungs-Skript nicht konfiguriert oder nicht gefunden."}
+    mode = str((body or {}).get("mode") or "")
+    if mode not in ("dry", "echt"):
+        return {"ok": False, "message": "Unbekannter Modus."}
+    cmd = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RESTORE_SCRIPT)]
+    if mode == "echt":
+        cmd.append("-Echt")
+    if DRY_RUN:
+        return {"ok": True, "dry_run": True, "plan": [subprocess.list2cmdline(cmd)],
+                "message": f"DRY-RUN: Aktion backup_restore wuerde jetzt ausgefuehrt. Nichts wurde geaendert.\n> "
+                           + subprocess.list2cmdline(cmd)}
+    log_action(f"backup_restore ({mode}) oeffnet das Wiederherstellungsfenster")
+    proc = subprocess.Popen(cmd, cwd=str(RESTORE_SCRIPT.parent), creationflags=NEW_CONSOLE)
+    return {"ok": True, "message": f"Wiederherstellung ({mode}) in eigenem Fenster gestartet (PID {proc.pid})."}
 
 
 def _pid_alive(pid: int) -> bool:
@@ -8427,6 +8498,7 @@ ACTIONS = {
                                        web=bool(b.get("web", True)), phone=bool(b.get("phone", True))),
     "model_start": act_model_start,
     "backup": lambda b: act_backup(b),
+    "backup_restore": lambda b: act_backup_restore(b),
     "engine_unload": act_engine_unload,
     "engine_load": act_engine_load,
     "power_standby": lambda b: act_power("standby"),
@@ -8515,7 +8587,7 @@ def dry_plan(name: str, body: dict | None = None) -> list[str]:
 
 
 # actions that handle DRY_RUN themselves (they report a detailed plan)
-DRY_AWARE: set[str] = {"model_start", "backup", "engine_load", "engine_unload"}
+DRY_AWARE: set[str] = {"model_start", "backup", "backup_restore", "engine_load", "engine_unload"}
 
 
 def run_action(name: str, body: dict, client: str) -> dict:
@@ -8712,6 +8784,9 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Sicherung gestartet \(PID (\d+)\)\. Das kann lange dauern\.", r"Backup started (PID \1). This can take a long time."),
     (r"Eine Sicherung laeuft bereits\.", "A backup is already running."),
     (r"Sicherungsskript nicht konfiguriert oder nicht gefunden\.", "Backup script not configured or not found."),
+    (r"Wiederherstellungs-Skript nicht konfiguriert oder nicht gefunden\.", "Restore script not configured or not found."),
+    (r"Unbekannter Modus\.", "Unknown mode."),
+    (r"Wiederherstellung \((\S+)\) in eigenem Fenster gestartet \(PID (\d+)\)\.", r"Restore (\1) started in its own window (PID \2)."),
     (r"Sicherung fertig: nichts fehlgeschlagen", "Backup finished: nothing failed"),
     (r"Sicherung fertig: (\d+) Fehler", r"Backup finished: \1 errors"),
     (r"Sicherung beendet \(Code (-?\d+)\)", r"Backup ended (code \1)"),
@@ -12144,6 +12219,12 @@ class Handler(BaseHTTPRequestHandler):
             if not role_allows(ctx_role(ctx), name):
                 log_action(f"Abgelehnt: Aktion {name} von {ctx['ip']} (Rolle {ctx_role(ctx)})")
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            if name == "backup_restore" and not ctx["local"]:
+                # 28.12.: restore only from the PC itself (same loopback check as device approval):
+                # not even an admin device on the LAN may open the interactive restore window.
+                log_action(f"Abgelehnt: backup_restore von {ctx['ip']} (nicht localhost)")
+                self.send_json(403, {"ok": False, "message": tr("Nur direkt am PC (127.0.0.1).", lang)})
                 return
             body = action_body_for_role(name, body, ctx_role(ctx))   # 28.12.: family never rewrites configs
             res = dict(run_action_ex(name, body, ctx["ip"]))
