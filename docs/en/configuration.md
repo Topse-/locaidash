@@ -25,12 +25,14 @@ See `config.example.json` for a complete template. Important keys:
 | `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |
 | `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
 | `backup` | `script`, `args` and `target_dir` of your own backup script (optional); `options` maps the backup dialog's checkboxes onto your script's switches (`basalt_all`, `qwen_skip`, `wsl`) |
+| `backup.selectable` | `false` (default). When `true`, backup parts can be chosen: your script answers `-Liste` with one JSON line `{"items":[{"id","group","label","bytes","default"}],"free_bytes":int\|null}` and backs up only the chosen parts via `-Auswahl id1,id2` |
 | `dry_run` | `true` = test mode, nothing is started or stopped (see [Setup](setup.md#test-mode-dry-run)) |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |
 | `paths.strata_cmd` | Path to `strata.cmd` for the dashboard's Strata update action (default `%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd`); the optional start script uses `strata_cmd` in its adjacent `strata.config.json` instead |
 | `paths.strata_start` | Optional start script for Strata with a model picker (template `templates/strata/Strata-start.ps1`, configured via `strata.config.json` next to it); empty = Strata starts via the app as before |
-| `strata_models` | Optional model list for the Strata card: `id`, `label`, `family`, `model`, optional `context` and `est_mib` (positive MiB override for the VRAM estimate). `family`, `model` and `context` reach the start script; `est_mib` is dashboard-only |
+| `paths.strata_setup` | Optional path to Strata's `setup.py` for the automatic model discovery (default: the newest version directory under `%LOCALAPPDATA%\Strata\components\control`); read as text only, nothing is executed |
+| `strata_models` | Optional model list for the Strata card: `id`, `label`, `family`, `model`, optional `context` and `est_mib` (positive MiB override for the VRAM estimate). `family`, `model` and `context` reach the start script; `est_mib` is dashboard-only. Configured entries always win over the models discovered automatically (see [Engines and services](services.md)) |
 | `paths.opencode_desktop` | Path to the OpenCode desktop app `OpenCode.exe` (default: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |

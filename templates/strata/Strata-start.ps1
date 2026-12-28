@@ -8,10 +8,11 @@
 # announces it itself). --no-tui prints the address and returns instead of opening the monitor.
 # --restart is never used: a model that already runs is not silently stopped or replaced - the
 # script stops with exit 4 and you stop Strata first (Strata-stop.ps1).
-# The dashboard passes -Family/-Model/-Context from config.json (strata_models); nothing else.
+# The dashboard passes -Family/-Model/-Context from config.json (strata_models) plus at most
+# one-time -Vision/-Parallel/-Kv/-Mtp flags from the model settings; nothing else.
 # Optional strata.config.json next to this script: strata_cmd, profile, min_model_gb (default 4),
-# timeout_sec. timeout_sec bounds the launch call - raise it (e.g. 900) when a model download is
-# expected. Logs: logs\strata-start-*.out.log/.err.log next to this script.
+# timeout_sec (default 900): it bounds the launch call - raise it when a big model download needs
+# more time. Logs: logs\strata-start-*.out.log/.err.log next to this script.
 # Exit codes: 0 = launch returned   2 = missing arguments or invalid config   3 = strata.cmd not found
 #             4 = a Strata service already holds a model   5 = launch failed   6 = no end in time
 [CmdletBinding()]
@@ -29,7 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 function Say([string]$m) { Write-Output ('[{0}] {1}' -f (Get-Date -Format 'HH:mm:ss'), $m) }
 function Fail([int]$code, [string]$m) { Say "ERROR (exit $code): $m"; exit $code }
-if (-not $Family -or -not $Model) { Fail 2 'Missing arguments. Call: Strata-start.ps1 -Family F -Model M [-Context C] (the dashboard fills these from config.json strata_models).' }
+if (-not $Family -or -not $Model) { Fail 2 'Missing arguments. Call: Strata-start.ps1 -Family F -Model M [-Context C] [-Vision V] [-Parallel N] [-Kv K] [-Mtp on|off] (the dashboard fills Family/Model/Context from config.json strata_models).' }
 $cfg = $null; $cfgError = ''
 if (-not $ConfigFile) { $ConfigFile = Join-Path $PSScriptRoot 'strata.config.json' }
 if (Test-Path -LiteralPath $ConfigFile) {

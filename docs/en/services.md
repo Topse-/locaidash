@@ -24,10 +24,16 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   “loading …” and “Server running, no model loaded”.
 - **Strata**: shows the model Strata is currently serving (read-only) and
   starts the Strata app. Without extra setup the model is chosen in the Strata
-  app itself. Optionally you can configure a start script (`paths.strata_start`
-  plus the model list `strata_models`): the Strata card then shows a model
-  picker, and the start button launches Strata directly with the chosen model
-  through Strata's own command line (`strata launch`, configured values only).
+  app itself. Optionally you can configure a start script (`paths.strata_start`):
+  the Strata card then shows a model picker, and the start button launches
+  Strata directly with the chosen model through Strata's own command line
+  (`strata launch`, configured values only). The picker lists the configured
+  `strata_models` entries (they always win) plus the models discovered
+  automatically from Strata's own run configs
+  (`%LOCALAPPDATA%\Strata\install\strata-*.json`) and family tables (`setup.py`,
+  read as text only, nothing is executed): a model is listed only if every
+  `--model`/`--pack` path in its run config exists, and unknown families are
+  skipped. `paths.strata_setup` can point to `setup.py`.
   A model that already runs is never replaced silently — stop Strata first.
   See also [Configuration](configuration.md).
 - **Hard lock**: only one engine may hold a model in VRAM. It can be switched
@@ -48,6 +54,13 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   as *not set* and can be replaced by a suggested target value for the next
   start. The start template forwards `Context`, `Vision`, `Parallel`, `Kv` and
   `Mtp` for that start only; it does not save them as permanent settings.
+- **Context, reset, measured value**: context can be chosen from 32k, 64k and
+  128k. Basalt changes are permanent. Before the first change the values are kept
+  in `data/basalt-original.json`; *Original values* (admin only) writes them back.
+  Changes made before this feature are not covered. After a fresh Basalt start the
+  area shows the VRAM it took (used after the start minus used before,
+  `data/basalt-vram.json`). For Strata the browser remembers your choice per model
+  on that device.
 - **VRAM estimate and fit**: Basalt uses a fixed estimate when configured,
   otherwise file size plus overhead. Strata uses a configured
   `strata_models[].est_mib` value first; otherwise single-file models (`--model`)
@@ -57,7 +70,10 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   and the KV cache is not known. If Basalt's estimate exceeds available VRAM, a
   suggestion dialog can offer safe configuration changes before the start.
   A model that is already loaded is shown green as *running now*; the estimate
-  does not turn it red. *Ran before* comes from real Strata launch files. With
+  does not turn it red. A Basalt model that ran here before is also shown green
+  (*ran before*), since Basalt can offload parts to RAM; loaded Basalt model
+  files are remembered locally in `data/basalt-ran.json`. *Ran before* comes
+  from real Strata launch files. With
   the exclusive lock on,
   Strata is marked *Locked* while Basalt is running; estimates above available
   VRAM are marked red as well.
@@ -70,7 +86,8 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   offers an update button that runs `strata update` after confirmation and
   refuses to update while Strata or Basalt is running. It updates Engine and
   Control; the desktop app is updated separately in the Strata app. The
-  asterisk opens this explanation.
+  asterisk opens this explanation. Admins can switch the check off on the
+  *Sources* page (`/settings`, switch *Update check*).
 
 ## Services
 
@@ -126,7 +143,16 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   a card in the left rail. If nothing is configured the item stays hidden —
   back up however you like. With a `backup` entry in `config.json` the item
   asks what should be backed up (a selection dialog, if `backup.options` maps
-  its switches) and shows the last run and its result right at the item.
+  its switches) and shows the last run and its result right at the item. It
+  also lists the error lines of the last backup protocol (at most 5) and warns
+  when the last backup is 7 days old or older. While a backup runs the item
+  shows a progress bar (percent, GB done/total, label, elapsed minutes) when
+  the script prints lines of the form `##P|<doneBytes>|<totalBytes>|<label>`
+  to stdout; scripts without these lines behave exactly as before.
+  With `backup.selectable` (default `false`) the dialog instead lists the parts
+  your script answers to `-Liste` with their sizes, sums them against the free
+  space and remembers the last choice; the run then backs up only the selected
+  parts via `-Auswahl id1,id2`.
   *Experimental*: the dialog and the result display depend on your own
   script's switches and its output; it is not guaranteed to work the same way
   with every script.

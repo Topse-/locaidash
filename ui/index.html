@@ -258,6 +258,12 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .dlg-txt{display:flex;flex-direction:column;gap:2px;min-width:0}
 .dlg-txt small{font-size:12px;color:var(--muted)}
 .dlg-note{font-size:12px;color:var(--muted);margin-top:10px}
+/* Sicherungs-Auswahl (backup.selectable, 28.12.): lange Liste scrollt im Dialog (Phone),
+   Gruppen Überschriften, "neu"-Marke und Warnfarbe, wenn die Summe über den freien Platz geht. */
+.bk-sel-list{max-height:40vh;overflow-y:auto}
+.bk-grp{font-size:12px;font-weight:500;color:var(--muted);margin:10px 0 2px}
+.bk-new{color:var(--amber)}
+.bk-over{color:var(--red)}
 /* Aufklappbare Erklär-Texte (Topse, 17.12.): gleiches ▸-Falten wie im Zahnrad-Menü,
    standardmäßig zu, damit lange Hinweise die wichtigeren Knöpfe nicht verdrängen. */
 .help-fold{margin:8px 0}
@@ -594,6 +600,12 @@ a.menu-item{text-decoration:none}
 .menu .menu-item.bk-item{flex-direction:column;align-items:stretch;gap:3px;padding:8px 10px}
 .menu .bk-item .bk-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .menu .bk-item .bk-stat{font-size:11.5px;font-weight:500;color:var(--muted);white-space:pre-line;font-variant-numeric:tabular-nums}
+.menu .bk-item .bk-prog{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+.menu .bk-item .bk-prog[hidden]{display:none}
+.menu .bk-item .bk-prog-pct{font-size:11.5px;font-weight:800;font-variant-numeric:tabular-nums}
+.menu .bk-item .bk-prog-track{display:block;height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden}
+.menu .bk-item .bk-prog-fill{display:block;height:100%;width:0;border-radius:99px;background:rgba(var(--amber-rgb),.6);transition:width .6s}
+.menu .bk-item .bk-prog-line{font-size:11.5px;font-weight:500;color:var(--muted);white-space:pre-line;font-variant-numeric:tabular-nums}
 .menu .menu-item:disabled{opacity:.55}
 /* Menues und Dialoge ruhiger (26.12., Topse): flache Zeilen mit Hover statt einzelner Kaesten,
    gleiche Kaestchen ueberall, Trennlinien zwischen den Gruppen. */
@@ -1131,12 +1143,24 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
 <div class="dlg-wrap" id="bkDlg" hidden>
   <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="bkDlgT">
     <h3 id="bkDlgT" data-i18n="bk_dlg_t">Was soll gesichert werden?</h3>
-    <label class="dlg-row"><input type="checkbox" id="bkBasalt">
-      <span class="dlg-txt"><b data-i18n="bk_basalt">Basalt-Modelle</b><small data-i18n="bk_basalt_d">Ohne Haken nur Gemma (Standard). Mit Haken alle *.basalt-Dateien – deutlich größerer Lauf.</small></span></label>
-    <label class="dlg-row"><input type="checkbox" id="bkStrata" checked>
-      <span class="dlg-txt"><b data-i18n="bk_strata">Strata-Modelle</b><small data-i18n="bk_strata_d">Qwen-Modelle mitichern (Standard). Ohne Haken ein schnellerer, kleinerer Lauf.</small></span></label>
-    <label class="dlg-row"><input type="checkbox" id="bkWsl">
-      <span class="dlg-txt"><b data-i18n="bk_wsl">WSL komplett</b><small data-i18n="bk_wsl_d">Nur ankreuzen, wenn die WSL-Distro vorher gestoppt ist. Landet in einem eigenen Ordner.</small></span></label>
+    <!-- Alte Schalter-Auswahl (backup.options), unverändert für selectable=false -->
+    <div id="bkOldRows">
+      <label class="dlg-row"><input type="checkbox" id="bkBasalt">
+        <span class="dlg-txt"><b data-i18n="bk_basalt">Basalt-Modelle</b><small data-i18n="bk_basalt_d">Ohne Haken nur Gemma (Standard). Mit Haken alle *.basalt-Dateien – deutlich größerer Lauf.</small></span></label>
+      <label class="dlg-row"><input type="checkbox" id="bkStrata" checked>
+        <span class="dlg-txt"><b data-i18n="bk_strata">Strata-Modelle</b><small data-i18n="bk_strata_d">Qwen-Modelle mitichern (Standard). Ohne Haken ein schnellerer, kleinerer Lauf.</small></span></label>
+      <label class="dlg-row"><input type="checkbox" id="bkWsl">
+        <span class="dlg-txt"><b data-i18n="bk_wsl">WSL komplett</b><small data-i18n="bk_wsl_d">Nur ankreuzen, wenn die WSL-Distro vorher gestoppt ist. Landet in einem eigenen Ordner.</small></span></label>
+    </div>
+    <!-- Sicherungsteile-Auswahl (backup.selectable, 28.12.): Liste kommt vom Skript (-Liste) -->
+    <div id="bkSel" hidden>
+      <div class="dlg-note" id="bkSelLoad" hidden></div>
+      <div class="dlg-note bk-over" id="bkSelErr" hidden></div>
+      <div class="bk-sel-list" id="bkSelList"></div>
+      <div class="dlg-note" id="bkSelSum"></div>
+      <div class="dlg-note" id="bkSelMiss" hidden></div>
+      <div class="dlg-note" id="bkSelWsl" hidden></div>
+    </div>
     <details class="help-fold">
       <summary data-i18n="fold_bk">Was immer gesichert wird</summary>
       <p class="dlg-note" data-i18n="bk_dlg_note">Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.</p>
@@ -1252,6 +1276,14 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       <button class="menu-item bk-item" id="bkMenuBtn" type="button" hidden>
         <span class="bk-row"><span data-i18n="bk_t">Sicherung</span><span class="pill" id="bkPill">–</span></span>
         <span class="bk-stat" id="bkTxt"></span>
+        <!-- Progress bar for a running backup (28.12.): the script reports ##P|done|total|label
+             lines in its log; renderBackup fills percent, bar and detail line. Hidden without
+             progress data — then only the "running" pill shows. -->
+        <span class="bk-prog" id="bkProg" hidden>
+          <span class="bk-prog-pct" id="bkProgPct"></span>
+          <span class="bk-prog-track"><span class="bk-prog-fill" id="bkProgFill"></span></span>
+          <span class="bk-prog-line" id="bkProgLine"></span>
+        </span>
       </button>
     </div>
   </div>
@@ -1347,6 +1379,9 @@ const I18N = {
   bk_t:"Sicherung",bk_btn:"Sicherung starten",bk_running:"läuft",bk_ok:"OK",bk_err:"{n} Fehler",bk_none:"keine",
   bk_last:"Letzte Sicherung: {a} · {r}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
   bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
+  bk_old:"Die letzte Sicherung ist {n} Tage alt.",bk_alt:"{n} Tage alt",bk_fails:"Fehler aus dem Protokoll:",
+  bk_pct:"{p} %",bk_prog:"{d} von {t} GB · {l} · seit {m} Min.",bk_prog_nl:"{d} von {t} GB · seit {m} Min.",
+  bk_done_ok:"Sicherung fertig, ohne Fehler",bk_done_err:"Sicherung fertig: {n} Fehler",
   c_backup:"Sicherung jetzt starten? Das kopiert Konfiguration und Modelle auf das Sicherungslaufwerk und kann lange dauern.",
   bk_dlg_t:"Was soll gesichert werden?",
   bk_basalt:"Basalt-Modelle",bk_basalt_d:"Ohne Haken nur Gemma (Standard). Mit Haken alle *.basalt-Dateien – deutlich größerer Lauf.",
@@ -1354,8 +1389,13 @@ const I18N = {
   bk_wsl:"WSL komplett",bk_wsl_d:"Nur ankreuzen, wenn die WSL-Distro vorher gestoppt ist. Landet in einem eigenen Ordner.",
   bk_dlg_note:"Konfiguration, Skripte und Geheimfach werden immer mitgesichert. Jeder Lauf ergibt einen neuen, datierten Ordner.",
   bk_exp:"Die Sicherung ist experimentell: Die Auswahl hängt von den Schaltern deines Sicherungsskripts ab.",
+  bk_load:"Liste der Sicherungsteile wird geladen … das kann eine Weile dauern.",
+  bk_load_err:"Liste der Sicherungsteile fehlgeschlagen.",
+  bk_grp_basis:"Allgemeine Teile",bk_grp_basalt:"Basalt-Modelle",bk_grp_strata:"Strata-Modelle",bk_grp_extra:"Weitere Teile",
+  bk_item_config:"Einstellungen und Schlüssel",bk_item_projekte:"Projekte",bk_item_owui:"Open WebUI",bk_item_tools:"Werkzeuge und Verknüpfungen",bk_item_wsl:"WSL komplett",
+  bk_new:"neu",bk_sum:"Summe: {s} GB · frei: {f} GB",bk_sum_nf:"Summe: {s} GB",bk_miss:"Nicht dabei: {l}",
   dlg_cancel:"Abbrechen",
-  set_t:"Modell-Einstellungen",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt laeuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
+  set_t:"Modell-Einstellungen",set_ctx_choice:"Kleiner = weniger VRAM",set_unchanged:"unverändert",set_perm:"Änderungen gelten dauerhaft (Basalt-Datei).",set_once:"Gilt nur für den jeweiligen Start. Deine Wahl wird auf diesem Gerät gemerkt.",set_remembered:"{n} gemerkt",set_measured:"Beim letzten Start belegt: etwa {g} GB VRAM",set_reset:"Ursprüngliche Werte",set_reset_c:"Ursprüngliche Werte für dieses Modell wiederherstellen?",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt läuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
   set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
@@ -1496,6 +1536,9 @@ const I18N = {
   bk_t:"Backup",bk_btn:"Start backup",bk_running:"running",bk_ok:"OK",bk_err:"{n} errors",bk_none:"none",
   bk_last:"Last backup: {a} · {r}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
   bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
+  bk_old:"The last backup is {n} days old.",bk_alt:"{n} d old",bk_fails:"Errors from the protocol:",
+  bk_pct:"{p} %",bk_prog:"{d} of {t} GB · {l} · {m} min in",bk_prog_nl:"{d} of {t} GB · {m} min in",
+  bk_done_ok:"Backup done, no errors",bk_done_err:"Backup done: {n} errors",
   c_backup:"Start the backup now? It copies configuration and models to the backup drive and can take a long time.",
   bk_dlg_t:"What should be backed up?",
   bk_basalt:"Basalt models",bk_basalt_d:"Unchecked: Gemma only (default). Checked: all *.basalt files – a much bigger run.",
@@ -1503,8 +1546,13 @@ const I18N = {
   bk_wsl:"WSL (complete)",bk_wsl_d:"Only check this if the WSL distro is stopped first. It goes into its own folder.",
   bk_dlg_note:"Configuration, scripts and the secret vault are always included. Every run creates a new dated folder.",
   bk_exp:"The backup is experimental: the selection depends on the switches of your backup script.",
+  bk_load:"Loading the list of backup parts … this can take a while.",
+  bk_load_err:"Loading the list of backup parts failed.",
+  bk_grp_basis:"General parts",bk_grp_basalt:"Basalt models",bk_grp_strata:"Strata models",bk_grp_extra:"Extra parts",
+  bk_item_config:"Settings and keys",bk_item_projekte:"Projects",bk_item_owui:"Open WebUI",bk_item_tools:"Tools and shortcuts",bk_item_wsl:"WSL (complete)",
+  bk_new:"new",bk_sum:"Total: {s} GB · free: {f} GB",bk_sum_nf:"Total: {s} GB",bk_miss:"Not included: {l}",
   dlg_cancel:"Cancel",
-  set_t:"Model settings",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
+  set_t:"Model settings",set_ctx_choice:"Smaller = less VRAM",set_unchanged:"unchanged",set_perm:"Changes are permanent (Basalt file).",set_once:"Applies to that start only. Your choice is remembered on this device.",set_remembered:"{n} remembered",set_measured:"Used at the last start: about {g} GB VRAM",set_reset:"Original values",set_reset_c:"Restore the original values for this model?",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
   set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
@@ -1621,7 +1669,7 @@ function applyI18n(){
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
   $("langBtn").textContent = lang === "de" ? "English" : "Deutsch";
   msgRender();
-  if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist(); if (chatInited && !chatCtrl) chatRenderLog();
+  if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist(); if (bkSelItems && !$("bkSel").hidden) bkSelRender(); if (chatInited && !chatCtrl) chatRenderLog();
 }
 function setLang(l){
   lang = l; try { localStorage.setItem("aib_lang", l); } catch(e) {}
@@ -1771,10 +1819,16 @@ function renderS(s){
   if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = ex && !!lk.basalt_holds;
   $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
   const sel = $("bmodel"), cur = sel.value, ms = s.basalt_models || [];
-  if (sel.options.length !== ms.length) {
+  // Neu bauen, wenn sich die Liste inhaltlich aendert (Datei oder Alias getauscht), nicht nur bei anderer Anzahl.
+  const listSame = sel.options.length === ms.length && ms.every((m, i) => sel.options[i].value === m.file && sel.options[i].textContent === m.alias);
+  if (!listSame) {
     sel.innerHTML = ""; ms.forEach(m => { const o = document.createElement("option"); o.value = m.file; o.textContent = m.alias; sel.appendChild(o); });
-    if (cur) sel.value = cur;
+    if (cur && ms.some(m => m.file === cur)) sel.value = cur;
+    else if (b.loaded && bmo) sel.value = bmo.file;   // alte Wahl ist weg: geladenes Modell wieder vorwaehlen
   }
+  // Geladenes Modell einmal vorwaehlen (28.12.): nur beim Wechsel, eine eigene Wahl bleibt danach stehen.
+  const run = b.loaded && bmo ? bmo.file : "";
+  if (run !== (sel.dataset.run || "")) { sel.dataset.run = run; if (run) sel.value = run; }
   if (typeof renderBasaltSettings === "function") renderBasaltSettings();
   // services
   const svc = [["dOwui","tOwui",sv.owui],["dSx","tSx",sv.searxng],["dOc","tOc",sv.opencode]];
@@ -1933,8 +1987,14 @@ function renderModelRec(){
       ? t("rec_fit_speed", {a: r.alias, e: nf(r.est_mib / 1024, 1), f: nf(available / 1024, 1), v: nf(r.tok_s, 1)})
       : t("rec_fit", {a: r.alias, e: nf(r.est_mib / 1024, 1), f: nf(available / 1024, 1)});
   } else if (available != null) {
-    const held = r.held_model ? t("rec_held", {m: r.held_model}) + ". " : "";
-    el.textContent = held + t("rec_none", {f: nf(available / 1024, 1)});
+    // rec_none would be wrong when Basalt already runs (or ran) a model: parts can live in RAM
+    const ranAny = ((mdl && mdl.basalt) || []).some(x => x.loaded || x.ran_before);
+    if (ranAny) {
+      el.textContent = r.held_model ? t("rec_held", {m: r.held_model}) + "." : "";
+    } else {
+      const held = r.held_model ? t("rec_held", {m: r.held_model}) + ". " : "";
+      el.textContent = held + t("rec_none", {f: nf(available / 1024, 1)});
+    }
   } else {
     el.textContent = t("rec_unknown");
   }
@@ -1948,7 +2008,8 @@ function renderPicker(){
     if (!g) { g = {k: x.engine, el: document.createElement("optgroup")}; g.el.label = x.ename; groups.push(g); sel.appendChild(g.el); }
     const o = document.createElement("option"); o.value = x.key; o.textContent = x.label;
     // red entry when the estimate predictably exceeds the VRAM (hint; desktop browsers show it)
-    const av = x.engine === "basalt" ? (g0.available_mib != null ? g0.available_mib : g0.free_mib) : g0.free_mib;
+    // 28.12.: a null server value while Basalt holds a model means "held VRAM unknown" -> no red
+    const av = x.engine === "basalt" ? (g0.available_mib != null ? g0.available_mib : (((mdl || {}).holders || {}).basalt ? null : g0.free_mib)) : g0.free_mib;
     if (!x.loaded && x.est != null && g0.ok && av != null && x.est > av) o.style.color = "var(--red)";
     g.el.appendChild(o); });
   // selection: a manual pick stays until the held-model state changes; otherwise the loaded
@@ -1963,12 +2024,15 @@ function renderPicker(){
   renderBasaltSettings();
 }
 // Strata card: the model selection exists only with a configured start script (paths.strata_start)
-// and only the entries configured in config.json (strata_models). Without a script the start button
+// and lists the configured entries (strata_models in config.json) plus the models found in
+// Strata's own run configs (strata_models_all on the server). Without a script the start button
 // keeps the old behaviour: the Strata app starts and the model is picked there.
 function renderStrataSel(){
   const sel = $("smodel"), st = (mdl && mdl.strata) || {}, ms = st.models || [], prev = sel.value;
   sel.hidden = !st.start_script;
-  if (sel.options.length !== ms.length) {
+  // Neu bauen, wenn sich die Liste inhaltlich aendert (ids oder Labels), nicht nur bei anderer Anzahl.
+  const listSame = sel.options.length === ms.length && ms.every((m, i) => sel.options[i].value === m.id && sel.options[i].textContent === m.label);
+  if (!listSame) {
     sel.innerHTML = ""; ms.forEach(m => { const o = document.createElement("option"); o.value = m.id; o.textContent = m.label; sel.appendChild(o); });
     if (prev && ms.some(m => m.id === prev)) sel.value = prev; else if (ms.length) sel.value = ms[0].id;
   }
@@ -1989,9 +2053,23 @@ function renderStrataSel(){
   sel.title = st.start_script && !ms.length ? t("strata_no_models") : "";
   renderStrataSettings();
 }
-function renderSettings(box, settings, state){
+// 28.12.: one collector for all "apply" checkbox boxes. "off"/"on" and plain strings stay
+// strings, numeric strings become numbers - exactly what the four former call sites did.
+function checkedValues(box){ const out = {}; box.querySelectorAll("input:checked, select[data-key]").forEach(i => { const v = i.tagName === "SELECT" ? i.value : i.dataset.to; if (!v) return; const n = Number(v); out[i.dataset.key] = (v === "off" || v === "on" || v.trim() === "" || isNaN(n)) ? v : n; }); return out; }
+function storedOpts(k){ try { return JSON.parse(localStorage.getItem(k)) || {}; } catch(e) { return {}; } }
+function renderSettings(box, settings, state, modelId, extra){
+  extra = extra || {};
+  const same = modelId != null && box.dataset.model === String(modelId);
+  // an open selection list must not be rebuilt by the status poll
+  if (same && document.activeElement && document.activeElement.tagName === "SELECT" && box.contains(document.activeElement)) return;
+  // 28.12.: the status poll rebuilds this box every 10 s and would wipe ticked checkboxes;
+  // keep them - but only while the same model stays selected (its id/file is stored on the box)
+  // Strata remembers the choice per model on this device (extra.store), else only what is on screen
+  const keep = extra.store ? storedOpts(extra.store) : same ? checkedValues(box) : {};
+  if (modelId != null) box.dataset.model = String(modelId);
   box.innerHTML = ""; box.classList.toggle("fit", state === "fit" || state === "ran" || state === "loaded"); box.classList.toggle("nofit", state === "nofit" || state === "locked");
-  if (!settings || !settings.length) return;
+  const reset = BOOT.role === "admin" ? extra.reset || [] : [];
+  if ((!settings || !settings.length) && !reset.length && !extra.measured) return;
   const details = document.createElement("details");
   details.className = "settings-details";
   details.open = box.dataset.open === "1";
@@ -2001,17 +2079,33 @@ function renderSettings(box, settings, state){
   if (state === "ran" || state === "fit" || state === "loaded") { const dot = document.createElement("span"); dot.className = "fit-dot"; dot.title = t(state === "ran" ? "set_ran" : state === "loaded" ? "set_loaded" : "set_fit"); summary.appendChild(dot); }
   if (state === "nofit" || state === "locked") { const dot = document.createElement("span"); dot.className = "nofit-dot"; dot.title = t(state === "locked" ? "set_locked" : "set_nofit"); summary.appendChild(dot); }
   const stTxt = state === "ran" ? " · " + t("set_ran") : state === "loaded" ? " · " + t("set_loaded") : state === "fit" ? " · " + t("set_fit") : state === "nofit" ? " · " + t("set_nofit") : state === "locked" ? " · " + t("set_locked") : "";
-  summary.appendChild(document.createTextNode(t("set_t") + stTxt));
+  const nKept = extra.store && BOOT.role === "admin" ? Object.keys(keep).length : 0;   // visible while collapsed
+  summary.appendChild(document.createTextNode(t("set_t") + stTxt + (nKept ? " · " + t("set_remembered", {n: nKept}) : "")));
   details.appendChild(summary);
   const body = document.createElement("div"); body.className = "settings-body";
-  settings.forEach(s => {
+  const note = text => { const d = document.createElement("div"); d.className = "hint"; d.textContent = text; body.appendChild(d); };
+  if (extra.measured) note(t("set_measured", {g: nf(extra.measured / 1024, 1)}));
+  if (BOOT.role === "admin" && extra.note) note(t(extra.note));
+  const save = () => { if (extra.store) try { localStorage.setItem(extra.store, JSON.stringify(checkedValues(box))); } catch(e) {} };
+  (settings || []).forEach(s => {
     const lab = document.createElement("label"); lab.className = "chk";
     const keyName = "set_" + (s.key === "max-context" ? "maxcontext" : s.key);
     const cur = s.current === "not_set" ? t("set_not_set") : s.current;
     const txt = (t(keyName) || s.key) + ": " + cur + (s.to != null ? " → " + s.to : "") + (s.effect ? " · " + (t("set_" + s.effect) || s.effect) : "");
-    if (s.apply) {
-      const inp = document.createElement("input"); inp.type = "checkbox"; inp.dataset.key = s.key; inp.dataset.to = s.to;
-      const span = document.createElement("span"); span.textContent = txt + " (" + t("set_apply") + ")";
+    const kept = keep[s.key], admin = BOOT.role === "admin";
+    if (admin && s.apply && s.options) {
+      lab.className = "chk";
+      const sel = document.createElement("select"); sel.className = "model-sel"; sel.dataset.key = s.key;
+      [""].concat(s.options.map(String)).forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = v || t("set_unchanged"); sel.appendChild(o); });
+      if (kept != null && s.options.map(String).includes(String(kept))) sel.value = String(kept);
+      sel.addEventListener("change", () => { save(); sel.blur(); });
+      const span = document.createElement("span"); span.textContent = (t(keyName) || s.key) + ": " + cur + " · " + t("set_" + s.effect);
+      lab.append(span, sel);
+    } else if (admin && (s.apply || (extra.store && kept != null))) {   // 28.12.: family must never change configs (the server strips it too)
+      const inp = document.createElement("input"); inp.type = "checkbox"; inp.dataset.key = s.key; inp.dataset.to = s.apply ? s.to : kept;
+      if (kept != null && String(kept) === inp.dataset.to) inp.checked = true;   // re-tick after the rebuild
+      inp.addEventListener("change", save);
+      const span = document.createElement("span"); span.textContent = (s.apply ? txt : (t(keyName) || s.key) + ": " + cur) + " (" + t("set_apply") + ")";
       lab.append(inp, span);
     } else {
       // the info_only effect already reads "Nur zur Info, wird nicht geändert" - an extra
@@ -2021,14 +2115,28 @@ function renderSettings(box, settings, state){
     }
     body.appendChild(lab);
   });
+  if (reset.length) {
+    note(reset.map(c => (t("set_" + (c.key === "max-context" ? "maxcontext" : c.key === "max-running" ? "maxrunning" : c.key)) || c.key) + ": " + c.current + " → " + (c.original == null ? t("set_not_set") : c.original)).join(" · "));
+    const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn"; btn.textContent = t("set_reset");
+    btn.addEventListener("click", async () => {
+      if (!confirm(t("set_reset_c"))) return;
+      btn.disabled = true;
+      try { const r = await api("/api/action", {action: "basalt_reset", model: extra.file}); msg(r.message || "", !!r.ok); }
+      catch(e) { msg(t("err_conn"), false); }
+      loadModels();
+    });
+    body.appendChild(btn);
+  }
   details.appendChild(body);
   details.addEventListener("toggle", () => { box.dataset.open = details.open ? "1" : "0"; });
   box.appendChild(details);
 }
+function basaltExtra(m){ return m ? {note: "set_perm", file: m.file, reset: m.reset, measured: m.measured_mib} : {}; }
 function renderPickSettings(state){
   const it = pickItems().find(x => x.key === $("pickSel").value);
   if (it && it.loaded) state = "loaded";
-  renderSettings($("pickSettings"), it && it.engine === "basalt" ? it.settings : [], state);
+  const bm = it && it.engine === "basalt" ? ((mdl && mdl.basalt) || []).find(x => x.file === it.model) : null;
+  renderSettings($("pickSettings"), bm ? it.settings : [], state, it ? it.key : "", basaltExtra(bm));
 }
 function renderStrataSettings(){
   const st = (mdl && mdl.strata) || {}, m = (st.models || []).find(x => x.id === $("smodel").value);
@@ -2042,24 +2150,28 @@ function renderStrataSettings(){
   if (blocked) state = "locked";
   else if (m && m.ran_before) state = "ran";
   else if (est && g.ok && available != null) state = (est <= available ? "fit" : "nofit");
-  renderSettings($("strataSettings"), m ? m.settings : [], state);
+  renderSettings($("strataSettings"), m ? m.settings : [], state, $("smodel").value,
+                 m && st.start_script ? {note: "set_once", store: "strataOpts:" + m.id} : {});
   const btn = document.querySelector('#engStrata [data-act="strata_start"]');
   if (btn) btn.classList.toggle("fit", state === "ran" || state === "fit");
 }
 function renderBasaltSettings(){
   const m = ((mdl && mdl.basalt) || []).find(x => x.file === $("bmodel").value);
   const g = (mdl && mdl.gpu) || {};
-  const available = g.available_mib != null ? g.available_mib : g.free_mib;
+  // 28.12.: null available while Basalt holds a model = the held VRAM is unknown ->
+  // no fit judgement (no red nofit) instead of guessing from the free value
+  const available = g.available_mib != null ? g.available_mib : ((mdl && mdl.holders || {}).basalt ? null : g.free_mib);
   const est = m && m.est_mib;
-  // a running model stays green; otherwise red "nofit" means the estimate exceeds the VRAM
-  const state = m && m.loaded ? "loaded" : (est && g.ok && available != null) ? (est <= available ? "fit" : "nofit") : "";
-  renderSettings($("basaltSettings"), m ? m.settings : [], state);
+  // a running model stays green; ran_before is real evidence too (Basalt can offload to RAM),
+  // otherwise red "nofit" means the estimate exceeds the VRAM
+  const state = m && m.loaded ? "loaded" : m && m.ran_before ? "ran" : (est && g.ok && available != null) ? (est <= available ? "fit" : "nofit") : "";
+  renderSettings($("basaltSettings"), m ? m.settings : [], state, $("bmodel").value, basaltExtra(m));
   const btn = document.querySelector('#engBasalt [data-act="basalt_start"]');
-  if (btn) btn.classList.toggle("fit", state === "fit");
+  if (btn) btn.classList.toggle("fit", state === "ran" || state === "fit");
   const bm = (mdl && mdl.basalt) || [], bsel = $("bmodel");   // red entry in the model list (hint)
   Array.from(bsel.options).forEach(o => {
     const x = bm.find(q => q.file === o.value);
-    o.style.color = (x && !x.loaded && x.est_mib && g.ok && available != null && x.est_mib > available) ? "var(--red)" : "";
+    o.style.color = (x && !x.loaded && !x.ran_before && x.est_mib && g.ok && available != null && x.est_mib > available) ? "var(--red)" : "";
   });
 }
 function othersVram(it){
@@ -2076,20 +2188,26 @@ function renderEst(){
   if (!it || !g.ok) { est.textContent = ""; used.style.width = "0"; need.style.width = "0"; $("pickSrc").textContent = ""; renderPickSettings(""); return; }
   const o = othersVram(it), freeNow = g.free_mib, freeAfter = mdl.exclusive !== false && o.any && o.mib ? freeNow + o.mib : null;
   let avail = freeAfter != null ? freeAfter : freeNow;
-  if (it.engine === "basalt" && g.available_mib != null) avail = g.available_mib;
+  // 28.12.: for Basalt the server value already adds back what switching frees (held model
+  // included); if that amount is unknown there is no fit judgement at all (no red)
+  if (it.engine === "basalt") {
+    if (g.available_mib != null) avail = g.available_mib;
+    else if ((mdl.holders || {}).basalt) avail = null;
+  }
   const e = it.est;
   let s = e ? t("est", {e: nf(e/1024,1), f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)}) : t("est_unknown", {f: nf(freeNow/1024,1), t: nf(g.total_mib/1024,0)});
   if (freeAfter != null) s += t("est_after", {o: t("others"), a: nf(freeAfter/1024,1)});
-  const bad = !it.loaded && e && e > avail; if (bad) s += t("est_over");
+  const bad = !it.loaded && e && avail != null && e > avail; if (bad) s += t("est_over");
   est.textContent = s; est.classList.toggle("bad", !!bad);
   const usedNow = freeAfter != null ? g.used_mib - o.mib : g.used_mib;
   used.style.width = Math.min(100, 100 * usedNow / g.total_mib) + "%";
   need.style.width = e ? Math.min(100 - Math.min(100, 100 * usedNow / g.total_mib), 100 * e / g.total_mib) + "%" : "0";
   need.classList.toggle("bad", !!bad);
   $("pickSrc").textContent = e ? (it.src === "config" ? t("est_cfg") : t("est_size", {o: nf((mdl.overhead_mib||0)/1024,1)})) : "";
-  const fits = !!e && !bad;
+  // 28.12.: unknown available (held Basalt VRAM unknown) -> neutral, neither red nor green
+  const fits = !!e && avail != null && !bad;
   const pb = $("pickBtn"); if (pb) pb.classList.toggle("fit", fits);
-  renderPickSettings(bad ? "nofit" : (e ? "fit" : ""));
+  renderPickSettings(bad ? "nofit" : (e && avail != null ? "fit" : ""));
 }
 async function loadModels(holdKey){ try { mdl = await api("/api/models"); renderPicker(); if (typeof chatVisionUpdate === "function" && chatInited) chatVisionUpdate(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }
 $("pickSel").addEventListener("change", () => { mdlUserPick = $("pickSel").value; renderEst(); });
@@ -2101,17 +2219,24 @@ $("pickBtn").addEventListener("click", async () => {
   const b = $("pickBtn"); b.disabled = true; msg(t("working"));
   try {
     const body = {action: "engine_load", engine: it.engine, model: it.model};
-    const apply = {}; $("pickSettings").querySelectorAll("input:checked").forEach(i => { apply[i.dataset.key] = i.dataset.to === "off" ? "off" : Number(i.dataset.to); });
+    const apply = checkedValues($("pickSettings"));
     if (Object.keys(apply).length) { body.config_decided = 1; body.config_apply = apply; }
     let r = await api("/api/action", body);
     while (r.needs_config) {
       const extra = await cfgDlgAsk(r);
       if (!extra) { msg(""); return; }
-      r = await api("/api/action", {...body, ...extra});
+      Object.assign(body, extra);   // 28.12.: the dialog answer stays in body, so every retry carries it
+      r = await api("/api/action", body);
     }
     if (r.needs_confirm) {
       if (!confirm(t("c_unload2", {o: (r.others || []).join(", "), e: it.ename}))) { msg(""); return; }
       msg(t("working")); body.unload_other = true; r = await api("/api/action", body);
+      while (r.needs_config) {     // the confirm retry may raise the config dialog again
+        const extra = await cfgDlgAsk(r);
+        if (!extra) { msg(""); return; }
+        Object.assign(body, extra);
+        r = await api("/api/action", body);
+      }
     }
     msg(r.message || JSON.stringify(r), r.ok);
   }
@@ -2152,21 +2277,55 @@ function renderBackup(){
   // No backup configured -> the menu item stays hidden (19.12.: the backup
   // lives in the gear menu now, Topse).
   $("bkMenuBtn").hidden = !b.configured;
+  // Once per run (28.12.): when the status flips from running to finished, announce the
+  // result in the message bar. The result lines below stay as they are.
+  if (bkWasRunning && !b.running && b.last_run && b.last_run.finished) {
+    if (b.last_run.errors === 0) msg(t("bk_done_ok"), true);
+    else if (typeof b.last_run.errors === "number") msg(t("bk_done_err", {n: b.last_run.errors}), false);
+  }
+  bkWasRunning = !!b.running;
   if (!b.configured) return;
   bkHasOptions = !!b.options;
   const pill = $("bkPill"), lines = [];
   pill.className = "pill";
   const res = x => x == null ? t("bk_unknown") : x === 0 ? t("bk_clean") : t("bk_err", {n: x});
-  if (b.last_snapshot) lines.push(t("bk_last", {a: b.last_snapshot.at, r: res(b.last_snapshot.errors)}) + (b.last_snapshot.minutes ? t("bk_min", {m: b.last_snapshot.minutes}) : ""));
+  const ls = b.last_snapshot;
+  if (ls) {
+    lines.push(t("bk_last", {a: ls.at, r: res(ls.errors)}) + (ls.minutes ? t("bk_min", {m: ls.minutes}) : ""));
+    // Both are shown: the failed lines first, then the age warning (the pill keeps errors first).
+    const fails = Array.isArray(ls.failed) ? ls.failed : [];
+    if (fails.length) { lines.push(t("bk_fails")); fails.forEach(x => lines.push("» " + x)); }
+    if ((ls.age_days ?? 0) >= 7) lines.push(t("bk_old", {n: ls.age_days}));
+  }
   if (b.last_run && b.last_run.finished) lines.push(t("bk_run", {s: b.last_run.started, r: res(b.last_run.errors) + " (exit " + b.last_run.exit_code + ")"}));
   $("bkTxt").textContent = lines.join("\n");
   if (b.running) { pill.textContent = t("bk_running"); pill.classList.add("lockp"); }
-  else if (b.last_snapshot) { const e = b.last_snapshot.errors; pill.textContent = e === 0 ? t("bk_ok") : e == null ? "?" : t("bk_err", {n: e}); if (e === 0) pill.classList.add("on"); else pill.classList.add("lockp"); }
+  else if (b.last_snapshot) { const e = b.last_snapshot.errors; if (e === 0 && (b.last_snapshot.age_days ?? 0) >= 7) { pill.textContent = t("bk_alt", {n: b.last_snapshot.age_days}); pill.classList.add("lockp"); } else { pill.textContent = e === 0 ? t("bk_ok") : e == null ? "?" : t("bk_err", {n: e}); if (e === 0) pill.classList.add("on"); else pill.classList.add("lockp"); } }
   else pill.textContent = t("bk_none");
+  // Progress bar (28.12.): a running backup can report "##P|done|total|label" lines in its
+  // log; the last well-formed one becomes percent + bar + GB/label line. Without progress
+  // data the card keeps just the "running" pill. textContent only, never innerHTML.
+  const pr = b.running ? b.progress : null;
+  $("bkProg").hidden = !pr;
+  if (pr) {
+    $("bkProgPct").textContent = t("bk_pct", {p: pr.pct});
+    $("bkProgFill").style.width = pr.pct + "%";
+    $("bkProgLine").textContent = pr.label
+      ? t("bk_prog", {d: bkSize(pr.done), t: bkSize(pr.total), l: pr.label, m: pr.minutes})
+      : t("bk_prog_nl", {d: bkSize(pr.done), t: bkSize(pr.total), m: pr.minutes});
+  }
   $("bkMenuBtn").disabled = !!b.running;
 }
-async function loadBackup(){ if (BOOT.role !== "admin") return; try { bkData = await api("/api/backup"); renderBackup(); } catch(e) {} }
-setInterval(() => { if (!document.hidden) loadBackup(); }, 60000);
+// One timer for the backup status (28.12.): 60 s as before, but while a backup runs and the
+// card is visible (gear menu open) every 3 s so the progress bar moves. The fast refresh
+// stops when the run finishes. Every tick goes through loadBackup — no parallel timers.
+let bkTimer = null, bkWasRunning = false;
+function bkCardVisible(){ const el = $("bkMenuBtn"); return !!el && !el.hidden && !$("gearMenu").hidden; }
+function bkDelay(){ return (bkData && bkData.running && bkCardVisible() && !document.hidden) ? 3000 : 60000; }
+function bkArm(){ clearTimeout(bkTimer); bkTimer = setTimeout(bkTick, bkDelay()); }
+async function bkTick(){ if (BOOT.role === "admin" && !document.hidden) await loadBackup(); else bkArm(); }
+async function loadBackup(){ if (BOOT.role !== "admin") return; try { bkData = await api("/api/backup"); renderBackup(); } catch(e) {} bkArm(); }
+bkArm();
 // Engine-Updates (27.12.): lokale Version + Update-Hinweis kommen aus /api/updates (Check beim
 // Start, Schalter auf /settings). Strata: Knopf fuehrt "strata update" aus; Basalt: nur Info + Seite.
 let UPD = null;
@@ -2195,25 +2354,135 @@ document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("strata
 
 // ---- backup selection dialog: ask what to back up, then send the chosen switches.
 // Only used when backup.options is configured; otherwise the menu item asks once and
-// runs the script with its fixed args (old behaviour).
-function bkRun(opts){
+// runs the script with its fixed args (old behaviour). With backup.selectable the menu
+// opens the part list below instead (bkSel*).
+function bkRun(body){
   const b = $("bkMenuBtn"); b.disabled = true; msg(t("working"));
-  api("/api/action", opts ? {action: "backup", backup_opts: opts} : {action: "backup"})
+  api("/api/action", body)
     .then(r => msg(r.message || JSON.stringify(r), r.ok))
     .catch(() => msg(t("err_conn"), false))
     .finally(() => { pollM(); pollS(true); loadBackup(); });
 }
 $("bkMenuBtn").addEventListener("click", () => {
   $("gearMenu").hidden = true; // Menue zuerst schliessen, dann Dialog/Frage
+  document.querySelector("#bkDlg .help-fold").hidden = !!(bkData && bkData.selectable);   // "always included" is not true for the part list
+  if (bkData && bkData.selectable) { bkSelOpen(); return; }
+  $("bkOldRows").hidden = false; $("bkSel").hidden = true; $("bkDlgGo").disabled = false;
   if (bkHasOptions) { $("bkDlg").hidden = false; return; }
-  if (confirm(t("c_backup"))) bkRun(null);
+  if (confirm(t("c_backup"))) bkRun({action: "backup"});
 });
+
+// ---- selectable backup list (backup.selectable): the parts come from the script's own
+// "-Liste" answer (GET /api/backup/items). Each part gets a checkbox with its size, the
+// footer sums the checked parts against the free space (shared files count only once),
+// lists what is "nicht dabei" and remembers the last choice in localStorage ("bkItems").
+// Everything is built with textContent/createElement — never innerHTML with server data.
+let bkSelTok = 0, bkSelItems = null, bkSelFree = null;
+let bkSelSel = new Set(), bkSelNew = new Set();
+const bkGrpKeys = {basis: "bk_grp_basis", basalt: "bk_grp_basalt", strata: "bk_grp_strata", extra: "bk_grp_extra"};
+// Size in GB via the shared number formatter; fewer decimals for big, more for small parts.
+const bkSize = b => { const g = b / 1073741824; return nf(g, g >= 100 ? 0 : g >= 1 ? 1 : 2); };
+// Basis/extra labels come German from the script -> translate by id; model labels stay as they are.
+const bkLabel = it => { const k = "bk_item_" + it.id, s = t(k); return s === k ? it.label : s; };
+function bkSelStore(){
+  try { const s = JSON.parse(localStorage.getItem("bkItems") || "null"); return (s && Array.isArray(s.sel) && Array.isArray(s.known)) ? s : null; } catch(e) { return null; }
+}
+function bkSelSave(){
+  try { localStorage.setItem("bkItems", JSON.stringify({sel: [...bkSelSel], known: bkSelItems.map(i => i.id)})); } catch(e) {}
+}
+// Stored selection wins; ids the store has never seen are NEW -> unchecked and marked "neu".
+// First time (no store): the script's defaults are checked.
+function bkSelInit(){
+  const ids = bkSelItems.map(i => i.id), st = bkSelStore();
+  bkSelSel = new Set(); bkSelNew = new Set();
+  if (!st) bkSelItems.forEach(i => { if (i.default) bkSelSel.add(i.id); });
+  else {
+    const known = new Set(st.known);
+    ids.forEach(id => { if (!known.has(id)) bkSelNew.add(id); });
+    st.sel.forEach(id => { if (ids.includes(id) && !bkSelNew.has(id)) bkSelSel.add(id); });
+  }
+}
+async function bkSelOpen(){
+  const tok = ++bkSelTok;
+  $("bkOldRows").hidden = true; $("bkSel").hidden = false; $("bkDlg").hidden = false;
+  $("bkSelList").textContent = ""; $("bkSelSum").textContent = ""; $("bkSelSum").classList.remove("bk-over");
+  $("bkSelMiss").hidden = true; $("bkSelWsl").hidden = true; $("bkSelErr").hidden = true;
+  $("bkSelLoad").hidden = false; $("bkSelLoad").textContent = t("bk_load");
+  $("bkDlgGo").disabled = true; bkSelItems = null;
+  // The list can take a minute or more; a stale answer (dialog reopened meanwhile) is dropped.
+  let r = null;
+  try { r = await api("/api/backup/items"); } catch(e) { r = null; }
+  if (tok !== bkSelTok) return;
+  $("bkSelLoad").hidden = true;
+  if (!r || r.ok !== true || !Array.isArray(r.items)) {
+    $("bkSelErr").hidden = false; $("bkSelErr").textContent = (r && r.message) || t("bk_load_err");
+    return;
+  }
+  bkSelItems = r.items; bkSelFree = r.free_bytes == null ? null : r.free_bytes;
+  bkSelInit(); bkSelRender();
+}
+function bkSelRender(){
+  const list = $("bkSelList"); while (list.firstChild) list.removeChild(list.firstChild);
+  Object.keys(bkGrpKeys).forEach(g => {
+    const items = bkSelItems.filter(i => i.group === g); if (!items.length) return;
+    const h = document.createElement("div"); h.className = "bk-grp"; h.textContent = t(bkGrpKeys[g]); list.appendChild(h);
+    items.forEach(it => {
+      const lab = document.createElement("label"); lab.className = "dlg-row";
+      const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = bkSelSel.has(it.id);
+      chk.addEventListener("change", () => { if (chk.checked) bkSelSel.add(it.id); else bkSelSel.delete(it.id); bkSelFoot(); });
+      const box = document.createElement("span"); box.className = "dlg-txt";
+      const bEl = document.createElement("b"); bEl.textContent = bkLabel(it);
+      if (bkSelNew.has(it.id)) { const nw = document.createElement("span"); nw.className = "bk-new"; nw.textContent = " · " + t("bk_new"); bEl.appendChild(nw); }
+      const sEl = document.createElement("small"); sEl.textContent = bkSize(it.bytes) + " GB";
+      box.append(bEl, sEl); lab.append(chk, box); list.appendChild(lab);
+    });
+  });
+  // WSL-Hinweis bleibt: die Distro muss vorher gestoppt sein.
+  $("bkSelWsl").hidden = !bkSelItems.some(i => i.id === "wsl");
+  if (!$("bkSelWsl").hidden) $("bkSelWsl").textContent = t("bk_wsl_d");
+  bkSelFoot();
+}
+// Summe gegen freien Platz (geteilte Dateien zaehlen nur einmal), "Nicht dabei"-Zeile, Start-Knopf.
+function bkSelFoot(){
+  const checked = bkSelItems.filter(i => bkSelSel.has(i.id));
+  let sum = 0; const shared = {};
+  checked.forEach(it => {
+    sum += it.bytes;
+    const seen = new Set();
+    (it.shared || []).forEach(s => {
+      if (seen.has(s.k)) return; seen.add(s.k);
+      const e = shared[s.k] || (shared[s.k] = {b: s.b, n: 0}); e.n++;
+    });
+  });
+  Object.values(shared).forEach(e => { if (e.n > 1) sum -= (e.n - 1) * e.b; });
+  sum = Math.max(0, sum);
+  const sumEl = $("bkSelSum");
+  sumEl.textContent = bkSelFree == null ? t("bk_sum_nf", {s: bkSize(sum)}) : t("bk_sum", {s: bkSize(sum), f: bkSize(bkSelFree)});
+  sumEl.classList.toggle("bk-over", bkSelFree != null && sum > bkSelFree);
+  const miss = bkSelItems.filter(i => !bkSelSel.has(i.id)).map(bkLabel);
+  $("bkSelMiss").hidden = !miss.length;
+  if (miss.length) $("bkSelMiss").textContent = t("bk_miss", {l: miss.join(", ")});
+  $("bkDlgGo").disabled = !checked.length;
+}
 $("bkDlgCancel").addEventListener("click", () => { $("bkDlg").hidden = true; });
 $("bkDlg").addEventListener("click", e => { if (e.target === $("bkDlg")) $("bkDlg").hidden = true; });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("bkDlg").hidden) $("bkDlg").hidden = true; });
 $("bkDlgGo").addEventListener("click", () => {
+  if (!$("bkSel").hidden) {
+    // parts list: confirm like the old flow, plus the "Nicht dabei" line when parts are skipped
+    const ids = bkSelItems.filter(i => bkSelSel.has(i.id)).map(i => i.id);
+    if (!ids.length) return;
+    const miss = bkSelItems.filter(i => !bkSelSel.has(i.id)).map(bkLabel);
+    let text = t("c_backup");
+    if (miss.length) text += "\n" + t("bk_miss", {l: miss.join(", ")});
+    if (!confirm(text)) return;
+    bkSelSave();
+    $("bkDlg").hidden = true;
+    bkRun({action: "backup", backup_items: ids});
+    return;
+  }
   $("bkDlg").hidden = true;
-  bkRun({basalt_all: $("bkBasalt").checked, qwen: $("bkStrata").checked, wsl: $("bkWsl").checked});
+  bkRun({action: "backup", backup_opts: {basalt_all: $("bkBasalt").checked, qwen: $("bkStrata").checked, wsl: $("bkWsl").checked}});
 });
 
 let spData = null;
@@ -2274,7 +2543,7 @@ function cfgDlgAsk(r){
     const done = (extra) => { dlg.hidden = true; Object.keys(handlers).forEach(id => $(id).removeEventListener("click", handlers[id])); resolve(extra); };
     handlers.cfgCancel = () => done(null);
     handlers.cfgSkip = () => done({config_decided: 1});
-    handlers.cfgApply = () => { const apply = {}; rows.querySelectorAll("input:checked").forEach(i => { apply[i.dataset.key] = i.dataset.to === "off" ? "off" : Number(i.dataset.to); }); done({config_decided: 1, config_apply: apply}); };
+    handlers.cfgApply = () => done({config_decided: 1, config_apply: checkedValues(rows)});
     Object.keys(handlers).forEach(id => $(id).addEventListener("click", handlers[id]));
   });
 }
@@ -2295,10 +2564,10 @@ async function actRun(act, body, btn){
 function actBody(btn){
   const body = {action: btn.dataset.act};
   if (btn.dataset.model) { body.model = $("bmodel").value;
-    const apply = {}; $("basaltSettings").querySelectorAll("input:checked").forEach(i => { apply[i.dataset.key] = i.dataset.to === "off" ? "off" : Number(i.dataset.to); });
+    const apply = checkedValues($("basaltSettings"));
     if (Object.keys(apply).length) { body.config_decided = 1; body.config_apply = apply; } }
   if (btn.dataset.smodel) { body.model = $("smodel").value;
-    const opts = {}; $("strataSettings").querySelectorAll("input:checked").forEach(i => { opts[i.dataset.key] = i.dataset.to === "off" ? "off" : (i.dataset.to === "on" ? "on" : (Number(i.dataset.to) || i.dataset.to)); });
+    const opts = checkedValues($("strataSettings"));
     if (Object.keys(opts).length) body.strata_opts = opts; }
   if (btn.dataset.projectSel) body.project = $(btn.dataset.projectSel).value;
   return body;
@@ -2467,6 +2736,7 @@ document.querySelectorAll("[data-act]").forEach(b => { if (!ALLOWED.has(b.datase
 if (!ALLOWED.has("speedtest")) $("speedBtn").hidden = true;
 document.querySelectorAll("[data-perm]").forEach(b => { if (!ALLOWED.has(b.dataset.perm)) b.hidden = true; });
 if (BOOT.role !== "admin") document.querySelectorAll("[data-admin]").forEach(x => x.hidden = true);
+if (BOOT.role !== "admin") $("cfgApply").hidden = true;   // 28.12.: family never applies config changes
 if (BOOT.role !== "admin") $("roleTag").hidden = false;
 if (BOOT.role === "admin") $("setLink").hidden = false;
 if (BOOT.role !== "admin") $("exLock").disabled = true;
@@ -5113,7 +5383,7 @@ document.querySelectorAll("[data-shape]").forEach(b => b.addEventListener("click
 $("fontSelect").addEventListener("change", e => setTheme("font", e.target.value));
 const gearMenuEl = $("gearMenu"), gearBtnEl = $("gearBtn");
 if (gearBtnEl && gearMenuEl){
-  gearBtnEl.addEventListener("click", e => { e.stopPropagation(); gearMenuEl.hidden = !gearMenuEl.hidden; gearPlace(); });
+  gearBtnEl.addEventListener("click", e => { e.stopPropagation(); gearMenuEl.hidden = !gearMenuEl.hidden; gearPlace(); bkArm(); }); // bkArm(): opening the card while a backup runs switches to the 3 s refresh
   // 26.12.: Menue haengt direkt unter dem Zahnrad, auch wenn die Seite auf breiten Schirmen mittig steht
   const gearPlace = () => {
     if (gearMenuEl.hidden) return;
@@ -5134,7 +5404,9 @@ let t0 = "steuerung"; try { t0 = localStorage.getItem("aib_tab") || "steuerung";
 // Manifest-Verknüpfungen (18.12.): /?tab=chat usw. öffnet direkt den passenden Reiter.
 // Alte Namen (engines/services) mappt TAB_ALIAS seit 19.12. auf "steuerung".
 try { const qtab = new URLSearchParams(location.search).get("tab"); if (qtab && (TABS.indexOf(qtab) >= 0 || TAB_ALIAS[qtab])) t0 = qtab; } catch(e) {}
-showTab(t0); chatAccessApply(CHAT.access || {}); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModels(); loadBackup(); loadUpdates();
+// Kein direktes loadModels() hier: der erste Status-Poll rendert renderS, und dort laedt
+// holdKey !== mdlHoldKey die Modellliste einmal - ein direkter Aufruf holte sie doppelt.
+showTab(t0); chatAccessApply(CHAT.access || {}); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadBackup(); loadUpdates();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/", updateViaCache: "none"}).then(reg => {
   // Update-Hinweis (18.12.): läuft schon ein alter Worker? Dann nur melden, nie allein neu laden.

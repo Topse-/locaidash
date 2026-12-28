@@ -30,6 +30,12 @@ user triggers them:
    redirect target passes `rag_url_check`, which accepts http/https only and
    rejects hosts resolving to private, loopback or link-local addresses (SSRF
    guard).
+3. **Strata update** (Strata card *Update* button, admin only, `strata_update`):
+   runs Strata's own `strata update` for Engine and Control, which downloads
+   the new version from the internet; refused while Strata or Basalt is running.
+4. **Strata model download** (optional start script `templates/strata/Strata-start.ps1`):
+   launches Strata with `strata launch --yes`, which lets Strata download a
+   missing model from the internet; the dashboard's start button warns about it.
 
 **Jost** (`ui/fonts/*.woff2`): Copyright 2020 The Jost Project Authors
 (<https://github.com/indestructible-type/Jost>), designed by Owen Earl. Licensed

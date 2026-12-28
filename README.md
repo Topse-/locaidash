@@ -54,7 +54,9 @@ and desktop, with a dark UI, in German and English.
   and the library's *Fetch link* button loads one page whose address you type (see
   [Chat](docs/en/chat.md) and [Library](docs/en/library.md)). With `updates.enabled`
   (default `true`), a startup check also retrieves release metadata from GitHub for
-  Basalt and Strata; it sends no chat, library, device or settings data there. The page
+  Basalt and Strata; it sends no chat, library, device or settings data there. The Strata *Update*
+  button runs Strata's own `strata update`, which downloads the new version from the internet, and
+  the optional Strata start script may download a missing model (`strata launch --yes`). The page
   itself loads no fonts, scripts or images from the internet. Links in the UI (for
   example to Open WebUI) are only followed when you tap them.
 - **LAN/VPN only.** Reachable only from the networks you allow in `config.json`.

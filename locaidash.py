@@ -71,6 +71,7 @@ _BOOL_FLAGS = (
     ("engine_exclusive",),
     ("wsl", "enabled"),
     ("updates", "enabled"),
+    ("backup", "selectable"),
 )
 
 
@@ -78,8 +79,10 @@ def _strata_models_problem(cfg) -> str:
     """'' when 'strata_models' is absent, null, or a list of well-formed entries with unique
     IDs; otherwise a clear message. Fail-closed in load_config() like the boolean flags."""
     paths = cfg.get("paths")
-    if isinstance(paths, dict) and paths.get("strata_start") is not None and not isinstance(paths["strata_start"], str):
-        return "config.json: 'paths.strata_start' must be a string"
+    if isinstance(paths, dict):
+        for pk in ("strata_start", "strata_setup"):
+            if paths.get(pk) is not None and not isinstance(paths[pk], str):
+                return f"config.json: 'paths.{pk}' must be a string"
     ms = cfg.get("strata_models")
     if ms is None:
         return ""
@@ -183,10 +186,16 @@ STRATA_STOP = TOOLS / "Strata-stop.ps1"
 STRATA_INSTANCES = _x(_P.get("strata_instances", r"%USERPROFILE%\.strata\data\native-instances"))
 STRATA_LOG_DIR = _x(_P.get("strata_log_dir", r"%LOCALAPPDATA%\Strata\install"))
 # Optional start script (paths.strata_start): when set, Strata starts through this script with the
-# model chosen under strata_models. Without it, the Strata app (strata-desktop.exe) starts as before.
-# The selection only ever uses the explicitly configured list - there is no automatic detection.
+# model chosen in the Strata dropdown. Without it, the Strata app (strata-desktop.exe) starts as before.
+# The selection is the configured list (strata_models) plus the models found in Strata's own run
+# configs and tables (strata_models_all below); configured entries always win.
 _strata_start_p = str(_P.get("strata_start") or "").strip()
 STRATA_START = _x(_strata_start_p) if _strata_start_p else None
+# Optional override for where Strata's setup.py is read from (paths.strata_setup): when set, model
+# discovery uses that file only (no fallback); otherwise the newest version directory under
+# %LOCALAPPDATA%\Strata\components\control is auto-detected. setup.py is read as TEXT only.
+_strata_setup_p = str(_P.get("strata_setup") or "").strip()
+STRATA_SETUP = _x(_strata_setup_p) if _strata_setup_p else None
 
 
 def _strata_models_cfg() -> list[dict]:
@@ -213,10 +222,202 @@ def _strata_models_cfg() -> list[dict]:
 STRATA_MODELS = _strata_models_cfg()
 
 
+# --- Strata model discovery (28.12.): ---------------------------------------------
+# Besides the configured strata_models, the start selection also lists the models Strata itself
+# knows about: every run config in Strata\install (strata-<tag>.json) whose family and model key
+# resolve unambiguously against Strata's own tables. Those tables (setup.py and
+# strata_control\*_family.py) are read as TEXT only - regex, never imported, never executed, and
+# no Strata program is started. A run config is skipped when its family or the exact casing of
+# its model key stays undetermined: discovery never guesses. Configured entries always win (same
+# family+model case-insensitively, or the same id); discovery results are cached for a few seconds.
+_STRATA_DISCOVER_TTL = 5.0
+_STRATA_DISCOVER_CACHE: dict = {"key": None, "ts": 0.0, "models": []}
+
+
+def _strata_setup_path():
+    r"""Where Strata's setup.py is: paths.strata_setup when configured (that file only, no
+    fallback), else the newest version directory under %LOCALAPPDATA%\Strata\components\control.
+    None when nothing is there - discovery then stays empty and the selection is the configured
+    list, exactly as before."""
+    if STRATA_SETUP is not None:
+        return STRATA_SETUP if STRATA_SETUP.is_file() else None
+    base = Path(os.environ.get("LOCALAPPDATA", "")) / "Strata" / "components" / "control"
+    try:
+        dirs = [d for d in base.iterdir() if d.is_dir()]
+    except OSError:
+        return None
+
+    def _ver(d):
+        try:
+            return tuple(int(part) for part in d.name.split("."))
+        except ValueError:
+            return (0,)
+
+    best = max(dirs, key=_ver, default=None)
+    cand = best / "setup.py" if best is not None else None
+    return cand if cand is not None and cand.is_file() else None
+
+
+def _strata_fam_block(text: str, name: str) -> str:
+    """The setup.py block `NAME = { ... }` (up to the closing brace at column 0), '' when absent."""
+    m = re.search(rf"^{name} = \{{", text, re.M)
+    if not m:
+        return ""
+    end = re.search(r"^\}", text[m.end():], re.M)
+    return text[m.start():m.end() + end.end()] if end else ""
+
+
+def _strata_fam_entries(block: str) -> dict:
+    """{family key: (title, name)} from a FAMILIES-style block: entries open at 4-space indent
+    with `"key": {`; title and name are the first quoted values inside the entry's slice (up to
+    the next entry or the block end). An entry without a name cannot match a run config later,
+    so it is skipped."""
+    out = {}
+    starts = list(re.finditer(r'^ {4}"([^"]+)": \{', block, re.M))
+    for i, m in enumerate(starts):
+        chunk = block[m.start():(starts[i + 1].start() if i + 1 < len(starts) else len(block))]
+        nm = re.search(r'"name": "([^"]*)"', chunk)
+        if not nm or not nm.group(1):
+            continue
+        tm = re.search(r'"title": "([^"]*)"', chunk)
+        out[m.group(1)] = (tm.group(1) if tm and tm.group(1) else m.group(1), nm.group(1))
+    return out
+
+
+def _strata_quoted(text: str) -> set:
+    """Every single- and double-quoted string of a source text: the model keys (with their
+    casings) live there. The values are only compared, never interpreted."""
+    out = set()
+    for m in re.finditer(r'"([^"\n]*)"|\'([^\'\n]*)\'', text):
+        out.add(m.group(1) if m.group(1) is not None else m.group(2))
+    return out
+
+
+def _strata_model_exact(remainder: str, quoted: set, text: str):
+    """The model key with its exact casing for a lowercased remainder: the quoted strings of the
+    family's scope that equal the remainder case-insensitively (FULL strings). None when nothing
+    matches or the casing stays ambiguous - a structured dict key (`"KEY":` followed by `{`, `(`
+    or `[`) breaks the tie when it is the only candidate; otherwise discovery never guesses."""
+    hits = {q for q in quoted if q and q.lower() == remainder.lower()}
+    if len(hits) == 1:
+        return next(iter(hits))
+    if not hits:
+        return None
+    structured = {q for q in hits
+                  if re.search(r"[\"']" + re.escape(q) + r"[\"']\s*:\s*[{(\[]", text)}
+    return next(iter(structured)) if len(structured) == 1 else None
+
+
+def _strata_run_configs() -> list:
+    r"""(tag, model_name) of every readable Strata run config (Strata\install\strata-*.json,
+    .choices files skipped), newest first. A config counts only when it names at least one
+    --model/--pack path and ALL of them exist; when one is missing the model is not really
+    there, so the config is skipped."""
+    out = []
+    for path, j in _strata_json_newest(STRATA_LOG_DIR, "strata-*.json",
+                                       accept=lambda p: not p.stem.endswith(".choices")):
+        stem = path.stem
+        if not stem.startswith("strata-"):
+            continue
+        name = str(j.get("model_name") or j.get("model") or "").strip()
+        if not name:
+            continue
+        args = j.get("args") or []
+        paths = [str(args[i + 1]) for i, a in enumerate(args[:-1]) if a in ("--model", "--pack")]
+        if not paths or not all(Path(p).exists() for p in paths):
+            continue
+        out.append((stem[len("strata-"):], name))
+    return out
+
+
+def _strata_discover() -> list:
+    """The discovered Strata models (see the block comment above). [] when setup.py, the family
+    modules or the run configs are missing/unreadable - the selection is then exactly the
+    configured list."""
+    setup_path = _strata_setup_path()
+    if setup_path is None:
+        return []
+    try:
+        setup_text = setup_path.read_text(encoding="utf-8-sig")
+    except Exception:
+        return []
+    # family name (lower) -> (family key, title, scope text). Regular families take key/title/name
+    # from setup.py's FAMILIES / OWN_PATH_FAMILIES (scope: the whole setup.py); special families
+    # take FAMILY/TITLE from their own strata_control module (scope: that module only, so keys of
+    # one family never leak into another).
+    fams = {}
+    for block_name in ("FAMILIES", "OWN_PATH_FAMILIES"):
+        for key, (title, name) in _strata_fam_entries(_strata_fam_block(setup_text, block_name)).items():
+            fams[name.lower()] = (key, title, setup_text)
+    try:
+        mods = sorted((setup_path.parent / "strata_control").glob("*_family.py"))
+    except OSError:
+        mods = []
+    for mp in mods:
+        try:
+            mtext = mp.read_text(encoding="utf-8-sig")
+        except Exception:
+            continue
+        fm = re.search(r'^FAMILY = "([^"]+)"', mtext, re.M)
+        if not fm or not fm.group(1):
+            continue
+        tm = re.search(r'^TITLE = "([^"]*)"', mtext, re.M)
+        fams[fm.group(1).lower()] = (fm.group(1), tm.group(1) if tm and tm.group(1) else fm.group(1), mtext)
+    quoted_cache = {}
+    out = []
+    for tag, name in _strata_run_configs():
+        low = name.lower()
+        best = None
+        for fname, info in fams.items():
+            # longest family name wins: "qwenx-long-" must match before "qwenx-"
+            if low.startswith(fname + "-") and (best is None or len(fname) > len(best[0])):
+                best = (fname, info)
+        if best is None:
+            continue                        # unknown family: never guess
+        fname, (key, title, scope) = best
+        qid = id(scope)
+        if qid not in quoted_cache:
+            quoted_cache[qid] = _strata_quoted(scope)
+        model = _strata_model_exact(low[len(fname) + 1:], quoted_cache[qid], scope)
+        if model is None:
+            continue                        # model key unknown or its casing ambiguous: skip
+        out.append({"id": tag, "label": f"{title} {model}", "family": key, "model": model,
+                    "context": "", "est_mib": None})
+    return out
+
+
+def strata_models_all() -> list:
+    """The Strata start selection: the configured entries (STRATA_MODELS) first - they always
+    win - plus the models discovered in Strata's run configs and tables. Every former
+    STRATA_MODELS user goes through here, so newly discovered models show up without a restart.
+    The configured list is read at call time; discovery is cached for _STRATA_DISCOVER_TTL
+    seconds and a discovery failure falls back to the configured list."""
+    key = (str(STRATA_LOG_DIR), str(STRATA_SETUP))
+    now = time.time()
+    if _STRATA_DISCOVER_CACHE["key"] != key or now - _STRATA_DISCOVER_CACHE["ts"] > _STRATA_DISCOVER_TTL:
+        try:
+            _STRATA_DISCOVER_CACHE["models"] = _strata_discover()
+        except Exception:
+            _STRATA_DISCOVER_CACHE["models"] = []
+        _STRATA_DISCOVER_CACHE["key"] = key
+        _STRATA_DISCOVER_CACHE["ts"] = now
+    out = list(STRATA_MODELS)
+    ids = {m["id"] for m in out}
+    taken = {(str(m.get("family", "")).lower(), str(m.get("model", "")).lower()) for m in out}
+    for m in _STRATA_DISCOVER_CACHE["models"]:
+        if m["id"] in ids or (m["family"].lower(), m["model"].lower()) in taken:
+            continue
+        out.append(m)
+        ids.add(m["id"])
+        taken.add((m["family"].lower(), m["model"].lower()))
+    return out
+
+
 def strata_model_entry(model_id) -> dict | None:
-    """The configured entry for a model ID, or None. This is the server-side whitelist check."""
+    """The entry for a model ID (configured or discovered), or None. This is the server-side
+    whitelist check."""
     mid = str(model_id or "").strip()
-    return next((m for m in STRATA_MODELS if m["id"] == mid), None)
+    return next((m for m in strata_models_all() if m["id"] == mid), None)
 
 OWUI_DIR = _x(_P.get("owui_dir", r"C:\open-webui"))
 OWUI_START = OWUI_DIR / "start-owui.ps1"
@@ -1533,6 +1734,10 @@ BACKUP_DIR = _x(BACKUP_CFG["target_dir"]) if BACKUP_CFG.get("target_dir") else N
 # script. Without this block the button just runs the script with the fixed args as before.
 _opts = BACKUP_CFG.get("options")
 BACKUP_OPTIONS = {str(k): str(v) for k, v in _opts.items()} if isinstance(_opts, dict) else {}
+# Optional selectable backup (backup.selectable, default false): the script answers "-Liste" with
+# one JSON line of backup parts and backs up only the chosen parts via "-Auswahl id1,id2". With
+# the setting off the button behaves exactly as before and a "backup_items" body is ignored.
+BACKUP_SELECTABLE = BACKUP_CFG.get("selectable") is True
 # QR pairing: host name the phone uses to reach this PC (default: first non-local allowed host)
 PAIR_HOST = str(CFG.get("pair_host") or "").strip().lower()
 
@@ -2496,6 +2701,58 @@ def basalt_models_cached() -> list[dict]:
     return _BM["list"]
 
 
+# Basalt "ran before" (28.12.): Basalt can offload parts of a model to RAM, so a model that ran
+# here before is real evidence it works, even when the VRAM estimate says "does not fit".
+BASALT_RAN_FILE = DATA_DIR / "basalt-ran.json"
+_BASALT_RAN_LOCK = threading.Lock()
+
+
+def basalt_ran_models() -> list[str]:
+    """Basalt model files seen loaded before (data/basalt-ran.json). Missing or broken -> []."""
+    try:
+        d = json.loads(BASALT_RAN_FILE.read_text(encoding="utf-8"))
+        return [x for x in d if isinstance(x, str)] if isinstance(d, list) else []
+    except Exception:
+        return []
+
+
+def basalt_ran_add(file: str) -> None:
+    """Remember a Basalt model file seen loaded (nothing leaves the PC). Writes atomically via a
+    temp file and only when the name is new."""
+    if not file:
+        return
+    with _BASALT_RAN_LOCK:
+        cur = basalt_ran_models()
+        if file in cur:
+            return
+        cur.append(file)
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = BASALT_RAN_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cur, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, BASALT_RAN_FILE)
+
+
+BASALT_ORIG_FILE = DATA_DIR / "basalt-original.json"
+BASALT_VRAM_FILE = DATA_DIR / "basalt-vram.json"
+BASALT_LEVERS = ("vision", "max-context", "max-running")
+
+
+def _data_dict(path: Path) -> dict:
+    """A small local JSON object from data/. Missing or broken -> {}."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _data_dict_write(path: Path, d: dict) -> None:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def basalt_context(alias: str | None) -> int | None:
     for cfg_file in basalt_config_files():
         try:
@@ -2607,15 +2864,34 @@ def _ver_tuple(v):
     return tuple(parts) or (0,)
 
 
+def _ver_gt(a, b) -> bool:
+    """True when version string a is newer than b. Both tuples are zero-padded to equal
+    length first (28.12.), so local '1.0' vs tag 'v1.0.0' is equal, not an update."""
+    ta, tb = _ver_tuple(a), _ver_tuple(b)
+    n = max(len(ta), len(tb))
+    return ta + (0,) * (n - len(ta)) > tb + (0,) * (n - len(tb))
+
+
+def _updates_clear_flags() -> None:
+    """28.12.: no check ran (or the check is off): drop stale 'update available' results so
+    the banner does not keep showing an old verdict."""
+    with UPDATES_LOCK:
+        for info in _UPDATES["engines"].values():
+            info["latest"] = None
+            info["update"] = False
+
+
 def updates_check(force: bool = False) -> None:
     """Read the local versions; if enabled (or force), also compare with GitHub in background threads.
-    Runs detached at start and after the toggle; never raises."""
+    Runs detached at start and after the toggle; never raises. When disabled (and not forced) no
+    request is sent and stale update flags are cleared (28.12.)."""
     local = {"basalt": _exe_version(BASALT_BIN), "strata": _exe_version(STRATA_DESKTOP)}
     with UPDATES_LOCK:
         for eid, v in local.items():
             _UPDATES["engines"].setdefault(eid, {})["local"] = v
         _UPDATES["checked_at"] = now_str()
     if not (UPDATES_ENABLED or force):
+        _updates_clear_flags()
         return
     threads = [threading.Thread(target=_updates_check_engine, args=(eid, local.get(eid)), daemon=True)
                for eid in UPDATES_REPOS]
@@ -2640,7 +2916,7 @@ def _updates_check_engine(eid: str, local) -> None:
             if tag:
                 info["latest"] = tag.lstrip("vV")
                 if local:
-                    info["update"] = _ver_tuple(tag) > _ver_tuple(local)
+                    info["update"] = _ver_gt(tag, local)
     with UPDATES_LOCK:
         _UPDATES["engines"][eid] = info
 
@@ -2670,6 +2946,8 @@ def updates_toggle(body: dict, who: str = "") -> dict:
     log_action(f"Update-Pruefung {'an' if v else 'aus'}{suffix}")
     if v:
         threading.Thread(target=updates_check, kwargs={"force": True}, name="updates-check", daemon=True).start()
+    else:
+        _updates_clear_flags()   # 28.12.: switched off -> the banner must not keep an old verdict
     return {"ok": True, "enabled": v, "message": f"Gespeichert. Sicherung: {bak}"}
 
 
@@ -2692,7 +2970,9 @@ def act_strata_update() -> dict:
     tail = " ".join(out.strip().splitlines()[-5:])[:500]
     if code != 0:
         return {"ok": False, "message": f"Strata-Update abgebrochen (Code {code}). {tail}"}
-    updates_check(force=True)
+    # 28.12.: refresh without force - with updates.enabled off no request may be sent; the
+    # plain call re-reads the local versions and clears stale update flags in that case.
+    updates_check()
     return {"ok": True, "message": "Strata-Update abgeschlossen." + (f" {tail}" if tail else "")}
 
 
@@ -3071,6 +3351,18 @@ def role_allows(role: str, what: str) -> bool:
     return FAMILY_CAN_START_MODELS and what in FAMILY_MODEL_ACTIONS
 
 
+def action_body_for_role(name: str, body: dict, role: str) -> dict:
+    """28.12.: a family device may start models but must never rewrite config files: drop
+    config_apply and mark the config as decided, so the start runs without config changes
+    and without the config dialog. Admin bodies pass through untouched."""
+    if role == "admin" or name not in FAMILY_MODEL_ACTIONS:
+        return body
+    body = dict(body)
+    body.pop("config_apply", None)
+    body["config_decided"] = 1
+    return body
+
+
 def device_set_role(dev_id: str, role: str) -> bool:
     if role not in ROLES:
         return False
@@ -3226,7 +3518,7 @@ def start_basalt_server(model_path: str, config_path: str | None = None, extra_f
     return spawn_watched(args, str(BASALT_ROOT), LOG_DIR / BASALT_LAST_LOG[0], env=env)
 
 
-def act_basalt(kind: str, model_file: str | None) -> dict:
+def act_basalt(kind: str, model_file: str | None, config_changes: dict | None = None) -> dict:
     holders = gpu_holders()
     if kind == "stop":
         msg = stop_basalt_tree()
@@ -3255,6 +3547,12 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
     model_path = sel.get("path")
     if sel.get("already_loaded") and not sel.get("need_start"):
         return {"ok": True, "message": f"Basalt laeuft bereits mit {alias}."}
+    if config_changes:
+        # 28.12.: apply only after every check (lock, binary, helper, select) and right before
+        # the model really starts/loads - a cancelled or refused start must not change the config
+        applied = apply_basalt_config_changes(model_file, config_changes)
+        if not applied.get("ok"):
+            return applied
     if sel.get("need_switch") and kind in ("start", "switch"):
         code, ld, raw = basalt_helper("load", "--alias", alias, timeout=400)
         if code == 0 and ld.get("ok") is True:
@@ -3264,6 +3562,7 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
         return {"ok": False, "message": ld.get("message") or f"Basalt: Modellwechsel fehlgeschlagen (Code {code})."}
     if ENGINE_EXCLUSIVE and gpu_holders()["strata_holds"]:
         return {"ok": False, "message": "Gesperrt: Strata laeuft inzwischen. Basalt nicht gestartet."}
+    vram_before = gpu_used_mib()
     proc = start_basalt_server(model_path, sel.get("config"), sel.get("flags"))
     pid = proc.pid
     deadline = time.time() + 180
@@ -3279,6 +3578,7 @@ def act_basalt(kind: str, model_file: str | None) -> dict:
     if ok:
         code, w, raw = basalt_helper("wait", "--alias", alias, "--timeout", "240", timeout=300)
         if code == 0 and w.get("ok") is True:
+            basalt_vram_remember(model_file, vram_before, gpu_used_mib())
             return {"ok": True, "message": f"Basalt gestartet, Modell {alias} geladen (PID {pid})."}
         return {"ok": False, "message": "Basalt: Modell wurde nicht geladen. Der Startversuch wurde beendet."}
     return {"ok": False, "message": f"Basalt lauscht nach 180 s nicht auf Port 8080 (PID {pid}). Log in {LOG_DIR} pruefen."}
@@ -3328,19 +3628,24 @@ def basalt_config_entry(model_file: str) -> tuple[Path | None, dict | None]:
     return None, None
 
 
-def basalt_start_suggestions(model_file: str, est_mib: int) -> dict | None:
+def basalt_start_suggestions(model_file: str, est_mib: int, holders: dict | None = None) -> dict | None:
     """Risky-start suggestions (27.12.): when the VRAM estimate exceeds the available VRAM
-    (free now, plus other engines' VRAM when exclusive unload will free it), propose the
-    three safe levers only: vision off, max-context 32768, max-running 1. No claim that
-    the new estimate fits - the KV bytes per token are not known here."""
+    (free now, plus what an exclusive unload/switch frees - the same calculation as
+    available_vram_mib(), 28.12.), propose the three safe levers only: vision off,
+    max-context 32768, max-running 1. No claim that the new estimate fits - the KV
+    bytes per token are not known here. holders: the gpu_holders() snapshot the calling
+    request already took (act_model_start); None queries fresh."""
     g = (metrics().get("gpu") or {})
     total, used = g.get("total_mib"), g.get("used_mib")
     if not g.get("ok") or not total or used is None or not est_mib:
         return None
     free = total - used
-    if ENGINE_EXCLUSIVE:
-        free += (engine_vram_mib().get("strata") or 0)
-    if est_mib <= free:
+    # 28.12.: identical to the UI number, so dialog and list agree on when levers are offered
+    avail = available_vram_mib(free, gpu_holders() if holders is None else holders,
+                               engine_vram_mib(), engines_models()) if ENGINE_EXCLUSIVE else free
+    if avail is None:
+        return None    # held Basalt VRAM unknown: no fit judgement -> no suggestions
+    if est_mib <= avail:
         return None
     cfg_path, entry = basalt_config_entry(model_file)
     if not entry:
@@ -3365,6 +3670,74 @@ def basalt_start_suggestions(model_file: str, est_mib: int) -> dict | None:
     return {"est_mib": est_mib, "free_mib": free, "config": str(cfg_path), "suggestions": sugg}
 
 
+def gpu_used_mib() -> int | None:
+    """Used VRAM of the first GPU right now (uncached), or None."""
+    code, out = run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], timeout=10)
+    try:
+        return int(float(out.strip().splitlines()[0])) if code == 0 else None
+    except (ValueError, IndexError):
+        return None
+
+
+def basalt_vram_remember(model_file: str, before: int | None, after: int | None) -> None:
+    """Keep what the last fresh start really took (total VRAM after minus before; WDDM drivers
+    report no per-process value). Small or negative differences are noise and are ignored."""
+    if before is None or after is None or after - before < 512:
+        return
+    try:
+        d = _data_dict(BASALT_VRAM_FILE)
+        d[model_file] = after - before
+        _data_dict_write(BASALT_VRAM_FILE, d)
+    except OSError:
+        pass    # a display value only - never fail a successful start
+
+
+def basalt_reset_values(model_file: str) -> list[dict]:
+    """Levers that differ from the values saved before the first dashboard change."""
+    orig = _data_dict(BASALT_ORIG_FILE).get(model_file)
+    _, entry = basalt_config_entry(model_file)
+    if not isinstance(orig, dict) or not entry:
+        return []
+    return [{"key": k, "current": entry.get(k), "original": orig[k]}
+            for k in BASALT_LEVERS if k in orig and entry.get(k) != orig[k]]
+
+
+def _basalt_write_entry(cfg_path: Path, model_file: str, change) -> Path:
+    """Back up the config file, run change(entry) on the model entry and write atomically."""
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
+    dest = cfg_path.with_name(cfg_path.name + ".bak-" + datetime.now().strftime("%Y-%m-%d_%H%M%S"))
+    if not dest.exists():
+        shutil.copy2(cfg_path, dest)
+    for e in cfg.get("models") or []:
+        if str(e.get("model", "")).replace("\\", "/").split("/")[-1] == model_file:
+            change(e)
+    tmp = cfg_path.with_name(cfg_path.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, cfg_path)
+    return dest
+
+
+def act_basalt_reset(model_file: str) -> dict:
+    """Write the original values of one model back (admin only: not a family action)."""
+    changed = basalt_reset_values(str(model_file or ""))
+    if not changed:
+        return {"ok": False, "message": "Keine urspruenglichen Werte gespeichert."}
+    cfg_path, _ = basalt_config_entry(model_file)
+
+    def restore(e):
+        for c in changed:
+            if c["original"] is None:
+                e.pop(c["key"], None)
+            else:
+                e[c["key"]] = c["original"]
+
+    try:
+        _basalt_write_entry(cfg_path, model_file, restore)
+    except OSError as ex:
+        return {"ok": False, "message": f"Config konnte nicht geschrieben werden ({ex})."}
+    return {"ok": True, "message": "Basalt: urspruengliche Werte wiederhergestellt. Sie gelten beim naechsten Start."}
+
+
 def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
     """Apply only the three whitelisted levers to one model entry, with a timestamped
     backup of the config file first. Unknown keys/values are rejected; nothing starts
@@ -3377,7 +3750,8 @@ def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
             return {"ok": False, "message": f"Unbekannte Config-Aenderung: {k}"}
         if k == "vision" and v != "off":
             return {"ok": False, "message": "Vision darf nur auf off gesetzt werden."}
-        if k in ("max-context", "max-running") and not isinstance(v, int):
+        # 28.12.: type(v) is int, not isinstance(v, int) - booleans must not pass as numbers
+        if k in ("max-context", "max-running") and type(v) is not int:
             return {"ok": False, "message": f"{k} muss eine ganze Zahl sein."}
     if "max-context" in changes and not (1024 <= changes["max-context"] <= 262144):
         return {"ok": False, "message": "max-context ausserhalb 1024..262144."}
@@ -3387,16 +3761,12 @@ def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
     if not cfg_path or not entry:
         return {"ok": False, "message": "Modell-Eintrag in keiner Basalt-Config gefunden."}
     try:
-        cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
-        dest = cfg_path.with_name(cfg_path.name + ".bak-" + datetime.now().strftime("%Y-%m-%d_%H%M%S"))
-        if not dest.exists():
-            shutil.copy2(cfg_path, dest)
-        for e in cfg.get("models") or []:
-            if str(e.get("model", "")).replace("\\", "/").split("/")[-1] == model_file:
-                e.update(changes)
-        tmp = cfg_path.with_name(cfg_path.name + ".tmp")
-        tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, cfg_path)
+        store = _data_dict(BASALT_ORIG_FILE)
+        orig = store.setdefault(model_file, {})
+        for k in changes:
+            orig.setdefault(k, entry.get(k))    # only the very first value counts
+        _data_dict_write(BASALT_ORIG_FILE, store)    # before the config: no change without a way back
+        dest = _basalt_write_entry(cfg_path, model_file, lambda e: e.update(changes))
     except OSError as ex:
         return {"ok": False, "message": f"Config konnte nicht geschrieben werden ({ex})."}
     return {"ok": True, "changed": sorted(changes), "backup": str(dest)}
@@ -3416,12 +3786,9 @@ def basalt_model_settings(model_file: str) -> list[dict]:
         ctx = int(entry.get("max-context") or 0)
     except (TypeError, ValueError):
         ctx = 0
-    if ctx > 32768:
+    if ctx:
         out.append({"key": "max-context", "current": ctx, "to": 32768, "apply": True,
-                    "effect": "vram_down_ctx"})
-    elif ctx and ctx < 32768:
-        out.append({"key": "max-context", "current": ctx, "to": 32768, "apply": True,
-                    "effect": "ctx_up_vram_up"})
+                    "options": [v for v in (32768, 65536, 131072) if v != ctx], "effect": "ctx_choice"})
     try:
         mr = int(entry.get("max-running") or 0)
     except (TypeError, ValueError):
@@ -3438,27 +3805,40 @@ def basalt_model_settings(model_file: str) -> list[dict]:
     return out
 
 
-def _strata_install_match(entry: dict) -> dict | None:
-    """The newest Strata install file (Strata\\install\\strata-*.json) whose model_name matches
-    the entry's model/family, or None. Shared by the value and the artifact readers below."""
-    def norm(s):
-        return str(s or "").strip().lower().replace("_", "-")
-    fam, mod = norm(entry.get("family")), norm(entry.get("model"))
-    if not mod:
-        return None
+def _strata_norm(s) -> str:
+    """Name normalization shared by the Strata readers: trim, lower, underscore -> dash."""
+    return str(s or "").strip().lower().replace("_", "-")
+
+
+def _strata_json_newest(directory, pattern: str, accept=None):
+    """Yield (path, json) for the readable dict files in `directory` matching `pattern`,
+    newest first. Shared listing/sort/read logic of the Strata readers; each caller keeps
+    its own match rule and stops at the first hit (the newest match is enough). accept(path),
+    when given, runs before the file is read (e.g. to skip .choices.json without reading it)."""
     try:
-        files = sorted(STRATA_LOG_DIR.glob("strata-*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        files = sorted(directory.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
     except Exception:
-        return None
+        return
     for path in files:
+        if accept is not None and not accept(path):
+            continue
         try:
             j = json.loads(path.read_text(encoding="utf-8-sig"))
         except Exception:
             continue
-        if not isinstance(j, dict):
-            continue
-        name = norm(j.get("model_name") or j.get("model") or "")
-        file_fam = norm(j.get("family") or "")
+        if isinstance(j, dict):
+            yield path, j
+
+
+def _strata_install_match(entry: dict) -> dict | None:
+    """The newest Strata install file (Strata\\install\\strata-*.json) whose model_name matches
+    the entry's model/family, or None. Shared by the value and the artifact readers below."""
+    fam, mod = _strata_norm(entry.get("family")), _strata_norm(entry.get("model"))
+    if not mod:
+        return None
+    for _, j in _strata_json_newest(STRATA_LOG_DIR, "strata-*.json"):
+        name = _strata_norm(j.get("model_name") or j.get("model") or "")
+        file_fam = _strata_norm(j.get("family") or "")
         if not (name == mod or name.endswith("-" + mod)):
             continue
         if fam and not (name.startswith(fam) or file_fam == fam):
@@ -3548,27 +3928,16 @@ def _strata_launch_file_values(entry: dict) -> dict:
     Strata rebuilds these files at every launch, so their existence proves that the
     model ran before with the recorded args.
     """
-    def norm(s):
-        return str(s or "").strip().lower().replace("_", "-")
-    fam, mod = norm(entry.get("family")), norm(entry.get("model"))
+    fam, mod = _strata_norm(entry.get("family")), _strata_norm(entry.get("model"))
     if not fam or not mod:
         return {}
     found = {}
-    try:
-        files = sorted(STRATA_LAUNCH.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    except Exception:
-        return {}
-    for path in files:
-        if path.name.endswith(".choices.json"):
+    for path, j in _strata_json_newest(STRATA_LAUNCH, "*.json",
+                                       accept=lambda p: not p.name.endswith(".choices.json")):
+        if _strata_norm(j.get("family")) != fam:
             continue
-        try:
-            j = json.loads(path.read_text(encoding="utf-8-sig"))
-        except Exception:
-            continue
-        if not isinstance(j, dict) or norm(j.get("family")) != fam:
-            continue
-        if not (norm(j.get("model_name")).endswith("-" + mod) or norm(j.get("model_name")) == mod
-                or norm(j.get("model")) == mod):
+        mn = _strata_norm(j.get("model_name"))
+        if not (mn.endswith("-" + mod) or mn == mod or _strata_norm(j.get("model")) == mod):
             continue
         args = j.get("args") or []
         for i, a in enumerate(args[:-1]):
@@ -3586,33 +3955,25 @@ def _strata_launch_file_values(entry: dict) -> dict:
     return found
 
 
-def _strata_launch_values(entry: dict) -> dict:
+def _strata_launch_values(entry: dict, launch_files: dict | None = None) -> dict:
     """Shown values for this model (read-only).
 
     Precedence: newest real launch file, then the configured model file
     (Strata\\install\\strata-*.json), then the saved choices. Only values actually
     written are returned; a missing value stays 'not set'. The start script does
-    not persist flags by itself.
+    not persist flags by itself. launch_files: the _strata_launch_file_values(entry)
+    result the caller already has (models_payload reuses it for "ran before"); it is
+    copied here and never mutated.
     """
-    found = _strata_launch_file_values(entry)
+    found = dict(launch_files) if launch_files is not None else _strata_launch_file_values(entry)
     for k, v in _strata_model_file_values(entry).items():   # configured model file
         found.setdefault(k, v)
 
-    def norm(s):
-        return str(s or "").strip().lower().replace("_", "-")
-    fam, mod = norm(entry.get("family")), norm(entry.get("model"))
+    fam, mod = _strata_norm(entry.get("family")), _strata_norm(entry.get("model"))
     if not fam or not mod:
         return found
-    try:
-        files = sorted(STRATA_LAUNCH.glob("*.choices.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    except Exception:
-        files = []
-    for path in files:                      # saved choices only fill gaps
-        try:
-            j = json.loads(path.read_text(encoding="utf-8-sig"))
-        except Exception:
-            continue
-        if not isinstance(j, dict) or norm(j.get("family")) != fam or norm(j.get("model")) != mod:
+    for _, j in _strata_json_newest(STRATA_LAUNCH, "*.choices.json"):   # saved choices only fill gaps
+        if _strata_norm(j.get("family")) != fam or _strata_norm(j.get("model")) != mod:
             continue
         if j.get("context"):
             found.setdefault("context", j["context"])
@@ -3638,15 +3999,9 @@ def strata_model_settings(entry: dict, launch: dict | None = None) -> list[dict]
     out = []
     ctx = launch.get("context") or entry.get("context") or ""
     ctx_label = _ctx_label(ctx) if ctx else ""
-    if ctx_label and ctx_label not in ("32k", "32768"):
-        out.append({"key": "context", "current": ctx_label, "to": "32k", "apply": True,
-                    "effect": "vram_down_ctx"})
-    elif ctx_label:
-        out.append({"key": "context", "current": ctx_label, "to": None, "apply": False,
-                    "effect": "info_only"})
-    else:
-        out.append({"key": "context", "current": "not_set", "to": "64k", "apply": True,
-                    "effect": "ctx_up_vram_up"})
+    choices = [v for v in ("32k", "64k", "128k") if v != ctx_label]
+    out.append({"key": "context", "current": ctx_label or "not_set", "to": choices[0], "apply": True,
+                "options": choices, "effect": "ctx_choice"})
     vision = launch.get("vision") or ""
     if vision and vision not in ("off",):
         out.append({"key": "vision", "current": vision, "to": "off", "apply": True,
@@ -3693,16 +4048,31 @@ def strata_model_settings(entry: dict, launch: dict | None = None) -> list[dict]
     return out
 
 
+def strata_settings_for(entry: dict, launch: dict | None = None) -> list[dict]:
+    """strata_model_settings for the payload. Without a configured start script (STRATA_START)
+    the levers would be silently ignored at start (28.12.), so they are shown info-only."""
+    out = strata_model_settings(entry, launch)
+    if STRATA_START is None:
+        out = [dict(s, apply=False) for s in out]
+    return out
+
+
 def available_vram_mib(free_mib: int | None, holders: dict, per_engine: dict,
                        engines: list[dict] | None = None) -> int | None:
     """VRAM available to Basalt after the exclusive unload of other engines.
 
     Only known VRAM values are added. If another engine holds a model but its VRAM
-    is unknown, the current free value is kept instead of guessing.
+    is unknown, the current free value is kept instead of guessing. Basalt is the
+    target: switching frees the held Basalt model too, so its VRAM counts as well
+    (28.12.); if that amount is unknown the fit cannot be judged -> None (no red).
     """
     if free_mib is None or not ENGINE_EXCLUSIVE:
         return free_mib
     released = 0
+    if holders.get("basalt_holds"):
+        if per_engine.get("basalt") is None:
+            return None
+        released += per_engine["basalt"]
     if holders.get("strata_holds") and per_engine.get("strata") is not None:
         released += per_engine["strata"]
     for engine in engines or []:
@@ -3747,6 +4117,7 @@ def models_payload() -> dict:
     except Exception:
         sv_b = {}
     loaded = sv_b.get("model") if sv_b.get("loaded") else None
+    ran = set(basalt_ran_models())
     basalt = []
     for m in basalt_models_cached():
         try:
@@ -3754,22 +4125,32 @@ def models_payload() -> dict:
         except OSError:
             size = 0
         est, src = vram_estimate(m["file"], size)
+        is_loaded = bool(loaded and loaded == m["alias"])
+        if is_loaded:                       # seen loaded -> remember it as "ran before"
+            basalt_ran_add(m["file"])
+            ran.add(m["file"])
         basalt.append({"file": m["file"], "alias": m["alias"], "size_gib": round(size / 2**30, 1),
-                       "est_mib": est, "est_source": src, "loaded": bool(loaded and loaded == m["alias"]),
+                       "measured_mib": _data_dict(BASALT_VRAM_FILE).get(m["file"]),
+                       "reset": basalt_reset_values(m["file"]),
+                       "est_mib": est, "est_source": src, "loaded": is_loaded,
+                       "ran_before": m["file"] in ran,
                        "settings": basalt_model_settings(m["file"])})
     st = strata_model()
     free_mib = (total - used) if g.get("ok") and total is not None and used is not None else None
     engines = engines_models()
     available_mib = available_vram_mib(free_mib, holders, per, engines)
     st_models = []
-    for m in STRATA_MODELS:
+    for m in strata_models_all():
         # "ran before" stays tied to real launch files; shown values may also come
         # from the configured model file (Strata\install) or the saved choices.
+        # One launch-dir scan per model: the file values feed both ran_before and the
+        # shown values (_strata_launch_values reuses them via launch_files).
+        lfv = _strata_launch_file_values(m)
         est, est_src = _strata_model_est(m)
         st_models.append({"id": m["id"], "label": m["label"], "context": m.get("context", ""),
-                          "ran_before": bool(_strata_launch_file_values(m)),
+                          "ran_before": bool(lfv),
                           "est_mib": est, "est_source": est_src,
-                          "settings": strata_model_settings(m, _strata_launch_values(m))})
+                          "settings": strata_settings_for(m, _strata_launch_values(m, lfv))})
     return {"gpu": {"ok": bool(g.get("ok")), "total_mib": total, "used_mib": used,
                     "free_mib": free_mib, "available_mib": available_mib},
             "basalt_recommendation": basalt_recommendation(basalt, free_mib, speed_history(), available_mib,
@@ -3833,21 +4214,26 @@ def act_model_start(body: dict) -> dict:
     if model not in names:
         return {"ok": False, "message": "Unbekanntes Modell."}
     size = (BASALT_MODELS / model).stat().st_size
-    kind = "switch" if gpu_holders()["basalt_holds"] else "start"
+    # Ein Snapshot pro Request: bis hier aendert sich nichts am GPU-Zustand, deshalb genuegt
+    # ein gpu_holders()-Aufruf. Die Safety-Checks im do_load-Lambda und in act_basalt
+    # (nach dem Stoppen anderer Engines bzw. nach dem Config-Select) fragen weiter frisch ab.
+    holders = gpu_holders()
+    kind = "switch" if holders["basalt_holds"] else "start"
     est = vram_estimate(model, size)[0]
-    if not body.get("config_decided") and not gpu_holders()["basalt_holds"]:
-        sugg = basalt_start_suggestions(model, est)
+    if not body.get("config_decided") and not holders["basalt_holds"]:
+        sugg = basalt_start_suggestions(model, est, holders)
         if sugg:
             return {"ok": False, "needs_config": True, "suggestions": sugg,
                     "message": f"Basalt: {model} braucht voraussichtlich etwa {est} MiB VRAM, frei sind {sugg['free_mib']} MiB. "
                                "Vorschlaege zur Config vor dem Start."}
-    if body.get("config_apply"):
-        applied = apply_basalt_config_changes(model, body["config_apply"] if isinstance(body["config_apply"], dict) else {})
-        if not applied.get("ok"):
-            return applied
+    changes = body.get("config_apply")
+    if not (isinstance(changes, dict) and changes):
+        changes = None
+    # 28.12.: the levers go to act_basalt (applied right before the real start), so a
+    # needs_confirm answer or a refused start never changes the config
     return _with_warning(load_exclusive("basalt", "Basalt", bool(body.get("unload_other")),
                                         [f"Basalt wuerde gestartet: Modell {model} ({kind})"],
-                                        lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model),
+                                        lambda: act_basalt("switch" if gpu_holders()["basalt_holds"] else "start", model, changes),
                                         est_mib=est), vram_over(model, size))
 
 
@@ -6938,8 +7324,28 @@ def backup_state_save(d: dict) -> None:
     os.replace(tmp, BACKUP_STATE)
 
 
+def _bk_failed_lines(text: str) -> list[str]:
+    """Error texts from the protocol section after the last 'FEHLER:' line: at most 5, each at most 200 chars."""
+    lines = (text or "").splitlines()
+    idx = -1
+    for i, ln in enumerate(lines):
+        if ln.strip() == "FEHLER:":
+            idx = i
+    if idx < 0:
+        return []
+    out = []
+    for ln in lines[idx + 1:]:
+        s = ln.strip()
+        if s:
+            out.append(s[:200])
+            if len(out) >= 5:
+                break
+    return out
+
+
 def backup_last_snapshot() -> dict | None:
-    """Newest snapshot folder (YYYY-MM-DD_HH-mm) in the backup target with its protocol file (read-only)."""
+    """Newest snapshot folder (YYYY-MM-DD_HH-mm) in the backup target with its protocol file (read-only).
+    Adds 'failed' (error lines from the protocol) and 'age_days' (full days between snapshot and now)."""
     if not BACKUP_DIR or not BACKUP_DIR.is_dir():
         return None
     try:
@@ -6957,15 +7363,71 @@ def backup_last_snapshot() -> dict | None:
             continue
         r = parse_backup_text(text)
         d, t = s.name.split("_")
-        return {"at": f"{d} {t.replace('-', ':')}", "folder": s.name, **r}
+        at = f"{d} {t.replace('-', ':')}"
+        try:
+            age = max(0, (datetime.now() - datetime.strptime(at, "%Y-%m-%d %H:%M")).days)
+        except ValueError:
+            age = 0
+        return {"at": at, "folder": s.name, "failed": _bk_failed_lines(text), "age_days": age, **r}
     return None
+
+
+# Progress protocol of the backup script (28.12.): a line "##P|<doneBytes>|<totalBytes>|<label>"
+# on stdout (which lands in the run log) reports how far the copy is. Only the tail of the log is
+# read; scripts without these lines simply never produce a progress dict.
+_BK_PROGRESS_RE = re.compile(r"^##P\|(\d+)\|(\d+)\|(.*)$")
+_BK_LOG_TAIL = 64 * 1024  # last 64 KB of the log: enough for the last progress line
+
+
+def backup_progress(st: dict) -> dict | None:
+    """Progress of a running backup: the LAST well-formed '##P|done|total|label' line of the
+    run's log. The log name comes from the state file only and must be a plain file name (no
+    path characters). Only the last 64 KB are read; the bytes are decoded with errors="replace"
+    (PowerShell may write other encodings) and splitlines() handles '\r'. None when there is no
+    well-formed line or its total is 0; done is clamped to [0, total], pct to 0..99, the label
+    to 80 chars; minutes = whole minutes since the run started. Never raises."""
+    try:
+        name = st.get("log")
+        # plain file name only: no path characters, no ":" (NTFS streams on Windows)
+        if not isinstance(name, str) or not name or "/" in name or "\\" in name or ":" in name \
+                or name in (".", ".."):
+            return None
+        logf = LOG_DIR / name
+        size = logf.stat().st_size
+        with logf.open("rb") as fh:
+            if size > _BK_LOG_TAIL:
+                fh.seek(size - _BK_LOG_TAIL)
+            data = fh.read()
+        text = data.decode("utf-8", errors="replace")
+        found = None
+        for line in text.splitlines():
+            m = _BK_PROGRESS_RE.match(line.strip())
+            if m:
+                found = m
+        if not found:
+            return None
+        done, total = int(found.group(1)), int(found.group(2))
+        if total <= 0:
+            return None
+        done = max(0, min(done, total))
+        minutes = 0
+        try:
+            started = datetime.strptime(str(st.get("started") or ""), "%d.%m.%Y %H:%M:%S")
+            minutes = max(0, int((datetime.now() - started).total_seconds() // 60))
+        except ValueError:
+            minutes = 0
+        return {"done": done, "total": total, "pct": min(99, done * 100 // total),
+                "label": found.group(3).strip()[:80], "minutes": minutes}
+    except Exception:
+        return None
 
 
 def backup_status() -> dict:
     st = backup_state_load()
     running = bool(st.get("running")) and bool(st.get("pid")) and _pid_alive(int(st["pid"]))
     return {"configured": bool(BACKUP_SCRIPT and BACKUP_SCRIPT.exists()), "running": running,
-            "options": bool(BACKUP_OPTIONS),
+            "progress": backup_progress(st) if running else None,
+            "options": bool(BACKUP_OPTIONS), "selectable": BACKUP_SELECTABLE,
             "last_run": {k: st.get(k) for k in ("started", "finished", "exit_code", "errors", "minutes", "result")}
             if st.get("started") else None,
             "last_snapshot": backup_last_snapshot(), "dry_run": DRY_RUN}
@@ -6975,6 +7437,84 @@ def backup_cmd(extra: list[str] | None = None) -> list[str]:
     # -NonInteractive: the script ends with Read-Host; without a console that call fails harmlessly
     return ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
             "-File", str(BACKUP_SCRIPT), *(BACKUP_ARGS + list(extra or []))]
+
+
+# Selectable backup: the ids a user's script may list with "-Liste". Anything else is filtered out.
+_BACKUP_ITEM_ID_RE = re.compile(r"^(config|projekte|owui|tools|wsl|(basalt|strata):[A-Za-z0-9._ -]{1,150})$")
+
+
+def backup_items() -> dict | None:
+    """Parts of a selectable backup, read from the script's own "-Liste" answer. Runs the script
+    with -Liste (read-only, no window, 180 s, stdin DEVNULL) and takes the last stdout line that
+    parses as a JSON object with an "items" list. Returns {"items": [...], "free_bytes": int|None}
+    keeping only well-formed items (id matches the pattern, label/group str, bytes int >= 0 and
+    not bool, default bool; label cut to 120 chars). An item's optional "shared" list (files
+    another item also uses, as {"k": path, "b": bytes}) passes through only with well-formed
+    entries: k a non-empty str of at most 300 chars, b an int >= 0 and not bool, at most 200
+    entries; the key is omitted when no entry survives. None when the script fails or answers
+    something unusable. Never raises."""
+    if not BACKUP_SCRIPT or not BACKUP_SCRIPT.exists():
+        return None
+    try:
+        p = subprocess.run(backup_cmd(["-Liste"]), capture_output=True, timeout=180,
+                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    except Exception:
+        return None
+    out = (p.stdout or b"").decode("utf-8", "replace")
+    data = None
+    for line in reversed(out.splitlines()):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(obj, dict) and isinstance(obj.get("items"), list):
+            data = obj
+            break
+    if data is None:
+        return None
+    items = []
+    for it in data["items"]:
+        if not isinstance(it, dict):
+            continue
+        iid = it.get("id")
+        if not isinstance(iid, str) or not _BACKUP_ITEM_ID_RE.match(iid):
+            continue
+        label, group = it.get("label"), it.get("group")
+        if not isinstance(label, str) or not isinstance(group, str):
+            continue
+        size = it.get("bytes")
+        if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+            continue
+        default = it.get("default")
+        if not isinstance(default, bool):
+            continue
+        item = {"id": iid, "group": group, "label": label[:120], "bytes": size, "default": default}
+        # "shared" (Dateien, die auch ein anderes Item benutzt) nur gueltig durchlassen:
+        # k nicht-leerer str bis 300 Zeichen, b int >= 0 ohne bool, hoechstens 200 Eintraege.
+        raw_shared = it.get("shared")
+        shared = []
+        if isinstance(raw_shared, list):
+            for s in raw_shared:
+                if len(shared) >= 200:
+                    break
+                if not isinstance(s, dict):
+                    continue
+                k, b = s.get("k"), s.get("b")
+                if not isinstance(k, str) or not k or len(k) > 300:
+                    continue
+                if isinstance(b, bool) or not isinstance(b, int) or b < 0:
+                    continue
+                shared.append({"k": k, "b": b})
+        if shared:
+            item["shared"] = shared
+        items.append(item)
+    free = data.get("free_bytes")
+    if isinstance(free, bool) or not isinstance(free, int):
+        free = None
+    return {"items": items, "free_bytes": free}
 
 
 def _backup_watch(proc: subprocess.Popen, logf: Path, fh) -> None:
@@ -7007,8 +7547,24 @@ def act_backup(body: dict | None = None) -> dict:
     # Per-run selection from the UI dialog. Only switches listed in backup.options
     # (config) are passed to the script; everything else in the body is ignored.
     opts = (body or {}).get("backup_opts")
+    picked = (body or {}).get("backup_items")
     extra: list[str] = []
-    if BACKUP_OPTIONS and isinstance(opts, dict):
+    if BACKUP_SELECTABLE and isinstance(picked, list):
+        # Selectable backup: the request only names ids from the script's own "-Liste" answer.
+        # The list is read again here (read-only) so a stale or forged id never reaches the
+        # script. With backup.selectable off this branch is skipped and "backup_items" is ignored.
+        if not picked:
+            return {"ok": False, "message": "Die Sicherungs-Auswahl ist leer."}
+        if any(not isinstance(i, str) for i in picked):
+            return {"ok": False, "message": "Ungueltige Sicherungs-Auswahl."}
+        listing = backup_items()
+        if listing is None:
+            return {"ok": False, "message": "Sicherungsskript hat keine gueltige Liste geliefert."}
+        known = {it["id"] for it in listing["items"]}
+        if any(i not in known for i in picked):
+            return {"ok": False, "message": "Unbekannte Sicherungs-Auswahl."}
+        extra = ["-Auswahl", ",".join(picked)]
+    elif BACKUP_OPTIONS and isinstance(opts, dict):
         if opts.get("basalt_all") and BACKUP_OPTIONS.get("basalt_all"):
             extra.append(BACKUP_OPTIONS["basalt_all"])
         if not opts.get("qwen", True) and BACKUP_OPTIONS.get("qwen_skip"):
@@ -7103,9 +7659,9 @@ def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
         return {"ok": False, "message": f"Nicht gefunden: {STRATA_START} (Pfad 'strata_start' in config.json pruefen)."}
     entry = strata_model_entry(model)
     if entry is None:
-        avail = ", ".join(m["id"] for m in STRATA_MODELS) or "keine"
+        avail = ", ".join(m["id"] for m in strata_models_all()) or "keine"
         return {"ok": False, "message": f"Unbekanntes Strata-Modell '{model or '-'}'. "
-                                        f"Konfigurierte Modelle (strata_models in config.json): {avail}."}
+                                        f"Verfuegbare Modelle (strata_models in config.json + erkannt): {avail}."}
     oc_was_up = PORTS["opencode"] in listeners()
     owui_was_up = PORTS["owui"] in listeners()
     args = ["-Family", entry["family"], "-Model", entry["model"]]
@@ -7836,19 +8392,20 @@ def act_stop_all(desktop: bool = False, engines: bool = True, web: bool = True, 
 
 
 def _basalt_start(body: dict) -> dict:
-    """Basalt card start: apply checked settings-point levers first (same whitelist as
-    act_model_start), then start. No dialog: the card already shows current -> suggestion."""
-    if isinstance(body.get("config_apply"), dict) and body["config_apply"] and body.get("model"):
-        applied = apply_basalt_config_changes(body["model"], body["config_apply"])
-        if not applied.get("ok"):
-            return applied
-    return act_basalt("start", body.get("model"))
+    """Basalt card start: hand the checked settings-point levers (same whitelist as act_model_start)
+    to act_basalt, which applies them right before the model really starts (28.12.: a refused
+    start must not change the config). No dialog: the card already shows current -> suggestion."""
+    changes = body.get("config_apply")
+    if not (isinstance(changes, dict) and changes and body.get("model")):
+        changes = None
+    return act_basalt("start", body.get("model"), changes)
 
 
 ACTIONS = {
     "basalt_start": _basalt_start,
     "basalt_switch": lambda b: act_basalt("switch", b.get("model")),
     "basalt_stop": lambda b: act_basalt("stop", None),
+    "basalt_reset": lambda b: act_basalt_reset(b.get("model")),
     "strata_start": lambda b: act_strata("start", b.get("model"), b.get("strata_opts") if isinstance(b.get("strata_opts"), dict) else None),
     "strata_stop": lambda b: act_strata("stop"),
     "strata_update": lambda b: act_strata_update(),
@@ -7993,8 +8550,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Es laeuft bereits eine Aktion\. Bitte warten\.", "Another action is running. Please wait."),
     (r"DRY-RUN: Aktion (\S+) wuerde jetzt ausgefuehrt\. Nichts wurde geaendert\.",
      r"DRY-RUN: action \1 would run now. Nothing was changed."),
-    (r"DRY-RUN: Speed-Test gegen (\S+) \((.*?)\) wuerde jetzt laufen\. Nichts gesendet\.",
-     r"DRY-RUN: speed test against \1 (\2) would run now. Nothing was sent."),
+    (r"DRY-RUN: Speed-Test \((\S+)\) gegen (\S+) \((.*?)\) wuerde jetzt laufen\. Nichts gesendet\.",
+     r"DRY-RUN: speed test (\1) against \2 (\3) would run now. Nothing was sent."),
     (r"DRY-RUN: ", "DRY-RUN: "),
     (r"Nur fuer Admin-Geraete\.", "Admin devices only."),
     (r"Quelle ist ausgeschaltet\.", "This source is disabled."),
@@ -8047,6 +8604,21 @@ MSG_EN: list[tuple[str, str]] = [
      "Strata app, then restart OpenCode Phone and Open WebUI yourself if needed."),
     (r"Strata gestartet, Modell (.+?) geladen", r"Strata started, model \1 loaded"),
     (r"Strata-stop ausgefuehrt \(Code (-?\d+)\)\.", r"Strata stop script ran (code \1)."),
+    (r"Strata läuft – bitte zuerst beenden, dann aktualisieren\.", "Strata is running - please stop it first, then update."),
+    (r"Basalt läuft – bitte zuerst beenden, dann aktualisieren\.", "Basalt is running - please stop it first, then update."),
+    (r"Strata-Update abgebrochen \(Code (-?\d+)\)\.", r"Strata update aborted (code \1)."),
+    (r"Strata-Update abgeschlossen\.", "Strata update finished."),
+    (r"Unbekannte Strata-Option: (\S+)", r"Unknown Strata option: \1"),
+    (r"Unbekannte Config-Aenderung: (\S+)", r"Unknown config change: \1"),
+    (r"Vision darf nur auf off gesetzt werden\.", "Vision can only be set to off."),
+    (r"(max-context|max-running) muss eine ganze Zahl sein\.", r"\1 must be a whole number."),
+    (r"max-context ausserhalb 1024\.\.262144\.", "max-context outside 1024..262144."),
+    (r"Keine urspruenglichen Werte gespeichert\.", "No original values saved."),
+    (r"Basalt: urspruengliche Werte wiederhergestellt\. Sie gelten beim naechsten Start\.",
+     "Basalt: original values restored. They apply at the next start."),
+    (r"max-running ausserhalb 1\.\.16\.", "max-running outside 1..16."),
+    (r"Modell-Eintrag in keiner Basalt-Config gefunden\.", "Model entry not found in any Basalt config."),
+    (r"Config konnte nicht geschrieben werden \((.+?)\)\.", r"Config could not be written (\1)."),
     (r"Strata-App gestartet\. Das Modell waehlt die Strata-App selbst \(zuletzt: (.+?)\)\.",
      r"Strata app started. The Strata app picks the model itself (last: \1)."),
     (r"Open WebUI laeuft nicht\.", "Open WebUI is not running."),
@@ -8143,6 +8715,11 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Sicherung fertig: nichts fehlgeschlagen", "Backup finished: nothing failed"),
     (r"Sicherung fertig: (\d+) Fehler", r"Backup finished: \1 errors"),
     (r"Sicherung beendet \(Code (-?\d+)\)", r"Backup ended (code \1)"),
+    (r"Sicherungsauswahl ist nicht konfiguriert\.", "Backup selection is not configured."),
+    (r"Sicherungsskript hat keine gueltige Liste geliefert\.", "Backup script did not return a valid list."),
+    (r"Die Sicherungs-Auswahl ist leer\.", "The backup selection is empty."),
+    (r"Ungueltige Sicherungs-Auswahl\.", "Invalid backup selection."),
+    (r"Unbekannte Sicherungs-Auswahl\.", "Unknown backup selection."),
     (r"DRY-RUN: Aktion backup", "DRY-RUN: action backup"),
     (r"Zuerst (.+?) stoppen, dann (.+?) starten\. Bitte bestaetigen\.", r"First stop \1, then start \2. Please confirm."),
     (r"Gesperrt: (.+?) haelt ein Modell und kann von hier nicht entladen werden\. Bitte dort beenden\.",
@@ -11351,6 +11928,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(403, {"ok": False})
                 return
             self.send_json(200, backup_status())
+        elif path == "/api/backup/items":
+            # selectable backup: the script's part list for the picker (admin only)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            if not BACKUP_SELECTABLE or not (BACKUP_SCRIPT and BACKUP_SCRIPT.exists()):
+                self.send_json(200, {"ok": False, "message": tr("Sicherungsauswahl ist nicht konfiguriert.", lang)})
+                return
+            listing = backup_items()
+            if listing is None:
+                self.send_json(200, {"ok": False,
+                                     "message": tr("Sicherungsskript hat keine gueltige Liste geliefert.", lang)})
+            else:
+                self.send_json(200, {"ok": True, "items": listing["items"], "free_bytes": listing["free_bytes"]})
         elif path == "/api/models":
             self.send_json(200, models_payload())
         elif path == "/api/updates":
@@ -11554,6 +12145,7 @@ class Handler(BaseHTTPRequestHandler):
                 log_action(f"Abgelehnt: Aktion {name} von {ctx['ip']} (Rolle {ctx_role(ctx)})")
                 self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
                 return
+            body = action_body_for_role(name, body, ctx_role(ctx))   # 28.12.: family never rewrites configs
             res = dict(run_action_ex(name, body, ctx["ip"]))
             res["message"] = tr(str(res.get("message") or ""), lang)
             self.send_json(200, res)

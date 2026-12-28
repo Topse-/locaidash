@@ -26,10 +26,16 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 - **Strata**: zeigt das Modell, das Strata gerade bereitstellt (nur lesend), und
   startet die Strata-App. Ohne weitere Einrichtung wählst du das Modell in der
   Strata-App selbst. Optional kannst du ein Startskript konfigurieren
-  (`paths.strata_start` plus die Modellliste `strata_models`): dann zeigt die
-  Strata-Karte eine Modellauswahl, und der Startknopf startet Strata direkt mit
-  dem gewählten Modell über die eigene Kommandozeile von Strata
-  (`strata launch`, nur die konfigurierten Werte). Ein Modell, das schon läuft,
+  (`paths.strata_start`): dann zeigt die Strata-Karte eine Modellauswahl, und
+  der Startknopf startet Strata direkt mit dem gewählten Modell über die eigene
+  Kommandozeile von Strata (`strata launch`, nur die konfigurierten Werte). Die
+  Auswahl listet die konfigurierten `strata_models`-Einträge (sie gewinnen immer)
+  plus die Modelle, die Strata aus seinen eigenen Laufkonfigurationen
+  (`%LOCALAPPDATA%\Strata\install\strata-*.json`) und Familien-Tabellen
+  (`setup.py`, nur als Text gelesen, nie ausgeführt) erkennt: Ein Modell wird
+  nur gelistet, wenn jeder `--model`/`--pack`-Pfad aus seiner Laufkonfiguration
+  existiert; unbekannte Familien werden übersprungen. `paths.strata_setup` kann
+  auf `setup.py` zeigen. Ein Modell, das schon läuft,
   wird nie still ersetzt — dafür zuerst Strata stoppen. Siehe auch
   [Konfiguration](configuration.md).
 - **Harte Sperre**: nur eine Engine darf ein Modell im VRAM halten. Für Rechner
@@ -52,6 +58,13 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   können durch einen vorgeschlagenen Zielwert für den nächsten Start ersetzt werden.
   Das Startskript gibt `Context`, `Vision`, `Parallel`, `Kv` und `Mtp` nur für diesen
   Start weiter und speichert sie nicht dauerhaft.
+- **Kontext, Zurücksetzen, Messwert**: Den Kontext wählst du aus 32k, 64k und 128k.
+  Bei Basalt gelten Änderungen dauerhaft. Vor der ersten Änderung werden die Werte in
+  `data/basalt-original.json` gemerkt; *Ursprüngliche Werte* (nur Admin) schreibt sie
+  zurück. Änderungen aus der Zeit davor sind nicht erfasst. Nach einem neuen
+  Basalt-Start zeigt der Bereich den belegten VRAM (Stand nach dem Start minus Stand
+  davor, `data/basalt-vram.json`). Bei Strata merkt sich der Browser deine Wahl pro
+  Modell auf diesem Gerät.
 - **VRAM-Schätzung und Passung**: Basalt verwendet eine feste Schätzung, falls
   konfiguriert, sonst Dateigröße plus Reserve. Bei Strata hat ein konfigurierter Wert
   `strata_models[].est_mib` Vorrang; sonst verwenden Einzeldateien (`--model`)
@@ -61,7 +74,10 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Arbeitsspeicher laufen, und der KV-Cache ist unbekannt. Übersteigt Basalts Schätzung
   den verfügbaren VRAM, kann ein Vorschlags-Dialog sichere Konfigurationsänderungen
   vor dem Start anbieten. Ein bereits geladenes Modell wird grün als „läuft gerade“
-  angezeigt; die Schätzung färbt es nicht rot. „Bereits gelaufen" stammt aus echten
+  angezeigt; die Schätzung färbt es nicht rot. Ein Basalt-Modell, das hier schon
+  einmal geladen wurde, wird ebenso grün („bereits gelaufen“) angezeigt, da Basalt
+  Teile in den RAM auslagern kann; gemerkt wird lokal in `data/basalt-ran.json`.
+  „Bereits gelaufen" stammt aus echten
   Strata-Startdateien. Bei aktivierter exklusiver Sperre ist Strata als „Gesperrt" markiert, solange Basalt
   läuft; Schätzungen über dem verfügbaren VRAM werden ebenfalls rot markiert.
 - **Empfehlung**: die Modellauswahl schlägt das größte Basalt-Modell vor, dessen
@@ -73,7 +89,8 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Strata bietet einen Update-Knopf, der nach Bestätigung `strata update` ausführt
   und das Update verweigert, solange Strata oder Basalt läuft. Er aktualisiert Engine
   und Control; die Desktop-App aktualisierst du separat in der Strata-App. Das
-  Sternchen öffnet diese Erklärung.
+  Sternchen öffnet diese Erklärung. Admins können die Prüfung auf der Seite
+  *Quellen* (`/settings`, Schalter „Update-Prüfung") ausschalten.
 
 ## Dienste
 
@@ -132,7 +149,18 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   versteckt — sichere dann, wie es dir passt. Mit einem `backup`-Eintrag in
   `config.json` fragt der Punkt, was gesichert werden soll (Auswahl-Dialog,
   wenn `backup.options` dessen Schalter zuordnet), und zeigt den letzten Lauf
-  mit Ergebnis direkt am Punkt. *Experimentell*: Dialog und Ergebnisanzeige
+  mit Ergebnis direkt am Punkt. Außerdem listet er die Fehlerzeilen des
+  letzten Sicherungs-Protokolls (höchstens 5) und warnt, wenn die letzte
+  Sicherung 7 Tage oder älter ist. Läuft eine Sicherung, zeigt der Punkt ein
+  Balken mit Prozent, GB (fertig/gesamt), Bezeichnung und Minuten seit Start,
+  wenn das Skript Zeilen der Form `##P|<doneBytes>|<totalBytes>|<label>`
+  aus gibt; Skripte ohne diese Zeilen verhalten sich genau wie bisher. Mit
+  `backup.selectable` (Standard `false`)
+  listet der Dialog stattdessen die Teile auf, die dein Skript auf `-Liste`
+  antwortet, samt Größen, rechnet die Summe gegen den freien Platz und merkt
+  sich die letzte Wahl; gesichert wird dann nur die Auswahl über
+  `-Auswahl id1,id2`.
+  *Experimentell*: Dialog und Ergebnisanzeige
   hängen von den Schaltern und der Ausgabe deines eigenen Skripts ab — bei
   jedem Skript ist es nicht garantiert gleich.
 - **AI Full Stop** (Hero): öffnet einen Dialog mit Ankreuz-Liste — Engines,

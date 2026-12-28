@@ -106,7 +106,8 @@
   "backup": {
     "script": "%USERPROFILE%\\Desktop\\backup\\my-backup.ps1",
     "args": [],
-    "target_dir": "E:\\Backup"
+    "target_dir": "E:\\Backup",
+    "selectable": false
   },
   "dry_run": false,
   "tls": {

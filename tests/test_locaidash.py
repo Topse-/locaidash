@@ -23,6 +23,7 @@ import time
 import unittest
 import zipfile
 import zlib
+from datetime import datetime, timedelta
 from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -35,7 +36,10 @@ TMP = Path(tempfile.mkdtemp(prefix="locaidash-test-"))
 CFG = {"port": 8097, "bind": "127.0.0.1", "password_file": str(TMP / "pw.txt"),
        "data_dir": str(TMP / "data"), "log_dir": str(TMP / "logs"), "dry_run": True,
        "allowed_hosts": ["127.0.0.1", "localhost", "my-pc.lan"],
-       "paths": {"basalt_root": str(TMP / "basalt"), "tools_dir": str(TMP)},
+       "paths": {"basalt_root": str(TMP / "basalt"), "tools_dir": str(TMP),
+                 # Discovery darf nie von echten PC-Dateien haengen: diese Pfade existieren nicht
+                 "strata_log_dir": str(TMP / "strata-install-test-fehlt"),
+                 "strata_setup": str(TMP / "strata-setup-fehlt.py")},
        "backup": {"script": str(TMP / "backup.ps1"), "target_dir": str(TMP / "bk")},
        "roles": {"family_can_start_models": False}}
 (TMP / "config.json").write_text(json.dumps(CFG), encoding="utf-8")
@@ -58,6 +62,33 @@ class T(unittest.TestCase):
         self.assertEqual(L.tr("Open WebUI gestoppt.", "de"), "Open WebUI gestoppt.")
         self.assertIn("Locked", L.tr("Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein Modell halten "
                                      "(16 GB VRAM). Zuerst Basalt stoppen.", "en"))
+
+    def test_tr_recent_messages(self):
+        # Speed-Test-Dry-Run mit Testart (kind) in der Klammer
+        self.assertEqual(
+            L.tr("DRY-RUN: Speed-Test (prefill) gegen Basalt (gemma-4b) wuerde jetzt laufen. Nichts gesendet.", "en"),
+            "DRY-RUN: speed test (prefill) against Basalt (gemma-4b) would run now. Nothing was sent.")
+        # act_strata_update
+        self.assertEqual(L.tr("Strata läuft – bitte zuerst beenden, dann aktualisieren.", "en"),
+                         "Strata is running - please stop it first, then update.")
+        self.assertEqual(L.tr("Basalt läuft – bitte zuerst beenden, dann aktualisieren.", "en"),
+                         "Basalt is running - please stop it first, then update.")
+        self.assertEqual(L.tr("Strata-Update abgebrochen (Code 3). letzte Zeile", "en"),
+                         "Strata update aborted (code 3). letzte Zeile")
+        self.assertEqual(L.tr("Strata-Update abgeschlossen.", "en"), "Strata update finished.")
+        # apply_basalt_config_changes
+        self.assertEqual(L.tr("Unbekannte Config-Aenderung: kv", "en"), "Unknown config change: kv")
+        self.assertEqual(L.tr("Vision darf nur auf off gesetzt werden.", "en"), "Vision can only be set to off.")
+        self.assertEqual(L.tr("max-context muss eine ganze Zahl sein.", "en"), "max-context must be a whole number.")
+        self.assertEqual(L.tr("max-running muss eine ganze Zahl sein.", "en"), "max-running must be a whole number.")
+        self.assertEqual(L.tr("max-context ausserhalb 1024..262144.", "en"), "max-context outside 1024..262144.")
+        self.assertEqual(L.tr("max-running ausserhalb 1..16.", "en"), "max-running outside 1..16.")
+        self.assertEqual(L.tr("Modell-Eintrag in keiner Basalt-Config gefunden.", "en"),
+                         "Model entry not found in any Basalt config.")
+        self.assertEqual(L.tr("Config konnte nicht geschrieben werden (PermissionError(13)).", "en"),
+                         "Config could not be written (PermissionError(13)).")
+        # Ablehnung bei unbekannter Strata-Option
+        self.assertEqual(L.tr("Unbekannte Strata-Option: context=8k", "en"), "Unknown Strata option: context=8k")
 
     def test_service_status_probes_lan_bind(self):
         # OpenCode Phone often binds only the LAN IP (that is how the phone reaches it): the health
@@ -237,8 +268,14 @@ class T(unittest.TestCase):
             self.assertEqual(L.available_vram_mib(1000, {"strata_holds": True}, {"strata": None}), 1000)
             self.assertEqual(L.available_vram_mib(1000, {"strata_holds": False}, {"strata": None},
                                                   [{"loaded": ["x"], "vram_mib": 500}]), 1500)
+            # 28.12.: switching frees the held Basalt model too; unknown held VRAM -> None (no red)
+            self.assertEqual(L.available_vram_mib(1000, {"basalt_holds": True, "strata_holds": True},
+                                                  {"basalt": 4000, "strata": 2000}), 7000)
+            self.assertEqual(L.available_vram_mib(1000, {"basalt_holds": True}, {"basalt": 4000, "strata": None}), 5000)
+            self.assertIsNone(L.available_vram_mib(1000, {"basalt_holds": True}, {"basalt": None}))
             L.ENGINE_EXCLUSIVE = False
             self.assertEqual(L.available_vram_mib(1000, {"strata_holds": True}, {"strata": 2000}), 1000)
+            self.assertEqual(L.available_vram_mib(1000, {"basalt_holds": True}, {"basalt": None}), 1000)  # lock off: plain free
         finally:
             L.ENGINE_EXCLUSIVE = old_exclusive
         models = [{"file": "a.basalt", "alias": "A", "est_mib": 4000},
@@ -252,15 +289,30 @@ class T(unittest.TestCase):
         cfg.write_text(json.dumps({"models": [{"model": "models/a.basalt", "alias": "A", "vision": "dynamic",
                                               "max-context": 131072, "max-running": 4, "kv": "int8"}]}), encoding="utf-8")
         old_m, old_ev, old_files, old_excl, old_dry = L.metrics, L.engine_vram_mib, L.basalt_config_files, L.ENGINE_EXCLUSIVE, L.DRY_RUN
+        old_gh, old_em = L.gpu_holders, L.engines_models
+        holders = {"basalt_holds": False, "strata_holds": False}
         try:
             L.metrics = lambda lang="de": {"gpu": {"ok": True, "total_mib": 16303, "used_mib": 15000}}
             L.engine_vram_mib = lambda: {"basalt": None, "strata": None}
             L.basalt_config_files = lambda: [cfg]
+            L.gpu_holders = lambda: dict(holders)
+            L.engines_models = lambda: []
             L.ENGINE_EXCLUSIVE = True
             L.DRY_RUN = False
             s = L.basalt_start_suggestions("a.basalt", 20000)
             self.assertEqual([x["key"] for x in s["suggestions"]], ["vision", "max-context", "max-running"])
             self.assertIsNone(L.basalt_start_suggestions("a.basalt", 1000))
+            # 28.12.: switching frees the held Basalt VRAM too; unknown amount -> no suggestions
+            holders["basalt_holds"] = True
+            self.assertIsNone(L.basalt_start_suggestions("a.basalt", 20000))          # basalt VRAM unknown
+            L.engine_vram_mib = lambda: {"basalt": 4000, "strata": None}
+            self.assertIsNone(L.basalt_start_suggestions("a.basalt", 5000))           # 1303 + 4000 = 5303 fits
+            self.assertEqual([x["key"] for x in L.basalt_start_suggestions("a.basalt", 6000)["suggestions"]],
+                             ["vision", "max-context", "max-running"])
+            holders["basalt_holds"] = False
+            # 28.12.: booleans must not pass as numbers
+            self.assertFalse(L.apply_basalt_config_changes("a.basalt", {"max-running": True})["ok"])
+            self.assertFalse(L.apply_basalt_config_changes("a.basalt", {"max-context": True})["ok"])
             self.assertFalse(L.apply_basalt_config_changes("a.basalt", {"kv": "nvfp4"})["ok"])
             r = L.apply_basalt_config_changes("a.basalt", {"vision": "off", "max-context": 32768, "max-running": 1})
             self.assertTrue(r["ok"])
@@ -268,6 +320,21 @@ class T(unittest.TestCase):
             self.assertTrue(any(p.name.startswith("basalt_config.json.bak-") for p in TMP.iterdir()))
         finally:
             L.metrics, L.engine_vram_mib, L.basalt_config_files, L.ENGINE_EXCLUSIVE, L.DRY_RUN = old_m, old_ev, old_files, old_excl, old_dry
+            L.gpu_holders, L.engines_models = old_gh, old_em
+
+    def test_strata_settings_without_start_script(self):
+        """28.12.: without a configured start script the levers would be silently ignored at
+        start, so strata_settings_for shows them info-only (apply False)."""
+        entry = {"id": "x", "family": "qwen", "model": "q2_0", "context": "128k"}
+        saved = L.STRATA_START
+        self.addCleanup(lambda: setattr(L, "STRATA_START", saved))
+        L.STRATA_START = None
+        out = L.strata_settings_for(entry, launch={})
+        self.assertTrue(out)
+        self.assertTrue(all(s["apply"] is False for s in out))
+        L.STRATA_START = Path("C:/strata.cmd")
+        out2 = L.strata_settings_for(entry, launch={})
+        self.assertTrue(any(s["apply"] for s in out2))   # the context lever is tickable again
 
     def test_model_settings(self):
         cfg = TMP / "basalt_config.json"
@@ -304,6 +371,36 @@ class T(unittest.TestCase):
             self.assertEqual(got["mtp"]["apply"], False)
         finally:
             L.STRATA_LAUNCH = old
+
+    def test_basalt_originals_and_reset(self):
+        cfg = TMP / "basalt_reset.json"
+        cfg.write_text(json.dumps({"models": [{"model": "models/r.basalt", "vision": "dynamic",
+                                              "max-context": 131072}]}), encoding="utf-8")
+        saved = (L.basalt_config_files, L.BASALT_ORIG_FILE, L.DRY_RUN)
+        self.addCleanup(lambda: (setattr(L, "basalt_config_files", saved[0]),
+                                 setattr(L, "BASALT_ORIG_FILE", saved[1]), setattr(L, "DRY_RUN", saved[2])))
+        L.basalt_config_files = lambda: [cfg]
+        L.BASALT_ORIG_FILE = TMP / "basalt-original-test.json"
+        L.DRY_RUN = False
+        entry = lambda: json.loads(cfg.read_text(encoding="utf-8"))["models"][0]
+        self.assertFalse(L.act_basalt_reset("r.basalt")["ok"])
+        self.assertTrue(L.apply_basalt_config_changes("r.basalt", {"max-context": 65536, "vision": "off"})["ok"])
+        self.assertTrue(L.apply_basalt_config_changes("r.basalt", {"max-context": 32768})["ok"])
+        self.assertEqual({c["key"]: c["original"] for c in L.basalt_reset_values("r.basalt")},
+                         {"vision": "dynamic", "max-context": 131072})   # the first value wins
+        self.assertTrue(L.act_basalt_reset("r.basalt")["ok"])
+        self.assertEqual((entry()["vision"], entry()["max-context"]), ("dynamic", 131072))
+        self.assertEqual(L.basalt_reset_values("r.basalt"), [])
+        self.assertFalse(L.role_allows("family", "basalt_reset"))
+
+    def test_basalt_measured_vram(self):
+        saved = L.BASALT_VRAM_FILE
+        self.addCleanup(lambda: setattr(L, "BASALT_VRAM_FILE", saved))
+        L.BASALT_VRAM_FILE = TMP / "basalt-vram-test.json"
+        L.basalt_vram_remember("a.basalt", 1000, 1100)      # noise
+        L.basalt_vram_remember("b.basalt", None, 9000)
+        L.basalt_vram_remember("c.basalt", 1000, 15000)
+        self.assertEqual(L._data_dict(L.BASALT_VRAM_FILE), {"c.basalt": 14000})
 
     def test_strata_model_file_values(self):
         # Strata\install\strata-*.json holds the configured values; a real launch file
@@ -375,15 +472,24 @@ class T(unittest.TestCase):
         finally:
             L.STRATA_LOG_DIR = old_i
 
-    def test_basalt_start_applies_checked_settings(self):
-        # unknown lever is rejected before anything starts
+    def test_basalt_start_passes_settings_to_act_basalt(self):
+        # 28.12.: _basalt_start no longer writes the config itself - act_basalt applies the
+        # checked levers right before the real start, so a refused start changes nothing.
         old_dry, old_act = L.DRY_RUN, L.act_basalt
+        seen = {}
         try:
             L.DRY_RUN = False
-            L.act_basalt = lambda *a, **k: {"ok": True, "message": "started"}
-            r = L._basalt_start({"model": "a.basalt", "config_apply": {"kv": "q4_0"}})
-            self.assertFalse(r.get("ok"))
-            self.assertIn("Unbekannte Config-Aenderung", r.get("message", ""))
+            def fake_act(kind, model_file, config_changes=None):
+                seen.update(kind=kind, model=model_file, changes=config_changes)
+                return {"ok": True, "message": "started"}
+            L.act_basalt = fake_act
+            r = L._basalt_start({"model": "a.basalt", "config_apply": {"vision": "off"}})
+            self.assertTrue(r["ok"])
+            self.assertEqual(seen, {"kind": "start", "model": "a.basalt", "changes": {"vision": "off"}})
+            r = L._basalt_start({"model": "a.basalt"})                 # no levers -> nothing to pass
+            self.assertIsNone(seen["changes"])
+            r = L._basalt_start({"config_apply": {"vision": "off"}})   # no model -> no levers
+            self.assertIsNone(seen["changes"])
         finally:
             L.DRY_RUN, L.act_basalt = old_dry, old_act
 
@@ -405,6 +511,249 @@ class T(unittest.TestCase):
         r = L.run_action("backup", {}, "test")
         self.assertTrue(r.get("dry_run"))
         self.assertIn("-NonInteractive", r["plan"][0])
+
+    def test_backup_progress_parse(self):
+        """28.12.: backup progress from the running run's log: the LAST well-formed
+        '##P|done|total|label' line of the last 64 KB becomes the progress dict. Broken lines are
+        ignored, total 0 -> None, done is capped to total, pct stays 0..99, the label is cut to
+        80 chars and minutes counts whole minutes since the run started. The log name comes from
+        the state file only and must be a plain file name; reading never raises."""
+        saved_log = L.LOG_DIR
+        try:
+            d = TMP / "bkprog"
+            d.mkdir(parents=True, exist_ok=True)
+            L.LOG_DIR = d
+            log = d / "backup-test.log"
+            started = (datetime.now() - timedelta(minutes=12, seconds=30)).strftime("%d.%m.%Y %H:%M:%S")
+            st = {"running": True, "pid": 1, "started": started, "log": "backup-test.log"}
+            # no log file at all -> None
+            self.assertIsNone(L.backup_progress(st))
+            # last well-formed line wins; broken lines ignored; \r\n and a lone \r are handled;
+            # a umlaut label survives decoding with errors="replace"
+            log.write_bytes(("##P|100|200|start\r\n"
+                             "keine Progress-Zeile\n"
+                             "##P|6442450944|15279394816|projekte\r"
+                             "##P|kaputt|Zeile\n"
+                             "##P|50|300|   Modell  \n").encode("utf-8"))
+            p = L.backup_progress(st)
+            self.assertEqual((p["done"], p["total"], p["pct"]), (50, 300, 16))   # 50*100//300 = 16
+            self.assertEqual(p["label"], "Modell")                               # stripped
+            self.assertEqual(p["minutes"], 12)
+            # done capped to total; pct never reaches 100
+            log.write_text("##P|999|100|x\n##P|100|100|fertig\n", encoding="utf-8")
+            p = L.backup_progress(st)
+            self.assertEqual((p["done"], p["pct"]), (100, 99))
+            # total 0 -> None
+            log.write_text("##P|10|0|x\n", encoding="utf-8")
+            self.assertIsNone(L.backup_progress(st))
+            # label cut to 80 chars
+            log.write_text("##P|1|2|" + "L" * 120 + "\n", encoding="utf-8")
+            self.assertEqual(len(L.backup_progress(st)["label"]), 80)
+            # only the last 64 KB are read: a progress line far before the tail is not found ...
+            log.write_text("##P|1|2|alt\n" + "x" * 70000 + "\n", encoding="utf-8")
+            self.assertIsNone(L.backup_progress(st))
+            # ... but a line inside the tail is found in a big log
+            log.write_text("y" * 70000 + "\n##P|7|10|heute\n", encoding="utf-8")
+            self.assertEqual(L.backup_progress(st)["label"], "heute")
+            # the log name comes from the state file only: no path characters, nothing exotic
+            for bad in ("../evil.log", "sub/backup.log", "sub\\backup.log", "", None, 5):
+                self.assertIsNone(L.backup_progress(dict(st, log=bad)))
+            # broken start time -> minutes 0, no raise
+            log.write_text("##P|5|10|x\n", encoding="utf-8")
+            self.assertEqual(L.backup_progress(dict(st, started="kaputt"))["minutes"], 0)
+            self.assertEqual(L.backup_progress(dict(st, started=None))["minutes"], 0)
+        finally:
+            L.LOG_DIR = saved_log
+
+    def test_backup_status_progress(self):
+        """backup_status: "progress" carries the parsed dict only while the backup runs and the
+        log has a well-formed ##P line; scripts without such lines and finished runs get null."""
+        saved = (L.LOG_DIR, L.processes, L.backup_state_load)
+        try:
+            d = TMP / "bkprog2"
+            d.mkdir(parents=True, exist_ok=True)
+            L.LOG_DIR = d
+            (d / "backup-run.log").write_text("##P|43|100|projekte\n", encoding="utf-8")
+            st = {"running": True, "pid": 4242,
+                  "started": (datetime.now() - timedelta(minutes=3)).strftime("%d.%m.%Y %H:%M:%S"),
+                  "log": "backup-run.log"}
+            L.processes = lambda: [{"ProcessId": 4242}]
+            L.backup_state_load = lambda: dict(st)
+            s = L.backup_status()
+            self.assertTrue(s["running"])
+            self.assertEqual(s["progress"]["pct"], 43)
+            # a script without ##P lines -> progress null, the rest as before
+            L.backup_state_load = lambda: dict(st, log="ohne-progress.log")
+            self.assertIsNone(L.backup_status()["progress"])
+            # not running -> null even with a good log
+            L.processes = lambda: []
+            self.assertIsNone(L.backup_status()["progress"])
+        finally:
+            L.LOG_DIR, L.processes, L.backup_state_load = saved
+
+    def test_backup_items_parse_and_filter(self):
+        """Selectable backup (backup.selectable): "-Liste" output is parsed defensively - the last
+        JSON line with an "items" list wins, only well-formed items survive, anything unusable -> None."""
+        import subprocess as _sp
+        saved = L.subprocess.run
+        good1 = {"id": "config", "group": "System", "label": "Konfiguration", "bytes": 1024, "default": True}
+        good2 = {"id": "basalt:qwen.basalt", "group": "Modelle", "label": "Qwen", "bytes": 0, "default": False}
+        long_label = {"id": "projekte", "group": "Projekte", "label": "x" * 200, "bytes": 7, "default": True}
+        bad = [
+            {"id": "../evil", "group": "x", "label": "x", "bytes": 1, "default": True},        # id not allowed
+            {"id": "basalt:" + "x" * 200, "group": "x", "label": "x", "bytes": 1, "default": True},  # id too long
+            {"id": "tools", "group": "x", "label": 5, "bytes": 1, "default": True},            # label not str
+            {"id": "tools", "group": "x", "label": "x", "bytes": True, "default": True},      # bytes bool
+            {"id": "tools", "group": "x", "label": "x", "bytes": -1, "default": True},         # bytes negative
+            {"id": "tools", "group": "x", "label": "x", "bytes": 1, "default": "ja"},          # default not bool
+            "kein Objekt",                                                                     # not a dict
+        ]
+        payload = {"items": [good1] + bad + [good2, long_label], "free_bytes": 123456}
+        text = "Starte Liste...\n" + json.dumps({"foo": 1}) + "\n" + json.dumps(payload) + "\nFertig.\n"
+        try:
+            def fake_run(cmd, **kw):
+                self.assertEqual(cmd[-1], "-Liste")                       # only the listing, never a backup
+                self.assertTrue(kw.get("capture_output"))
+                self.assertEqual(kw.get("timeout"), 180)
+                self.assertEqual(kw.get("stdin"), _sp.DEVNULL)
+                return _sp.CompletedProcess(cmd, 0, stdout=text.encode("utf-8"), stderr=b"")
+            L.subprocess.run = fake_run
+            r = L.backup_items()
+            self.assertEqual([it["id"] for it in r["items"]], ["config", "basalt:qwen.basalt", "projekte"])
+            self.assertEqual(r["items"][2]["label"], "x" * 120)            # label cut to 120
+            self.assertEqual(r["free_bytes"], 123456)
+            # failure -> None: no JSON line at all, timeout, unusable free_bytes stays None
+            L.subprocess.run = lambda cmd, **kw: _sp.CompletedProcess(cmd, 1, stdout=b"keine JSON-Zeile\n", stderr=b"")
+            self.assertIsNone(L.backup_items())
+            def fake_run_timeout(cmd, **kw):
+                raise _sp.TimeoutExpired(cmd, 180)
+            L.subprocess.run = fake_run_timeout
+            self.assertIsNone(L.backup_items())
+            L.subprocess.run = lambda cmd, **kw: _sp.CompletedProcess(
+                cmd, 0, stdout=json.dumps({"items": [], "free_bytes": None}).encode("utf-8"), stderr=b"")
+            self.assertEqual(L.backup_items(), {"items": [], "free_bytes": None})
+            L.subprocess.run = lambda cmd, **kw: _sp.CompletedProcess(
+                cmd, 0, stdout=json.dumps({"items": [], "free_bytes": "viel"}).encode("utf-8"), stderr=b"")
+            self.assertIsNone(L.backup_items()["free_bytes"])
+            # a JSON line without an "items" list does not count: an earlier valid line wins
+            L.subprocess.run = lambda cmd, **kw: _sp.CompletedProcess(
+                cmd, 0, stdout=(json.dumps(payload) + "\n" + json.dumps({"foo": 1})).encode("utf-8"), stderr=b"")
+            self.assertEqual([it["id"] for it in L.backup_items()["items"]],
+                             ["config", "basalt:qwen.basalt", "projekte"])
+        finally:
+            L.subprocess.run = saved
+
+    def test_backup_items_shared(self):
+        """The optional "shared" list (files another item also uses) passes through only with
+        well-formed entries: k a non-empty str of at most 300 chars, b an int >= 0 and not bool,
+        at most 200 entries per item; when no entry survives the key is omitted."""
+        import subprocess as _sp
+        saved = L.subprocess.run
+        good = [{"k": "models\\models\\shared.gguf", "b": 49 * 1024 ** 3}, {"k": "x" * 300, "b": 0}]
+        bad = [
+            {"k": "", "b": 1},                # k empty
+            {"k": "x" * 301, "b": 1},         # k too long
+            {"k": 5, "b": 1},                 # k not str
+            {"k": "a", "b": True},            # b bool
+            {"k": "a", "b": -1},              # b negative
+            {"k": "a", "b": 1.5},             # b not int
+            {"k": "a"},                       # b missing
+            "kein Objekt",                    # not a dict
+        ]
+        items = [
+            {"id": "strata:q4a", "group": "Modelle", "label": "A", "bytes": 10, "default": False,
+             "shared": good + bad},
+            {"id": "strata:q4b", "group": "Modelle", "label": "B", "bytes": 10, "default": False,
+             "shared": bad},                  # only invalid entries -> key omitted
+            {"id": "config", "group": "System", "label": "C", "bytes": 1, "default": True},
+            {"id": "tools", "group": "System", "label": "D", "bytes": 1, "default": True,
+             "shared": "kein Liste"},         # not a list -> key omitted
+            {"id": "strata:cap", "group": "Modelle", "label": "E", "bytes": 1, "default": False,
+             "shared": [{"k": "k%d" % i, "b": i} for i in range(250)]},
+        ]
+        try:
+            L.subprocess.run = lambda cmd, **kw: _sp.CompletedProcess(
+                cmd, 0, stdout=json.dumps({"items": items, "free_bytes": None}).encode("utf-8"), stderr=b"")
+            by_id = {it["id"]: it for it in L.backup_items()["items"]}
+            self.assertEqual(by_id["strata:q4a"]["shared"], good)
+            self.assertNotIn("shared", by_id["strata:q4b"])
+            self.assertNotIn("shared", by_id["config"])
+            self.assertNotIn("shared", by_id["tools"])
+            self.assertEqual(len(by_id["strata:cap"]["shared"]), 200)
+            self.assertEqual(by_id["strata:cap"]["shared"][-1], {"k": "k199", "b": 199})
+        finally:
+            L.subprocess.run = saved
+
+    def test_backup_selectable_act(self):
+        """Selectable backup in act_backup: with backup.selectable on and a "backup_items" list the
+        ids are checked against the script's "-Liste" answer and passed as -Auswahl id1,id2; the
+        dry run shows that command. Empty, non-string or unknown ids are refused without starting
+        anything. With selectable off the body key is ignored (old behaviour)."""
+        saved = (L.BACKUP_SELECTABLE, L.DRY_RUN, L.backup_items)
+        try:
+            self.assertTrue(L.DRY_RUN)
+            L.BACKUP_SELECTABLE = True
+            L.backup_items = lambda: {"items": [{"id": "config"}, {"id": "projekte"}], "free_bytes": None}
+            r = L.act_backup({"backup_items": ["config", "projekte"]})
+            self.assertTrue(r.get("dry_run"))
+            self.assertIn("-Auswahl", r["plan"][0])
+            self.assertIn("config,projekte", r["plan"][0])
+            # refused, nothing started: empty list, non-string, unknown id
+            for body in ({"backup_items": []}, {"backup_items": [5]}, {"backup_items": ["config", "gibts_nicht"]}):
+                r = L.act_backup(body)
+                self.assertFalse(r["ok"], body)
+            # the script's list could not be read -> also refused
+            L.backup_items = lambda: None
+            r = L.act_backup({"backup_items": ["config"]})
+            self.assertFalse(r["ok"])
+            self.assertIn("keine gueltige Liste", r["message"])
+            # selectable off: backup_items ignored, command as before (no -Auswahl)
+            L.BACKUP_SELECTABLE = False
+            r = L.act_backup({"backup_items": ["config"]})
+            self.assertTrue(r.get("dry_run"))
+            self.assertNotIn("-Auswahl", r["plan"][0])
+            # the refusal messages have English translations
+            self.assertEqual(L.tr("Die Sicherungs-Auswahl ist leer.", "en"), "The backup selection is empty.")
+            self.assertEqual(L.tr("Ungueltige Sicherungs-Auswahl.", "en"), "Invalid backup selection.")
+            self.assertEqual(L.tr("Unbekannte Sicherungs-Auswahl.", "en"), "Unknown backup selection.")
+        finally:
+            L.BACKUP_SELECTABLE, L.DRY_RUN, L.backup_items = saved
+
+    def test_backup_snapshot_failed_and_age(self):
+        from datetime import datetime, timedelta
+        base = TMP / "bk-snap-failed-age"
+        old_dir = L.BACKUP_DIR
+        try:
+            # "failed": non-empty lines after the last "FEHLER:" line, at most 5, each at most 200 chars
+            d1 = base / "c1" / datetime.now().strftime("%Y-%m-%d_%H-%M")
+            d1.mkdir(parents=True)
+            (d1 / "protokoll-x.txt").write_text(
+                "2 Fehler, siehe oben\n\nFEHLER:\n" + "x" * 250 + "\nFehler 2\n\nFehler 3\nFehler 4\nFehler 5\nFehler 6\nFehler 7\n",
+                encoding="utf-8")
+            L.BACKUP_DIR = d1.parent
+            s = L.backup_last_snapshot()
+            self.assertEqual(s["errors"], 2)
+            self.assertEqual(s["failed"], ["x" * 200, "Fehler 2", "Fehler 3", "Fehler 4", "Fehler 5"])
+            self.assertEqual(s["age_days"], 0)
+            # The last "FEHLER:" section wins; age_days comes from the folder name
+            d2 = base / "c2" / (datetime.now() - timedelta(days=9, hours=1)).strftime("%Y-%m-%d_%H-%M")
+            d2.mkdir(parents=True)
+            (d2 / "protokoll-x.txt").write_text("FEHLER:\nAlter Fehler\nFEHLER:\nNeuer Fehler\n", encoding="utf-8")
+            L.BACKUP_DIR = d2.parent
+            s = L.backup_last_snapshot()
+            self.assertEqual(s["failed"], ["Neuer Fehler"])
+            self.assertEqual(s["age_days"], 9)
+            # No "FEHLER:" section -> []; a future snapshot is clamped to 0
+            d3 = base / "c3" / (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d_%H-%M")
+            d3.mkdir(parents=True)
+            (d3 / "protokoll-x.txt").write_text("nichts fehlgeschlagen.\n\nFEHLER:\n", encoding="utf-8")
+            L.BACKUP_DIR = d3.parent
+            s = L.backup_last_snapshot()
+            self.assertEqual(s["errors"], 0)
+            self.assertEqual(s["failed"], [])
+            self.assertEqual(s["age_days"], 0)
+        finally:
+            L.BACKUP_DIR = old_dir
 
     def test_qr(self):
         g = L.qr_matrix("https://my-pc.lan:8097/pair?invite=" + "A" * 22)
@@ -682,6 +1031,105 @@ class T(unittest.TestCase):
         # with nothing loaded the previous selection stays
         self.assertIn("else if (keys.has(prev)) want = prev;", html)
 
+    def test_basalt_list_preselects_loaded_model(self):
+        """28.12.: the Basalt list jumps to the loaded model only when it changes, so a manual
+        pick survives the status rebuild."""
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('const run = b.loaded && bmo ? bmo.file : "";', html)
+        self.assertIn('if (run !== (sel.dataset.run || "")) { sel.dataset.run = run; if (run) sel.value = run; }', html)
+        self.assertIn('set_locked:"Gesperrt: Basalt läuft"', html)
+
+    def test_basalt_list_rebuilds_on_content_change(self):
+        """28.12.: the Basalt list is rebuilt when files or aliases change, not only when the
+        count changes; the previous pick survives only if it still exists, otherwise the
+        loaded model is preselected again."""
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("const listSame = sel.options.length === ms.length && ms.every((m, i) => sel.options[i].value === m.file && sel.options[i].textContent === m.alias);", html)
+        self.assertIn("if (cur && ms.some(m => m.file === cur)) sel.value = cur;", html)
+        self.assertIn("else if (b.loaded && bmo) sel.value = bmo.file;", html)
+
+    def test_selectable_backup_dialog_ui(self):
+        """28.12.: selectable backup (backup.selectable) opens a part list from the script's
+        "-Liste" answer: checkboxes with sizes per group, a sum vs. free-space line (shared
+        files count only once, red when over), a "Nicht dabei" line, the last choice in
+        localStorage ("bkItems") and a confirm text carrying that line. The old options
+        dialog stays untouched for selectable=false."""
+        ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
+        html = ui.read_text(encoding="utf-8")
+        # the menu opens the part list only when the backup status says selectable
+        self.assertIn('if (bkData && bkData.selectable) { bkSelOpen(); return; }', html)
+        self.assertIn('api("/api/backup/items")', html)
+        # Start stays disabled until the list loaded
+        self.assertIn('$("bkDlgGo").disabled = true; bkSelItems = null;', html)
+        # every new string lives in BOTH dictionaries (German with real umlauts + English)
+        for k in ("bk_load", "bk_load_err", "bk_grp_basis", "bk_grp_basalt", "bk_grp_strata",
+                  "bk_grp_extra", "bk_item_config", "bk_item_projekte", "bk_item_owui",
+                  "bk_item_tools", "bk_item_wsl", "bk_new", "bk_sum", "bk_sum_nf", "bk_miss"):
+            self.assertEqual(html.count(k + ":"), 2)
+        self.assertIn('bk_miss:"Nicht dabei: {l}"', html)
+        self.assertIn('bk_miss:"Not included: {l}"', html)
+        # basis/extra labels are translated by id; model labels stay as they are
+        self.assertIn('const bkLabel = it => { const k = "bk_item_" + it.id, s = t(k); return s === k ? it.label : s; };', html)
+        # shared files count only once in the sum; over the free space goes red
+        self.assertIn("if (e.n > 1) sum -= (e.n - 1) * e.b;", html)
+        self.assertIn('sumEl.classList.toggle("bk-over", bkSelFree != null && sum > bkSelFree);', html)
+        # the last choice is remembered in localStorage ("bkItems") and saved on Start
+        self.assertIn('localStorage.getItem("bkItems")', html)
+        self.assertIn('localStorage.setItem("bkItems"', html)
+        # unseen ids are NEW -> unchecked and marked "neu"
+        self.assertIn("ids.forEach(id => { if (!known.has(id)) bkSelNew.add(id); });", html)
+        # confirm text includes the "Nicht dabei" line when parts are unchecked
+        self.assertIn('if (miss.length) text += "\\n" + t("bk_miss", {l: miss.join(", ")});', html)
+        # the run sends backup_items; the old dialog still sends backup_opts
+        self.assertIn('bkRun({action: "backup", backup_items: ids});', html)
+        self.assertIn('bkRun({action: "backup", backup_opts:', html)
+        # the WSL hint (the distro must be stopped first) stays in the part list
+        self.assertIn('$("bkSelWsl").hidden = !bkSelItems.some(i => i.id === "wsl");', html)
+        # textContent/createElement only, no innerHTML with server data; the list scrolls on a phone
+        self.assertIn("while (list.firstChild) list.removeChild(list.firstChild)", html)
+        self.assertNotIn('bkSelList").innerHTML', html)
+        self.assertIn(".bk-sel-list{max-height:40vh;overflow-y:auto}", html)
+
+    def test_backup_progress_ui(self):
+        """28.12.: the backup card shows a progress bar while a backup runs: percent, a GB/label/
+        minutes line (textContent only), a one-time msg() announcement when the run finishes and
+        a single adaptive timer: 60 s as before, 3 s while running with the card visible, back
+        to 60 s when the run finishes."""
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        # every new string lives in BOTH dictionaries (German with real umlauts + English)
+        for k in ("bk_pct", "bk_prog", "bk_prog_nl", "bk_done_ok", "bk_done_err"):
+            self.assertEqual(html.count(k + ":"), 2)
+        self.assertIn('bk_prog:"{d} von {t} GB · {l} · seit {m} Min."', html)
+        self.assertIn('bk_prog:"{d} of {t} GB · {l} · {m} min in"', html)
+        self.assertIn('bk_prog_nl:"{d} von {t} GB · seit {m} Min."', html)
+        self.assertIn('bk_done_ok:"Sicherung fertig, ohne Fehler"', html)
+        self.assertIn('bk_done_ok:"Backup done, no errors"', html)
+        self.assertIn('bk_done_err:"Sicherung fertig: {n} Fehler"', html)
+        self.assertIn('bk_done_err:"Backup done: {n} errors"', html)
+        # percent + bar + detail line from the progress dict, textContent/style only
+        self.assertIn('id="bkProgPct"', html)
+        self.assertIn('id="bkProgFill"', html)
+        self.assertIn('id="bkProgLine"', html)
+        self.assertIn('$("bkProgPct").textContent = t("bk_pct", {p: pr.pct});', html)
+        self.assertIn('$("bkProgFill").style.width = pr.pct + "%";', html)
+        self.assertIn('bkSize(pr.done)', html)
+        self.assertIn('const pr = b.running ? b.progress : null;', html)
+        self.assertNotIn('bkProg").innerHTML', html)
+        # the finished run is announced once (running -> finished) with the existing msg()
+        self.assertIn("if (bkWasRunning && !b.running && b.last_run && b.last_run.finished) {", html)
+        self.assertIn('msg(t("bk_done_ok"), true);', html)
+        self.assertIn('msg(t("bk_done_err", {n: b.last_run.errors}), false);', html)
+        # one adaptive timer replaces the fixed 60 s interval: 3 s while running and the card
+        # is visible, 60 s otherwise; every tick goes through loadBackup (no parallel timers)
+        self.assertNotIn("setInterval(() => { if (!document.hidden) loadBackup(); }, 60000);", html)
+        self.assertIn("function bkDelay(){ return (bkData && bkData.running && bkCardVisible() && !document.hidden) ? 3000 : 60000; }", html)
+        self.assertIn("function bkArm(){ clearTimeout(bkTimer); bkTimer = setTimeout(bkTick, bkDelay()); }", html)
+        self.assertIn('async function bkTick(){ if (BOOT.role === "admin" && !document.hidden) await loadBackup(); else bkArm(); }', html)
+        # the delay is recomputed on every status update, so the fast refresh stops when finished
+        self.assertIn("catch(e) {} bkArm(); }", html)
+        # opening the gear menu re-arms the timer (card becomes visible -> 3 s while running)
+        self.assertIn("gearMenuEl.hidden = !gearMenuEl.hidden; gearPlace(); bkArm();", html)
+
     def test_settings_note_once_and_nofit_marking(self):
         """27.12.: the info note must appear once per row (effect text OR suffix, never both),
         a model whose estimate predictably exceeds the VRAM gets the red 'nofit' state, and
@@ -701,7 +1149,8 @@ class T(unittest.TestCase):
         self.assertIn('if (blocked) state = "locked";', html)
         self.assertIn('else if (m && m.ran_before) state = "ran";', html)
         self.assertIn('else if (est && g.ok && available != null) state = (est <= available ? "fit" : "nofit");', html)
-        self.assertIn('renderSettings($("strataSettings"), m ? m.settings : [], state);', html)
+        self.assertIn('renderSettings($("strataSettings"), m ? m.settings : [], state, $("smodel").value,', html)
+        self.assertIn('store: "strataOpts:" + m.id', html)
         # the #smodel dropdown shows red entries: lock-blocked or predictably too big
         self.assertIn('const blockedA = mdl && mdl.exclusive !== false && (mdl.holders || {}).basalt;', html)
         self.assertIn('o.style.color = (blockedA || (x && x.est_mib && gA.ok && avA != null && x.est_mib > avA)) ? "var(--red)" : "";', html)
@@ -711,11 +1160,12 @@ class T(unittest.TestCase):
         ui = Path(__file__).resolve().parents[1] / "ui" / "index.html"
         html = ui.read_text(encoding="utf-8")
         self.assertIn('if (it && it.loaded) state = "loaded";', html)
-        self.assertIn('const bad = !it.loaded && e && e > avail;', html)
+        self.assertIn('const bad = !it.loaded && e && avail != null && e > avail;', html)
         self.assertIn('const state = m && m.loaded ? "loaded" :', html)
+        self.assertIn('m && m.ran_before ? "ran"', html)               # 28.12.: Basalt ran_before stays green
         self.assertIn('state === "fit" || state === "ran" || state === "loaded"', html)
         self.assertIn('if (!x.loaded && x.est != null', html)
-        self.assertIn('(x && !x.loaded && x.est_mib', html)
+        self.assertIn('(x && !x.loaded && !x.ran_before && x.est_mib', html)   # ...and the list hint skips it
         self.assertIn('set_loaded:"läuft gerade"', html)
         self.assertIn('set_loaded:"running now"', html)
 
@@ -728,6 +1178,11 @@ class T(unittest.TestCase):
         self.assertEqual(L._ver_tuple(""), (0,))
         self.assertLess(L._ver_tuple("1.0"), L._ver_tuple("1.0.1"))
         self.assertIsNone(L._exe_version(TMP / "does-not-exist.exe"))
+        # 28.12.: _ver_gt zero-pads both sides, so 'v1.0.0' is NOT newer than local '1.0'
+        self.assertFalse(L._ver_gt("v1.0.0", "1.0"))
+        self.assertTrue(L._ver_gt("1.0.1", "1.0"))
+        self.assertFalse(L._ver_gt("0.2.43", "v0.2.44"))
+        self.assertTrue(L._ver_gt("v0.2.44", "0.2.43"))
 
     def test_updates_check_and_toggle(self):
         """27.12.: the background check compares the local version with the latest GitHub tag
@@ -772,11 +1227,18 @@ class T(unittest.TestCase):
         L.updates_check()
         self.assertEqual(calls, [])
         self.assertEqual(L.updates_payload()["engines"]["strata"]["local"], "0.1.0")
+        # 28.12.: a disabled check clears stale 'update available' flags (banner must not stay)
+        pay = L.updates_payload()
+        self.assertFalse(pay["engines"]["strata"]["update"])
+        self.assertIsNone(pay["engines"]["strata"]["latest"])
+        self.assertFalse(pay["engines"]["basalt"]["update"])
         # toggle: invalid value rejected; valid value lands in config.json
         self.assertFalse(L.updates_toggle({"enabled": "yes"})["ok"])
+        L._UPDATES["engines"]["strata"]["update"] = True     # stale verdict before switching off
         r = L.updates_toggle({"enabled": False}, "test")
         self.assertTrue(r["ok"], r)
         self.assertFalse(L.UPDATES_ENABLED)
+        self.assertFalse(L._UPDATES["engines"]["strata"]["update"])   # 28.12.: toggle off clears it too
         cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
         self.assertFalse(cfg["updates"]["enabled"])
 
@@ -806,6 +1268,26 @@ class T(unittest.TestCase):
         r = L.act_strata_update()
         self.assertFalse(r["ok"])
         self.assertIn("Basalt läuft", r["message"])
+
+    def test_strata_update_refresh_without_force(self):
+        """28.12.: after a successful update the versions are re-read WITHOUT force: with
+        updates.enabled off no GitHub request may be sent (force would bypass the flag)."""
+        dummy = TMP / "strata.cmd"
+        dummy.write_text("", encoding="utf-8")
+        saved = (L._x, L.strata_model, L.listeners, L.processes, L.run, L.updates_check)
+        def restore():
+            L._x, L.strata_model, L.listeners, L.processes, L.run, L.updates_check = saved
+        self.addCleanup(restore)
+        L._x = lambda p: dummy
+        L.strata_model = lambda: {"serving": False, "app_running": False, "model": None}
+        L.listeners = lambda: set()
+        L.processes = lambda: []
+        L.run = lambda *a, **k: (0, "ok")
+        calls = []
+        L.updates_check = lambda force=False: calls.append(force)
+        r = L.act_strata_update()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(calls, [False])   # not forced -> respects updates.enabled
 
     def test_updates_ui_routes_and_settings(self):
         """27.12.: engine cards carry the version span + update rows (Strata button = action with
@@ -1005,6 +1487,7 @@ class BasaltStart(unittest.TestCase):
             "BASALT_BIN", "BASALT_HELPER", "BASALT_MODELS", "ENGINE_EXCLUSIVE",
             "gpu_holders", "basalt_helper", "stop_basalt_tree",
             "start_basalt_server", "listeners",
+            "basalt_config_files", "metrics", "act_strata", "wait_port", "DRY_RUN",
         )
         self.saved = {name: getattr(L, name) for name in names}
         L.BASALT_BIN = self.d / "basalt.exe"
@@ -1032,6 +1515,109 @@ class BasaltStart(unittest.TestCase):
     def tearDown(self):
         for name, value in self.saved.items():
             setattr(L, name, value)
+
+    def test_basalt_ran_before_remembers_loaded_models(self):
+        # 28.12.: Basalt kann Teile in den RAM auslagern. Ein Modell, das hier schon geladen war,
+        # wird lokal gemerkt ("ran before") und im Payload markiert. Alles bleibt im
+        # Temp-Verzeichnis (Test-Config), nie im echten Datenordner.
+        self.assertTrue(str(L.BASALT_RAN_FILE).startswith(str(TMP)))
+        ran_file = Path(tempfile.mkdtemp(prefix="basalt-ran-", dir=str(TMP))) / "basalt-ran.json"
+        saved = {k: getattr(L, k) for k in ("http_get", "basalt_models_cached", "BASALT_RAN_FILE")}
+        seen = {"model": "A"}
+
+        def fake_http(url, *a, **k):
+            if f":{L.PORTS['basalt']}/" in url:
+                return 200, json.dumps({"loaded": True, "model": seen["model"]})
+            return 0, ""
+
+        L.BASALT_RAN_FILE = ran_file
+        L.basalt_models_cached = lambda: [{"file": "a.basalt", "alias": "A"},
+                                          {"file": "b.basalt", "alias": "B"}]
+        L.http_get = fake_http
+        try:
+            self.assertEqual(L.basalt_ran_models(), [])          # fehlende Datei -> leere Liste
+            ran_file.write_text("{broken", encoding="utf-8")
+            self.assertEqual(L.basalt_ran_models(), [])          # kaputte Datei -> leere Liste
+            p = L.models_payload()
+            by_file = {m["file"]: m for m in p["basalt"]}
+            self.assertTrue(by_file["a.basalt"]["loaded"])
+            self.assertTrue(by_file["a.basalt"]["ran_before"])   # geladen gilt ab jetzt als "ran before"
+            self.assertFalse(by_file["b.basalt"]["ran_before"])
+            self.assertEqual(json.loads(ran_file.read_text(encoding="utf-8")), ["a.basalt"])
+            # ein zweites geladenes Modell haengt an; ein bekannter Name wird nicht neu geschrieben
+            seen["model"] = "B"
+            p = L.models_payload()
+            by_file = {m["file"]: m for m in p["basalt"]}
+            self.assertTrue(by_file["b.basalt"]["loaded"])
+            self.assertTrue(by_file["b.basalt"]["ran_before"])
+            self.assertTrue(by_file["a.basalt"]["ran_before"])   # aus der Datei gemerkt
+            self.assertEqual(json.loads(ran_file.read_text(encoding="utf-8")), ["a.basalt", "b.basalt"])
+            stamp = ran_file.stat().st_mtime_ns
+            L.models_payload()                                   # nichts neues -> kein Schreiben
+            self.assertEqual(ran_file.stat().st_mtime_ns, stamp)
+            self.assertFalse(ran_file.with_suffix(".tmp").exists())   # atomisch: keine Temp-Reste
+        finally:
+            for k, v in saved.items():
+                setattr(L, k, v)
+
+    def _config_start_env(self):
+        """Shared env for the apply-on-start tests: a Basalt config with one entry (max-running 4)
+        in the temp dir, exclusive lock on, Strata holding a model until it is stopped."""
+        cfg = self.d / "basalt-config.json"
+        cfg.write_text(json.dumps({"models": [{"model": "m.basalt", "alias": "A", "max-running": 4}]}), encoding="utf-8")
+        state = {"strata_holds": True}
+        L.ENGINE_EXCLUSIVE = True
+        L.gpu_holders = lambda: {"strata_procs": (["x"] if state["strata_holds"] else []),
+                                 "strata_serving": state["strata_holds"],
+                                 "strata_holds": state["strata_holds"], "basalt_holds": False}
+        L.basalt_config_files = lambda: [cfg]
+        L.metrics = lambda lang="de": {"gpu": {"ok": True, "total_mib": 16303, "used_mib": 100}}
+        L.DRY_RUN = False
+        self.use_helper((0, self.selected(), ""), wait=(0, {"ok": True}, ""))
+
+        def stop_strata(kind, model=None):
+            state["strata_holds"] = False
+            return {"ok": True, "message": "Strata gestoppt"}
+
+        L.act_strata = stop_strata
+        L.wait_port = lambda *a, **k: True
+        return cfg
+
+    def test_apply_on_start_waits_for_confirm_then_writes_once(self):
+        # 28.12.: apply happens right before the real start. needs_confirm (not confirmed yet)
+        # must leave the config alone; the confirmed start writes it exactly once.
+        cfg = self._config_start_env()
+        body = {"engine": "basalt", "model": "m.basalt", "config_decided": 1,
+                "config_apply": {"max-running": 1}}
+        r = L.act_model_start(body)                                   # Strata holds -> confirm first
+        self.assertTrue(r.get("needs_confirm"), r)
+        self.assertEqual(json.loads(cfg.read_text(encoding="utf-8"))["models"][0]["max-running"], 4)
+        self.assertFalse([p for p in self.d.iterdir() if ".bak-" in p.name])
+        body["unload_other"] = True
+        r = L.act_model_start(body)
+        self.assertTrue(r.get("ok"), r)
+        self.assertEqual(json.loads(cfg.read_text(encoding="utf-8"))["models"][0]["max-running"], 1)
+        self.assertEqual(len([p for p in self.d.iterdir() if ".bak-" in p.name]), 1)   # exactly one backup
+        self.assertEqual(self.service_calls.count("start"), 1)
+
+    def test_apply_on_start_dry_run_writes_nothing(self):
+        cfg = self._config_start_env()
+        L.DRY_RUN = True
+        r = L.act_model_start({"engine": "basalt", "model": "m.basalt", "config_decided": 1,
+                               "unload_other": True, "config_apply": {"max-running": 1}})
+        self.assertTrue(r.get("dry_run"), r)
+        self.assertEqual(json.loads(cfg.read_text(encoding="utf-8"))["models"][0]["max-running"], 4)
+        self.assertFalse([p for p in self.d.iterdir() if ".bak-" in p.name])
+        self.assertEqual(self.service_calls, [])
+
+    def test_act_basalt_rejects_unknown_lever_before_start(self):
+        # the whitelist check runs inside act_basalt before anything starts and before anything is written
+        L.DRY_RUN = False   # the test config runs dry_run: apply would skip the whitelist otherwise
+        self.use_helper((0, self.selected(), ""))
+        r = L.act_basalt("start", "m.basalt", {"kv": "q4_0"})
+        self.assertFalse(r["ok"])
+        self.assertIn("Unbekannte Config-Aenderung", r["message"])
+        self.assertEqual(self.service_calls, [])
 
     @staticmethod
     def selected(**changes):
@@ -1537,6 +2123,56 @@ class ExclusiveHttp(unittest.TestCase):
         self.assertEqual(st, 403, data)
         self.assertFalse(_json.loads(data).get("ok"))
         self.assertTrue(L.ENGINE_EXCLUSIVE)
+
+    def test_family_start_strips_config_apply(self):
+        # 28.12.: a family device may start models (when allowed) but must never rewrite the
+        # Basalt config: the handler strips config_apply and sets config_decided before the action.
+        import json as _json
+        tok, sess, s = self._dev("family", "Tablet")
+        d = Path(tempfile.mkdtemp(prefix="fam-start-", dir=str(TMP)))
+        (d / "m.basalt").write_text("x", encoding="utf-8")
+        cfg = d / "basalt-config.json"
+        cfg.write_text(_json.dumps({"models": [{"model": "m.basalt", "alias": "A", "max-running": 4}]}), encoding="utf-8")
+        # the strip helper itself: family loses the levers and the dialog, admin passes through
+        b = {"action": "model_start", "config_apply": {"max-running": 1}}
+        fb = L.action_body_for_role("model_start", b, "family")
+        self.assertNotIn("config_apply", fb)
+        self.assertEqual(fb["config_decided"], 1)
+        self.assertEqual(L.action_body_for_role("model_start", b, "admin"), b)
+        self.assertEqual(L.action_body_for_role("basalt_stop", b, "family"), b)   # not a model action -> untouched
+        captured = {}
+        saved = {k: getattr(L, k) for k in ("FAMILY_CAN_START_MODELS", "BASALT_MODELS", "basalt_config_files",
+                                            "metrics", "gpu_holders", "act_basalt", "DRY_RUN", "ENGINE_EXCLUSIVE")}
+        try:
+            L.FAMILY_CAN_START_MODELS = True
+            L.DRY_RUN = False          # the test config runs dry_run: do_load would be skipped otherwise
+            L.ENGINE_EXCLUSIVE = False # no real engine probes on this machine
+            L.BASALT_MODELS = d
+            L.basalt_config_files = lambda: [cfg]
+            L.metrics = lambda lang="de": {"gpu": {"ok": True, "total_mib": 16303, "used_mib": 100}}
+            L.gpu_holders = lambda: {"strata_procs": [], "strata_serving": False,
+                                     "strata_holds": False, "basalt_holds": False}
+
+            def fake_act(kind, model_file, config_changes=None):
+                captured["changes"] = config_changes
+                return {"ok": True, "message": "gestartet"}
+
+            L.act_basalt = fake_act
+            body = {"action": "model_start", "engine": "basalt", "model": "m.basalt",
+                    "config_apply": {"max-running": 1}}
+            st, hdr, data = self._req("POST", "/api/action", _json.dumps(body),
+                                      {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+                                       "Origin": f"http://{self.host}",
+                                       "Cookie": f"aib_device={tok}; aib_session={sess}"},
+                                      "192.168.1.20")
+            self.assertEqual(st, 200, data)
+            self.assertTrue(_json.loads(data).get("ok"), data)
+            self.assertIsNone(captured.get("changes", "missing"))    # stripped: act_basalt gets no levers
+            self.assertEqual(_json.loads(cfg.read_text(encoding="utf-8"))["models"][0]["max-running"], 4)
+            self.assertFalse([p for p in d.iterdir() if ".bak-" in p.name])
+        finally:
+            for k, v in saved.items():
+                setattr(L, k, v)
 
     def test_admin_remote_ok_and_logs_name(self):
         import json as _json
@@ -2081,6 +2717,8 @@ class DeviceKeyAuth(unittest.TestCase):
         self.assertEqual(st, 403)
         st, _h, _d = fam.req("GET", "/api/backup")
         self.assertEqual(st, 403)
+        st, _h, _d = fam.req("GET", "/api/backup/items")
+        self.assertEqual(st, 403)
         # writing with a valid session CSRF still ends in 403 because of the role
         st, _h, d = fam.post_json("/api/ui/hide", {"hide": []}, boot["csrf"])
         self.assertEqual(st, 403)
@@ -2093,6 +2731,21 @@ class DeviceKeyAuth(unittest.TestCase):
         self.assertEqual(st, 200)
         st, _h, _d = pc.req("GET", "/api/backup")
         self.assertEqual(st, 200)
+        # selectable backup items: the admin device gets the script's part list as JSON
+        saved = (L.BACKUP_SELECTABLE, L.backup_items)
+        try:
+            L.BACKUP_SELECTABLE = True
+            L.backup_items = lambda: {"items": [{"id": "config", "group": "System",
+                                                 "label": "Konfiguration", "bytes": 1, "default": True}],
+                                      "free_bytes": 42}
+            st, _h, d = pc.req("GET", "/api/backup/items")
+            self.assertEqual(st, 200)
+            pay = json.loads(d)
+            self.assertTrue(pay["ok"])
+            self.assertEqual(pay["items"][0]["id"], "config")
+            self.assertEqual(pay["free_bytes"], 42)
+        finally:
+            L.BACKUP_SELECTABLE, L.backup_items = saved
 
 
 
@@ -2713,6 +3366,49 @@ class StrataStart(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(list(calls[0][1]), ["-Family", "fam1", "-Model", "q4"])
 
+    def test_start_opts_reach_the_script_as_flags(self):
+        """One-time settings flags: every whitelisted value is accepted and reaches the script
+        as -Context/-Vision/-Parallel/-Kv/-Mtp; an opt context wins over the entry's context."""
+        L.STRATA_START = self.script
+        calls = self._patch(0, "ok", api={"ok": True, "model": "q4"})
+        saved_ref = L.refresh_after_strata
+        L.refresh_after_strata = lambda oc, ow: "Hinweis"
+        self.addCleanup(setattr, L, "refresh_after_strata", saved_ref)
+        allowed = {"context": ("32k", "64k", "128k", "256k"), "vision": ("off", "on", "gpu", "cpu"),
+                   "parallel": (1, 2, 3, 4), "kv": ("int8", "q4_0"), "mtp": ("on", "off")}
+        for key, values in allowed.items():
+            for v in values:
+                r = L.act_strata("start", "m1", {key: v})
+                self.assertTrue(r["ok"], (key, v, r))
+        self.assertEqual(len(calls), 16)                 # 4+4+4+2+2 starts, nothing else ran
+        self.assertEqual(list(calls[-1][1]), ["-Family", "fam1", "-Model", "q4", "-Mtp", "off"])
+        r = L.act_strata("start", "m1", {"context": "128k", "vision": "gpu", "parallel": 3,
+                                         "kv": "int8", "mtp": "on"})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(list(calls[-1][1]),
+                         ["-Family", "fam1", "-Model", "q4", "-Context", "128k", "-Vision", "gpu",
+                          "-Parallel", "3", "-Kv", "int8", "-Mtp", "on"])
+        r = L.act_strata("start", "m2", {"context": "256k"})   # the opt wins over the entry's 64k
+        self.assertEqual(list(calls[-1][1]), ["-Family", "fam2", "-Model", "iq3_xxs", "-Context", "256k"])
+
+    def test_unknown_start_option_is_refused_before_any_script_call(self):
+        L.STRATA_START = self.script
+        calls = self._patch(0, "ok", api={"ok": True, "model": "q4"})
+        saved_ref = L.refresh_after_strata
+        L.refresh_after_strata = lambda oc, ow: "Hinweis"
+        self.addCleanup(setattr, L, "refresh_after_strata", saved_ref)
+        for opts in ({"foo": "1"}, {"context": "8k"}, {"vision": "auto"}, {"parallel": 5},
+                     {"parallel": "2"}, {"kv": "int4"}, {"mtp": "maybe"}):
+            r = L.act_strata("start", "m1", opts)
+            self.assertFalse(r["ok"], opts)
+            self.assertIn("Unbekannte Strata-Option", r["message"])
+            self.assertEqual(calls, [])                  # the whitelist runs before the script
+        r = L.act_strata("start", "m1", {"kv": "int4"})
+        self.assertIn("kv=int4", r["message"])           # the refused option is named
+        r = L.act_strata("start", "m1", "kaputt")        # a non-dict opts means "no options"
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(list(calls[-1][1]), ["-Family", "fam1", "-Model", "q4"])
+
     def test_script_failure_reports_code_and_tail(self):
         L.STRATA_START = self.script
         self._patch(5, "zeile1\nzeile2\nFehler: Modell fehlt")
@@ -2824,6 +3520,171 @@ class StrataStart(unittest.TestCase):
         self.assertIn("Ein fehlendes Modell wird ggf. heruntergeladen.", html)
         self.assertIn("A missing model may be downloaded.", html)
         self.assertIn('t("strata_in_app")', html)   # the no-script fallback text stays
+
+class StrataDiscover(unittest.TestCase):
+    """strata_models_all() (28.12.): konfigurierte Eintraege zuerst (sie gewinnen immer), danach
+    die in Strata's eigenen Run-Configs und Tabellen gefundenen Modelle. setup.py / *_family.py
+    werden NUR als Text gelesen - nichts wird importiert oder ausgefuehrt. Unbekannte Familie oder
+    unsichere Gross-/Kleinschreibung wird uebersprungen, nie geraten. Alle Dateien sind temporaer;
+    echte Strata-Dateien werden nicht angefasst."""
+
+    SETUP_TEXT = (
+        'FAMILIES = {\n'
+        '    "qwen": {\n'
+        '        "title": "Qwen",\n'
+        '        "name": "qwenx",\n'
+        '    },\n'
+        '    "long": {\n'
+        '        "title": "Long",\n'
+        '        "name": "qwenx-long",\n'
+        '    },\n'
+        '    "noname": {\n'
+        '        "title": "Ohne Name",\n'
+        '    },\n'
+        '}\n'
+        'OWN_PATH_FAMILIES = {\n'
+        '    "own": {\n'
+        '        "title": "Own",\n'
+        '        "name": "ownx",\n'
+        '        "models": {\n'
+        '            "Q4": {"label": "q4"},\n'
+        '        },\n'
+        '    },\n'
+        '}\n'
+        'MODELS = {\n'
+        '    "IQ3_S": {"label": "iq3 s"},\n'
+        '}\n'
+        'ALIAS = {\n'
+        '    "iq3_s": "GSQ-RCO-IQ3_S",\n'
+        '}\n'
+        'OUTSIDE = {"name": "not-a-family"}\n'
+    )
+    MODULE_TEXT = (
+        'FAMILY = "famx"\n'
+        'TITLE = "Fam X"\n'
+        'BUILDS = ("Ultra", "Compact")\n'
+    )
+
+    def setUp(self):
+        self.d = Path(tempfile.mkdtemp(prefix="locaidash-disc-", dir=TMP))
+        self.setup_py = self.d / "setup.py"
+        self.setup_py.write_text(self.SETUP_TEXT, encoding="utf-8")
+        ctl = self.d / "strata_control"
+        ctl.mkdir()
+        (ctl / "famx_family.py").write_text(self.MODULE_TEXT, encoding="utf-8")
+        self.log_dir = self.d / "install"
+        self.log_dir.mkdir()
+        self.model_file = self.d / "model-x.strata"
+        self.model_file.write_text("x", encoding="utf-8")
+        saved = (L.STRATA_SETUP, L.STRATA_LOG_DIR, L.STRATA_MODELS, dict(L._STRATA_DISCOVER_CACHE))
+
+        def restore():
+            L.STRATA_SETUP, L.STRATA_LOG_DIR, L.STRATA_MODELS = saved[0], saved[1], saved[2]
+            L._STRATA_DISCOVER_CACHE.clear()
+            L._STRATA_DISCOVER_CACHE.update(saved[3])
+
+        self.addCleanup(restore)
+        L.STRATA_SETUP = self.setup_py
+        L.STRATA_LOG_DIR = self.log_dir
+        L.STRATA_MODELS = []
+
+    def _run(self, tag, model_name, args):
+        (self.log_dir / f"strata-{tag}.json").write_text(
+            json.dumps({"model_name": model_name, "args": args}), encoding="utf-8")
+
+    def test_discovered_models(self):
+        args = ["--model", str(self.model_file)]
+        self._run("famx-ultra", "famx-ultra", args)
+        self._run("qwenx-iq3_s", "qwenx-iq3_s", args)
+        self._run("qwenx-long-q4", "qwenx-long-q4", args)
+        ms = {m["id"]: m for m in L.strata_models_all()}
+        self.assertEqual(set(ms), {"famx-ultra", "qwenx-iq3_s", "qwenx-long-q4"})
+        # Spezialfamilie: FAMILY/TITLE aus dem Modul, Modelloeschluessel nur aus dem Modultext
+        self.assertEqual((ms["famx-ultra"]["label"], ms["famx-ultra"]["family"], ms["famx-ultra"]["model"]),
+                         ("Fam X Ultra", "famx", "Ultra"))
+        # "IQ3_S" und "iq3_s" existieren beide: der strukturierte Dict-Key loest die Schreibung
+        self.assertEqual((ms["qwenx-iq3_s"]["label"], ms["qwenx-iq3_s"]["family"], ms["qwenx-iq3_s"]["model"]),
+                         ("Qwen IQ3_S", "qwen", "IQ3_S"))
+        # laengster Familienname gewinnt: "qwenx-long-", nicht "qwenx-" + "long-q4"
+        self.assertEqual((ms["qwenx-long-q4"]["label"], ms["qwenx-long-q4"]["family"], ms["qwenx-long-q4"]["model"]),
+                         ("Long Q4", "long", "Q4"))
+        self.assertTrue(all(m["context"] == "" and m["est_mib"] is None for m in ms.values()))
+
+    def test_skips_undetermined_or_missing(self):
+        self._run("famx-fehlt", "famx-fehlt", ["--model", str(self.d / "gibt-es-nicht.strata")])  # Modelldatei fehlt
+        self._run("gibt-es-nicht-foo", "gibt-es-nicht-foo", ["--model", str(self.model_file)])    # Familie unbekannt
+        self._run("famx-ohne-flag", "famx-ultra", ["--kv", "int8"])                               # kein --model/--pack
+        (self.log_dir / "strata-famx-compact.choices.json").write_text(
+            json.dumps({"model_name": "famx-compact", "args": ["--model", str(self.model_file)]}),
+            encoding="utf-8")                                                                     # choices sind keine Run-Config
+        self.assertEqual(L.strata_models_all(), [])
+
+    def test_all_model_pack_paths_must_exist(self):
+        # Modelldatei da, Pack-Pfad fehlt -> die Config wird uebersprungen (alle Pfade muessen existieren)
+        self._run("qwenx-beides", "qwenx-iq3_s",
+                  ["--model", str(self.model_file), "--pack", str(self.d / "pack-fehlt")])
+        self.assertEqual(L.strata_models_all(), [])
+
+    def test_family_scope_is_module_only(self):
+        # "IQ3_S" steht in setup.py (Scope qwen), aber nicht im famx-Modul -> wird uebersprungen
+        self._run("famx-iq3_s", "famx-iq3_s", ["--model", str(self.model_file)])
+        self.assertEqual(L.strata_models_all(), [])
+
+    def test_configured_entries_win(self):
+        self._run("famx-ultra", "famx-ultra", ["--model", str(self.model_file)])
+        # gleiche Familie+Modell (andere Schreibung): der konfigurierte Eintrag gewinnt
+        L.STRATA_MODELS = [{"id": "eigene", "label": "Eigen", "family": "FAMX", "model": "ultra"}]
+        self.assertEqual([m["id"] for m in L.strata_models_all()], ["eigene"])
+        # gleiche ID: Erkennung entfaellt, auch wenn Familie/Modell anders sind
+        L.STRATA_MODELS = [{"id": "famx-ultra", "label": "Anderer", "family": "ander", "model": "x"}]
+        self.assertEqual([m["id"] for m in L.strata_models_all()], ["famx-ultra"])
+
+    def test_missing_setup_means_configured_only(self):
+        self._run("famx-ultra", "famx-ultra", ["--model", str(self.model_file)])
+        L.STRATA_SETUP = self.d / "fehlend.py"        # gesetzt aber fehlend -> kein Fallback
+        L.STRATA_MODELS = [{"id": "m1", "label": "Eins", "family": "f", "model": "m"}]
+        self.assertEqual([m["id"] for m in L.strata_models_all()], ["m1"])
+
+    def test_autodetect_picks_the_newest_version_dir_numerically(self):
+        ctl = self.d / "la" / "Strata" / "components" / "control"
+        for ver, text in (("0.1.96", "x = 1\n"), ("0.1.100", self.SETUP_TEXT)):
+            (ctl / ver).mkdir(parents=True)
+            (ctl / ver / "setup.py").write_text(text, encoding="utf-8")
+        famx_ctl = ctl / "0.1.100" / "strata_control"
+        famx_ctl.mkdir()
+        (famx_ctl / "famx_family.py").write_text(self.MODULE_TEXT, encoding="utf-8")
+        self._run("famx-ultra", "famx-ultra", ["--model", str(self.model_file)])
+        # lexikografisch waere "0.1.96" die letzte ("9" > "1"); numerisch muss 0.1.100 gewinnen
+        L.STRATA_SETUP = None
+        saved_env = os.environ.get("LOCALAPPDATA")
+        os.environ["LOCALAPPDATA"] = str(self.d / "la")
+
+        def restore_env():
+            if saved_env is None:
+                os.environ.pop("LOCALAPPDATA", None)
+            else:
+                os.environ["LOCALAPPDATA"] = saved_env
+
+        self.addCleanup(restore_env)
+        self.assertEqual([(m["id"], m["family"], m["model"]) for m in L.strata_models_all()],
+                         [("famx-ultra", "famx", "Ultra")])
+
+    def test_autodetect_empty_base_stays_empty(self):
+        la = self.d / "leer"
+        la.mkdir()
+        self._run("famx-ultra", "famx-ultra", ["--model", str(self.model_file)])
+        L.STRATA_SETUP = None
+        saved_env = os.environ.get("LOCALAPPDATA")
+        os.environ["LOCALAPPDATA"] = str(la)
+
+        def restore_env():
+            if saved_env is None:
+                os.environ.pop("LOCALAPPDATA", None)
+            else:
+                os.environ["LOCALAPPDATA"] = saved_env
+
+        self.addCleanup(restore_env)
+        self.assertEqual(L.strata_models_all(), [])
 
 class WindowsCore(unittest.TestCase):
     """Windows core scope: WSL module off by default, fail-fast buttons, neutral templates and example config."""
@@ -8064,6 +8925,7 @@ class ConfigFlags(unittest.TestCase):
             ("chat.ocr.enabled", '{"chat": {"ocr": {"enabled": []}}}'),
             ("chat.rag.enabled", '{"chat": {"rag": {"enabled": {}}}}'),
             ("wsl.enabled", '{"wsl": {"enabled": "wahr"}}'),
+            ("backup.selectable", '{"backup": {"selectable": "ja"}}'),
             ("tls", '{"tls": "kaputt"}'),                 # Abschnitt muss ein Objekt sein
             ("chat.rag", '{"chat": {"rag": []}}'),
             ("strata_models", '{"strata_models": "kaputt"}'),
@@ -8079,6 +8941,7 @@ class ConfigFlags(unittest.TestCase):
             ("strata_models[0].est_mib", '{"strata_models": [{"id": "a", "label": "x", "family": "f", '
                                          '"model": "m", "est_mib": 0}]}'),
             ("paths.strata_start", '{"paths": {"strata_start": 5}}'),
+            ("paths.strata_setup", '{"paths": {"strata_setup": 5}}'),
             ("", '[1, 2]'),                              # Wurzel muss ein Objekt sein
             ("", '"text"'),
         )

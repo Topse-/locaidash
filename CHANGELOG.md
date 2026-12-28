@@ -34,6 +34,31 @@ versioning: [SemVer](https://semver.org/).
   the dashboard button updates Engine and Control, while the desktop app is updated
   separately in the Strata app. The dialog works in German and English and closes
   with the button, a backdrop click, or Escape.
+- Basalt models that ran here before are marked green *ran before*, like Strata.
+  Loaded Basalt model files are remembered in `data/basalt-ran.json` (local only);
+  since Basalt can offload parts to RAM, such models stay green even when the VRAM
+  estimate says they do not fit, and the recommendation no longer claims that no
+  Basalt model fits while one is loaded or has run before.
+- Strata models are discovered automatically from Strata's own run configs
+  (`%LOCALAPPDATA%\Strata\install\strata-*.json`) and family tables (`setup.py`,
+  read as text only, nothing is executed). Configured `strata_models` entries
+  still win; a model is listed only if every `--model`/`--pack` path in its run
+  config exists, and unknown families are skipped. New optional key
+  `paths.strata_setup` points to `setup.py`.
+- The backup item in the ⚙ menu shows the error lines of the last backup
+  protocol (at most 5) and warns when the last backup is 7 days old or older.
+- Selectable backup (`backup.selectable`, default `false`): the backup script
+  can answer `-Liste` with one JSON line listing its backup parts (id, group,
+  label, size, default) plus free space, and a backup can then run only the
+  selected parts via `-Auswahl id1,id2`. The part list is served to admin
+  devices only; without the setting the backup runs exactly as before.
+- With `backup.selectable` on, the backup dialog lists the parts with their
+  sizes, sums them against the free space, names what is *not included* and
+  remembers the last choice on the device.
+- Backup progress: while a backup runs, the ⚙-menu card shows a progress bar
+  (percent, GB done/total, the script's label, elapsed minutes) when the
+  script prints `##P|<doneBytes>|<totalBytes>|<label>` lines, and the finished
+  run is announced once. Scripts without those lines behave exactly as before.
 
 ### Changed
 
@@ -43,11 +68,43 @@ versioning: [SemVer](https://semver.org/).
 - The drive view can be hidden with *Show storage* in the gear menu; the choice
   is stored per device and defaults to on.
 
+- Model settings: context choice (32k, 64k, 128k), a *permanent* note and an
+  admin-only *Original values* button for Basalt, the VRAM taken at the last
+  Basalt start, and remembered Strata choices per model and device.
+
 ### Fixed
 
 - A model that is already loaded now shows green *running now* in the model
   settings instead of a red *does not fit* based on the VRAM estimate. The
   loaded state also suppresses the red model-list warning.
+- Ticked "apply on start" checkboxes survive the 10 s status rebuild (only
+  while the same model stays selected), and the model picker keeps the config
+  dialog answer across the unload confirmation retry.
+- The Basalt config is now applied only after the start is confirmed and
+  allowed, right before the model really starts: a cancelled or refused start
+  and dry runs no longer touch the config file.
+- Family-role devices can no longer rewrite the Basalt config through
+  `config_apply`: the server strips it for non-admin roles and the UI hides
+  the apply checkboxes and dialog choices.
+- The Strata update button no longer bypasses the `updates.enabled` switch:
+  after the update the version check re-runs without *force*, so with the
+  check switched off no GitHub request is sent. A disabled check also clears
+  stale *update available* flags, so the banner does not keep an old verdict.
+- The version compare zero-pads both sides, so a tag `v1.0.0` is no longer
+  treated as newer than a local version `1.0`.
+- The available-VRAM calculation now adds back the VRAM of the model Basalt
+  currently holds (switching frees it too); if that amount is unknown, the
+  fit is left undecided instead of shown as red *does not fit*. The risky-start
+  suggestions use the same calculation.
+- Boolean values are rejected for `max-context` and `max-running`
+  (`true` no longer passes as the number 1).
+- Strata per-model settings without a configured start script are shown
+  info-only: their checkboxes would have been silently ignored at start.
+- The Basalt model list now preselects the loaded model once when it changes; a
+  manual pick afterwards is kept.
+- Fixed the German spelling in the hint *Gesperrt: Basalt läuft*.
+- The Basalt (and Strata) model list is rebuilt when a model is swapped for
+  another, not only when the number of models changes.
 
 ## [0.20.0] - 2026-12-26
 

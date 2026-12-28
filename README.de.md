@@ -56,7 +56,10 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
   du eingibst (siehe [Chat](docs/de/chat.md) und [Bibliothek](docs/de/library.md)). Bei
   `updates.enabled` (Standard `true`) fragt eine Startprüfung außerdem bei GitHub
   Release-Metadaten für Basalt und Strata ab; dort werden keine Chat-, Bibliotheks-,
-  Geräte- oder Einstellungsdaten gesendet. Die Seite selbst lädt keine Schriften, Skripte
+  Geräte- oder Einstellungsdaten gesendet. Der Strata-Knopf „Aktualisieren" startet
+  `strata update` von Strata selbst und lädt die neue Version aus dem Internet herunter;
+  das optionale Strata-Startskript kann außerdem ein fehlendes Modell laden
+  (`strata launch --yes`). Die Seite selbst lädt keine Schriften, Skripte
   oder Bilder aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI) werden
   nur geöffnet, wenn du sie antippst.
 - **Nur LAN/VPN.** Erreichbar nur aus den Netzen, die du in `config.json` erlaubst.

@@ -25,12 +25,14 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |
 | `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
 | `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional); `options` ordnet die Haken des Sicherungs-Dialogs den Schaltern deines Skripts zu (`basalt_all`, `qwen_skip`, `wsl`) |
+| `backup.selectable` | `false` (Standard). Bei `true` lassen sich Sicherungsteile auswählen: Dein Skript antwortet auf `-Liste` mit einer JSON-Zeile `{"items":[{"id","group","label","bytes","default"}],"free_bytes":int\|null}` und sichert nur die gewählten Teile über `-Auswahl id1,id2` |
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt (siehe [Einrichtung](setup.md#testmodus-trockenlauf)) |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |
 | `paths.strata_cmd` | Pfad zu `strata.cmd` für die Strata-Update-Aktion des Dashboards (Standard `%LOCALAPPDATA%\Strata\terminal\current\bin\strata.cmd`); das optionale Startskript verwendet stattdessen `strata_cmd` in seiner benachbarten `strata.config.json` |
 | `paths.strata_start` | Optionales Startskript für Strata mit Modellauswahl (Vorlage `templates/strata/Strata-start.ps1`, Konfiguration über `strata.config.json` daneben); leer = Strata startet über die App wie bisher |
-| `strata_models` | Optionale Modellliste für die Strata-Karte: `id`, `label`, `family`, `model`, optional `context` und `est_mib` (positive MiB-Überschreibung für die VRAM-Schätzung). `family`, `model` und `context` erreichen das Startskript; `est_mib` nur das Dashboard |
+| `paths.strata_setup` | Optionaler Pfad zu Stratas `setup.py` für die automatische Modell-Erkennung (Standard: das neueste Versionsverzeichnis unter `%LOCALAPPDATA%\Strata\components\control`); wird nur als Text gelesen, nie ausgeführt |
+| `strata_models` | Optionale Modellliste für die Strata-Karte: `id`, `label`, `family`, `model`, optional `context` und `est_mib` (positive MiB-Überschreibung für die VRAM-Schätzung). `family`, `model` und `context` erreichen das Startskript; `est_mib` nur das Dashboard. Konfigurierte Einträge gewinnen immer gegenüber den automatisch erkannten Modellen (siehe [Engines und Dienste](services.md)) |
 | `paths.opencode_desktop` | Pfad zur OpenCode-Desktop-App `OpenCode.exe` (Standard: `%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe`) |
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |
