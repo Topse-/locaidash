@@ -167,6 +167,10 @@ versioning: [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Model settings: the selection lists for Basalt name the value that stays, for
+  example *unchanged (low)*. For Strata the last used context and thinking level
+  stay selectable and the empty entry is called *no preference*; before, a
+  remembered choice was silently dropped at the next start.
 - The Basalt VRAM estimate no longer counts the drafter with `spec: 0`
   and the vision part with `vision: off`, so models that fit are no
   longer marked as not fitting; models that offload parts to RAM are

@@ -823,7 +823,11 @@ class T(unittest.TestCase):
                          ("not_set", None, True, "high", "effort_choice"))
         self.assertEqual(e["options"], ["off", "low", "high", "xhigh"])
         e2 = L.strata_model_settings(q4, launch={"effort": "high"})[-1]
-        self.assertEqual((e2["current"], e2["options"]), ("high", ["off", "low", "xhigh"]))
+        self.assertEqual((e2["current"], e2["options"]), ("high", ["off", "low", "high", "xhigh"]))
+        # Strata flags are one-time: the last used value must stay selectable, or the
+        # remembered choice is lost at the next start
+        c2 = L.strata_model_settings(q4, launch={"context": "65536"})[0]
+        self.assertEqual((c2["current"], c2["to"], c2["options"]), ("64k", "32k", ["32k", "64k", "128k"]))
         no = L.strata_model_settings({"id": "x", "family": "qwen", "model": "q2_0"}, launch={})
         self.assertEqual([x["key"] for x in no][-1], "mtp")   # Qwen3.8: no Thinking entry
         saved = L.STRATA_START

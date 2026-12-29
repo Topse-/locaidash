@@ -71,8 +71,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   `data/basalt-original.json` gemerkt; *Ursprüngliche Werte* (nur Admin) schreibt sie
   zurück. Änderungen aus der Zeit davor sind nicht erfasst. Nach einem neuen
   Basalt-Start zeigt der Bereich den belegten VRAM (Stand nach dem Start minus Stand
-  davor, `data/basalt-vram.json`). Bei Strata merkt sich der Browser deine Wahl pro
-  Modell auf diesem Gerät.
+  davor, `data/basalt-vram.json`). In den Auswahllisten nennt Basalt den gespeicherten
+  Wert, zum Beispiel *unverändert (niedrig)*. Bei Strata merkt sich der Browser deine
+  Wahl pro Modell auf diesem Gerät; *keine Vorgabe* gibt für diesen Punkt nichts an.
 - **VRAM-Schätzung und Passung**: Basalt verwendet eine feste Schätzung, falls
   konfiguriert, sonst Dateigröße plus Reserve; Teile, die die Einstellungen vom
   GPU-Laden ausschließen (Drafter mit `spec: 0`, Vision-Turm mit `vision: off`),

@@ -66,8 +66,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   in `data/basalt-original.json`; *Original values* (admin only) writes them back.
   Changes made before this feature are not covered. After a fresh Basalt start the
   area shows the VRAM it took (used after the start minus used before,
-  `data/basalt-vram.json`). For Strata the browser remembers your choice per model
-  on that device.
+  `data/basalt-vram.json`). In the selection lists Basalt names the saved value, for
+  example *unchanged (low)*. For Strata the browser remembers your choice per model on
+  that device; *no preference* sets nothing for that item.
 - **VRAM estimate and fit**: Basalt uses a fixed estimate when configured,
   otherwise file size plus overhead; parts the settings keep off the GPU
   (the drafter with `spec: 0`, the vision tower with `vision: off`) are

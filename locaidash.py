@@ -4750,8 +4750,11 @@ def strata_model_settings(entry: dict, launch: dict | None = None) -> list[dict]
     out = []
     ctx = launch.get("context") or entry.get("context") or ""
     ctx_label = _ctx_label(ctx) if ctx else ""
-    choices = [v for v in ("32k", "64k", "128k") if v != ctx_label]
-    out.append({"key": "context", "current": ctx_label or "not_set", "to": choices[0], "apply": True,
+    # Flags apply to one start only, so the last used value stays in the lists: without it a
+    # remembered choice would silently be dropped at the next start (29.12.).
+    choices = ["32k", "64k", "128k"]
+    out.append({"key": "context", "current": ctx_label or "not_set",
+                "to": next(v for v in choices if v != ctx_label), "apply": True,
                 "options": choices, "effect": "ctx_choice"})
     vision = launch.get("vision") or ""
     if vision and vision not in ("off",):
@@ -4800,7 +4803,7 @@ def strata_model_settings(entry: dict, launch: dict | None = None) -> list[dict]
     if options:
         effort = launch.get("effort") or ""
         out.append({"key": "reasoning-effort", "current": effort or "not_set", "to": None, "apply": True,
-                    "options": [v for v in options if v != effort], "default": "high",
+                    "options": list(options), "default": "high",
                     "effect": "effort_choice"})
     return out
 
