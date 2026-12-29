@@ -97,6 +97,13 @@ files and ports (read-only).
   <sub><b>Sources</b> — order, visibility and the foldable paths per source (sample data)</sub>
 </p>
 
+The page is grouped into five collapsible sections: **AI engines**,
+**services**, **custom tiles**, **updates and version**, and **view** (hide
+areas). Only *AI engines* is open by default; the state is remembered in the
+browser. The arrows move a source only within its own section. Checkboxes
+and arrows save at once, typed values (paths, ports, addresses) only with the
+save button of their form. Messages always appear at the bottom.
+
 - **From any admin device (also the phone):** turn sources on or off and change
   their order. A disabled source disappears from the dashboard and its actions are
   refused by the server.
@@ -113,7 +120,7 @@ ports take effect after restarting locAIdash; on/off and order apply right away.
 Limit: each built-in source type (Basalt, Strata, Open WebUI, SearXNG, OpenCode)
 exists once. Added AI engines can have several instances (up to 10) — see
 [Added AI engines](services.md#added-ai-engines-experimental); the custom status
-tiles are above; dashboard areas are hidden on the *Areas* card (key `ui.hide`,
+tiles are above; dashboard areas are hidden in the *View* section (key `ui.hide`,
 see [Configuration](configuration.md)).
 
 ## History

@@ -613,6 +613,66 @@ class T(unittest.TestCase):
         finally:
             L.STRATA_LAUNCH, L.STRATA_LOG_DIR = old_l, old_i
 
+    def test_strata_effort_options(self):
+        # 29.12.: strata launch --effort is offered only for the families whose template
+        # supports it (Qwen4, Hy4.1-Flash, NemoChonk, Muse Glimmer); everyone else gets ().
+        self.assertEqual(L.STRATA_EFFORTS, ("off", "low", "high", "xhigh"))
+        for fam in ("qwen4", "Qwen4-35B-A3B", "hy4", "Hy4.1-Flash", "nemochonk",
+                    "NemoChonk", "glimmer", "muse-glimmer", "Muse-Glimmer"):
+            self.assertEqual(L.strata_effort_options({"family": fam}), L.STRATA_EFFORTS, fam)
+        self.assertEqual(L.strata_effort_options({"family": "qwen"}), ())   # Qwen3.8: no --effort
+        self.assertEqual(L.strata_effort_options({"family": ""}), ())
+        self.assertEqual(L.strata_effort_options({}), ())
+
+    def test_strata_effort_values(self):
+        # 29.12.: the top-level "effort" in launch and install files is read (lower case);
+        # null, unknown and non-string values are ignored; the launch file still wins.
+        d = TMP / "strata-install-eff"; d.mkdir(exist_ok=True)
+        (d / "strata-q4.json").write_text(json.dumps(
+            {"model_name": "qwen4-35b", "family": "qwen4", "effort": "Low"}), encoding="utf-8")
+        ld = TMP / "strata-launch-eff"; ld.mkdir(exist_ok=True)
+        lf = ld / "q4-1.json"
+        q = {"family": "qwen4", "model": "35B"}
+        old_l, old_i = L.STRATA_LAUNCH, L.STRATA_LOG_DIR
+        try:
+            L.STRATA_LOG_DIR = d
+            L.STRATA_LAUNCH = TMP / "strata-launch-eff-empty"; L.STRATA_LAUNCH.mkdir(exist_ok=True)
+            self.assertEqual(L._strata_model_file_values(q).get("effort"), "low")
+            self.assertNotIn("effort", L._strata_launch_file_values(q))   # no launch file yet
+            L.STRATA_LAUNCH = ld
+            for bad in (None, "turbo", 5):        # null, unknown and non-string stay out
+                lf.write_text(json.dumps({"family": "qwen4", "model_name": "qwen4-35b",
+                                          "effort": bad}), encoding="utf-8")
+                self.assertNotIn("effort", L._strata_launch_file_values(q))
+            lf.write_text(json.dumps({"family": "qwen4", "model_name": "qwen4-35b",
+                                      "effort": "XHIGH"}), encoding="utf-8")
+            self.assertEqual(L._strata_launch_file_values(q)["effort"], "xhigh")
+            self.assertEqual(L._strata_launch_values(q)["effort"], "xhigh")   # launch wins over install
+            lf.write_text(json.dumps({"family": "qwen4", "model_name": "qwen4-35b"}), encoding="utf-8")
+            self.assertEqual(L._strata_launch_values(q)["effort"], "low")    # install fills the gap
+        finally:
+            L.STRATA_LAUNCH, L.STRATA_LOG_DIR = old_l, old_i
+
+    def test_strata_effort_settings_entry(self):
+        # 29.12.: supported families get the Thinking entry last (default high, one-time
+        # flag); unsupported families get nothing; without a start script it stays info-only.
+        q4 = {"id": "q", "family": "Qwen4", "model": "35B", "context": ""}
+        s = L.strata_model_settings(q4, launch={})
+        self.assertEqual([x["key"] for x in s],
+                         ["context", "vision", "parallel", "kv", "mtp", "reasoning-effort"])
+        e = s[-1]
+        self.assertEqual((e["current"], e["to"], e["apply"], e["default"], e["effect"]),
+                         ("not_set", None, True, "high", "effort_choice"))
+        self.assertEqual(e["options"], ["off", "low", "high", "xhigh"])
+        e2 = L.strata_model_settings(q4, launch={"effort": "high"})[-1]
+        self.assertEqual((e2["current"], e2["options"]), ("high", ["off", "low", "xhigh"]))
+        no = L.strata_model_settings({"id": "x", "family": "qwen", "model": "q2_0"}, launch={})
+        self.assertEqual([x["key"] for x in no][-1], "mtp")   # Qwen3.8: no Thinking entry
+        saved = L.STRATA_START
+        self.addCleanup(lambda: setattr(L, "STRATA_START", saved))
+        L.STRATA_START = None
+        self.assertFalse(L.strata_settings_for(q4, launch={})[-1]["apply"])
+
     def test_strata_model_est(self):
         # Hybrid (27.12.): single-file models (--model) are estimated from file size + overhead,
         # packs (--pack) have no single file to measure and stay neutral (None), and an explicit
@@ -1166,6 +1226,93 @@ class T(unittest.TestCase):
         self.assertIn("unknown", page)
         with mock.patch.object(L.subprocess, "run", side_effect=OSError("no git")):
             self.assertEqual(L.git_version_info(), {"version": "", "commit": ""})
+
+    def test_settings_sections(self):
+        """The sources page is grouped into five collapsible sections (29.12.); only the
+        layout changed, every id, the save request and the permission rules stay."""
+        sec_ids = ["sec-engines", "sec-services", "sec-tiles", "sec-updates", "sec-view"]
+        for lang, titles in (("de", ("KI-Engines", "Dienste", "Eigene Kacheln", "Updates und Version", "Ansicht")),
+                             ("en", ("AI engines", "Services", "Custom tiles", "Updates and version", "View"))):
+            s = L.settings_page(lang, "n", "c", True)
+            pos = [s.index('id="%s"' % i) for i in sec_ids]
+            self.assertEqual(pos, sorted(pos), lang)          # the five sections in order
+            for i, title in zip(sec_ids, titles):
+                self.assertIn('<details class="sec" id="%s"' % i, s)
+                self.assertIn("<h2>%s</h2>" % title, s)
+            self.assertIn('<details class="sec" id="sec-engines" open>', s)
+            for i in sec_ids[1:]:
+                self.assertNotIn('<details class="sec" id="%s" open>' % i, s)
+            # every important id exactly once; the three lists replace the old single #list
+            for eid in ("excl", "updChk", "updBasaltChk", "version-info", "hidebox", "msg",
+                        "addf", "tilef", "sugg", "list-engines", "list-services", "list-tiles"):
+                self.assertEqual(s.count('id="%s"' % eid), 1, (lang, eid))
+            self.assertNotIn('id="list"', s)
+            self.assertIn("aib_src_sec", s)                   # open/closed state per section
+            # save button and message sit together in the sticky save bar
+            self.assertIn("position:sticky", s)
+            bar = s[s.index('class="savebar"'):s.index('class="btn" href="/"')]
+            self.assertNotIn('id="save"', s)      # checkboxes and arrows save at once
+            self.assertIn('id="msg" role="status"', bar)
+            # saving still sends order and enabled of ALL sources in one request
+            self.assertIn("post('/api/sources/state',b)", s)
+            # no unreplaced None or {placeholder} left in the static HTML (style/script removed)
+            static = re.sub(r"<style>.*?</style>", "", s, flags=re.S)
+            static = re.sub(r"<script.*?</script>", "", static, flags=re.S)
+            self.assertNotIn("None", static)
+            self.assertNotRegex(static, r"\{[A-Za-z_]+\}")
+        # not local: no add forms or suggestions, but the local-only hint stays above
+        s = L.settings_page("de", "n", "c", False)
+        self.assertNotIn('id="addf"', s)
+        self.assertNotIn('id="tilef"', s)
+        self.assertNotIn('id="sugg"', s)
+        self.assertIn(L.T["de"]["set_local_only"], s)
+        self.assertLess(s.index(L.T["de"]["set_local_only"]), s.index('id="sec-engines"'))
+        self.assertIn('<details class="sec" id="sec-engines" open>', s)
+
+    def test_settings_src_group_move(self):
+        """srcGroup/srcMove (pure helpers in the page script): arrows move a source only
+        inside its own group; D.sources stays the one global order array."""
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node not available")
+        import subprocess
+        page = L.settings_page("de", "n", "c", True)
+        js = page[page.index("function srcGroup"):page.index("function msg(")]
+        harness = js + r"""
+function ids(l){return l.map(function(s){return s.id;}).join(",");}
+var base=[{id:"t1",tile:true},{id:"basalt"},{id:"owui"},{id:"e1",custom:true},{id:"strata"},{id:"searxng"},{id:"t2",tile:true},{id:"opencode"}];
+if(srcGroup({id:"t1",tile:true})!=="tiles")throw new Error("tile -> tiles");
+if(srcGroup({id:"basalt"})!=="engines")throw new Error("basalt -> engines");
+if(srcGroup({id:"strata"})!=="engines")throw new Error("strata -> engines");
+if(srcGroup({id:"e1",custom:true})!=="engines")throw new Error("custom -> engines");
+if(srcGroup({id:"owui"})!=="services")throw new Error("owui -> services");
+// moving within a group swaps with the next/previous source OF THE SAME GROUP;
+// the other groups keep their relative order (owui <-> searxng)
+if(ids(srcMove(base,2,1))!=="t1,basalt,e1,strata,searxng,owui,t2,opencode")
+  throw new Error("down within group: "+ids(srcMove(base,2,1)));
+if(ids(srcMove(base,5,-1))!=="t1,basalt,searxng,owui,e1,strata,t2,opencode")
+  throw new Error("up within group: "+ids(srcMove(base,5,-1)));
+// first/last entry of a group does not move and returns the same array
+if(srcMove(base,1,-1)!==base)throw new Error("first engine must not move");
+if(srcMove(base,4,1)!==base)throw new Error("last engine must not move");
+if(srcMove(base,0,-1)!==base)throw new Error("first tile must not move");
+if(srcMove(base,6,1)!==base)throw new Error("last tile must not move");
+// no entry is lost: same length, same ids (order inside every group may change)
+var r=srcMove(base,2,1);
+if(r.length!==base.length)throw new Error("length changed");
+function key(l){return l.map(function(s){return s.id;}).sort().join(",");}
+if(key(r)!==key(base))throw new Error("entries lost");
+// the source objects are shared, so unsaved checkbox changes (s.enabled) survive
+var obj = r[3];
+obj.enabled = false;
+if (!base.some(function(s){return s === obj && s.enabled === false;}))throw new Error("objects must be shared");
+console.log("ok");
+"""
+        p = TMP / "src-move-test.js"
+        p.write_text(harness, encoding="utf-8")
+        r = subprocess.run([node, str(p)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("ok", r.stdout)
 
     def test_own_ips_and_pair_hint(self):
         self.assertTrue(L.ip_is_own("127.0.0.1"))
@@ -3798,6 +3945,46 @@ class StrataStart(unittest.TestCase):
         self.assertTrue(r["ok"], r)
         self.assertEqual(list(calls[-1][1]), ["-Family", "fam1", "-Model", "q4"])
 
+    def test_start_effort_reaches_the_script_for_a_supported_family(self):
+        """29.12.: -Effort is a one-time flag like the others and reaches the script only for
+        families that support --effort; without the option the argument is omitted."""
+        L.STRATA_MODELS = [{"id": "q4", "label": "Qwen4 35B", "family": "Qwen4", "model": "35b", "context": ""}]
+        L.STRATA_START = self.script
+        calls = self._patch(0, "ok", api={"ok": True, "model": "35b"})
+        saved_ref = L.refresh_after_strata
+        L.refresh_after_strata = lambda oc, ow: "Hinweis"
+        self.addCleanup(setattr, L, "refresh_after_strata", saved_ref)
+        for v in L.STRATA_EFFORTS:
+            r = L.act_strata("start", "q4", {"reasoning-effort": v})
+            self.assertTrue(r["ok"], (v, r))
+        self.assertEqual(len(calls), 4)
+        for (path, args), v in zip(calls, L.STRATA_EFFORTS):
+            self.assertEqual(list(args), ["-Family", "Qwen4", "-Model", "35b", "-Effort", v])
+        r = L.act_strata("start", "q4")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(list(calls[-1][1]), ["-Family", "Qwen4", "-Model", "35b"])
+
+    def test_start_effort_refused_before_any_script_call(self):
+        """29.12.: an unknown level stops at the whitelist, a family without --effort support
+        is refused after the model lookup - in both cases nothing runs and the refusal is
+        translated."""
+        L.STRATA_START = self.script
+        calls = self._patch(0, "ok", api={"ok": True, "model": "q4"})
+        saved_ref = L.refresh_after_strata
+        L.refresh_after_strata = lambda oc, ow: "Hinweis"
+        self.addCleanup(setattr, L, "refresh_after_strata", saved_ref)
+        r = L.act_strata("start", "m1", {"reasoning-effort": "turbo"})   # unknown level
+        self.assertFalse(r["ok"])
+        self.assertIn("Unbekannte Strata-Option", r["message"])
+        self.assertEqual(calls, [])
+        r = L.act_strata("start", "m1", {"reasoning-effort": "low"})     # fam1 does not support it
+        self.assertFalse(r["ok"])
+        self.assertIn("Nachdenken fuer dieses Modell nicht unterstuetzt", r["message"])
+        self.assertEqual(calls, [])
+        self.assertEqual(
+            L.tr(r["message"], "en"),
+            "Thinking is not supported for this model: this Strata family has no level 'low'.")
+
     def test_script_failure_reports_code_and_tail(self):
         L.STRATA_START = self.script
         self._patch(5, "zeile1\nzeile2\nFehler: Modell fehlt")
@@ -3886,7 +4073,7 @@ class StrataStart(unittest.TestCase):
             self.assertNotIn(bad, s, bad)
         for need in ("launch", "--family", "--model", "--yes", "--no-tui", "--access", "'local'",
                      "strata_cmd", "profile", "min_model_gb", "timeout_sec", "Exit codes",
-                     "$Family", "$Model", "$Context"):
+                     "$Family", "$Model", "$Context", "'--effort'", "-Effort", "$Effort"):
             self.assertIn(need, s, need)
 
     def test_dashboard_selection_follows_the_config(self):
@@ -3911,6 +4098,292 @@ class StrataStart(unittest.TestCase):
         self.assertIn("Ein fehlendes Modell wird ggf. heruntergeladen.", html)
         self.assertIn("A missing model may be downloaded.", html)
         self.assertIn('t("strata_in_app")', html)   # the no-script fallback text stays
+
+class EngineStartVisibility(unittest.TestCase):
+    """29.12. (Engine-Start-Sichtbarkeit): der Serverzustand um den echten Engine-Start.
+    Gesetzt wird er erst NACH allen Ablehnungspruefungen und immer wieder geleert (auch bei
+    Fehlern und Ausnahmen), damit jede Geraete den Start auf der Engine-Karte sieht. Alle
+    Helfer sind gestubt und werden zurueckgesetzt; nichts Echtes wird gestartet."""
+
+    ROOT = Path(__file__).resolve().parents[1]
+    IDLE = {"engine": "", "model": "", "elapsed": 0}
+
+    def setUp(self):
+        self._es_saved = dict(L._ENGINE_START)
+        self.addCleanup(L._ENGINE_START.update, self._es_saved)
+
+    def patch(self, name, value):
+        self.addCleanup(setattr, L, name, getattr(L, name))
+        setattr(L, name, value)
+
+    def _basalt_env(self):
+        d = Path(tempfile.mkdtemp(prefix="engine-start-", dir=TMP))
+        (d / "m.basalt").write_text("x", encoding="utf-8")
+        (d / "basalt.exe").write_text("", encoding="utf-8")
+        (d / "basalt-model.py").write_text("", encoding="utf-8")
+        self.d = d
+        self.patch("BASALT_BIN", d / "basalt.exe")
+        self.patch("BASALT_HELPER", d / "basalt-model.py")
+        self.patch("BASALT_MODELS", d)
+        self.patch("ENGINE_EXCLUSIVE", False)
+        self.patch("gpu_holders", lambda: {"strata_procs": [], "strata_serving": False,
+                                           "strata_holds": False, "basalt_holds": False})
+        self.patch("listeners", lambda: {8080: []})
+        self.patch("gpu_used_mib", lambda: 0)
+        self.patch("basalt_vram_remember", lambda *a: None)
+        self.patch("start_basalt_server", lambda *a, **k: SimpleNamespace(pid=123, poll=lambda: None))
+
+    def test_basalt_start_sets_state_during_and_clears_after_success(self):
+        self._basalt_env()
+        seen = []
+
+        def helper(*args, **kwargs):
+            if args[0] == "select":
+                seen.append(L.engine_start_state())     # Muss INNERHALB des Starts gesetzt sein
+                return (0, {"ok": True, "alias": "test", "path": str(self.d / "m.basalt"),
+                            "already_loaded": False, "need_start": True, "need_switch": False}, "")
+            return (0, {"ok": True}, "")                # wait
+
+        self.patch("basalt_helper", helper)
+        r = L.act_basalt("start", "m.basalt")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0]["engine"], "basalt")
+        self.assertEqual(seen[0]["model"], "m.basalt")
+        self.assertIsInstance(seen[0]["elapsed"], int)
+        self.assertGreaterEqual(seen[0]["elapsed"], 0)
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def test_basalt_failed_start_clears_state(self):
+        self._basalt_env()
+        seen = []
+
+        def helper(*args, **kwargs):
+            if args[0] == "select":
+                seen.append(L.engine_start_state())
+                return (0, {"ok": True, "alias": "test", "path": str(self.d / "m.basalt"),
+                            "already_loaded": False, "need_start": True, "need_switch": False}, "")
+            return (1, {"ok": False}, "")               # wait: Modell nicht geladen
+
+        self.patch("basalt_helper", helper)
+        r = L.act_basalt("start", "m.basalt")
+        self.assertFalse(r["ok"])
+        self.assertIn("Modell wurde nicht geladen", r["message"])
+        self.assertEqual(seen[0]["engine"], "basalt")   # waehrend des Starts sichtbar
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def test_basalt_exception_clears_state(self):
+        self._basalt_env()
+
+        def helper(*args, **kwargs):
+            raise RuntimeError("boom")
+
+        self.patch("basalt_helper", helper)
+        with self.assertRaises(RuntimeError):
+            L.act_basalt("start", "m.basalt")
+        self.assertEqual(L.engine_start_state(), self.IDLE)   # finally leert trotzdem
+
+    def test_basalt_exclusive_refusal_never_sets_state(self):
+        self._basalt_env()
+        self.patch("ENGINE_EXCLUSIVE", True)
+        self.patch("gpu_holders", lambda: {"strata_procs": ["strata.exe"], "strata_serving": False,
+                                           "strata_holds": True, "basalt_holds": False})
+        called = []
+        self.patch("basalt_helper", lambda *a, **k: called.append(a) or (0, {}, ""))
+        r = L.act_basalt("start", "m.basalt")
+        self.assertFalse(r["ok"])
+        self.assertIn("Gesperrt", r["message"])
+        self.assertEqual(called, [])                     # die Pruefung laeuft vor engine_starting
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def _strata_env(self):
+        d = Path(tempfile.mkdtemp(prefix="engine-start-", dir=TMP))
+        self.d = d
+        self.patch("STRATA_MODELS", [{"id": "m1", "label": "Modell eins", "family": "fam1",
+                                      "model": "q4", "context": ""}])
+        self.patch("wait_strata_api", lambda timeout=720, require_new_fp=None: {"ok": True, "model": "q4"})
+        self.patch("refresh_after_strata", lambda oc, ow: "Hinweis")
+        self.patch("listeners", lambda: {})
+
+    def test_strata_script_start_sets_state_during_and_clears(self):
+        self._strata_env()
+        script = self.d / "Strata-start.ps1"
+        script.write_text("# test", encoding="utf-8")
+        self.patch("STRATA_START", script)
+        seen = []
+
+        def fake_ps(path, *args, timeout=180):
+            seen.append(L.engine_start_state())
+            return (0, "ok")
+
+        self.patch("ps_file", fake_ps)
+        r = L.act_strata("start", "m1")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(seen[0]["engine"], "strata")
+        self.assertEqual(seen[0]["model"], "m1")
+        self.assertIsInstance(seen[0]["elapsed"], int)
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def test_strata_script_failure_and_exception_clear_state(self):
+        self._strata_env()
+        script = self.d / "Strata-start.ps1"
+        script.write_text("# test", encoding="utf-8")
+        self.patch("STRATA_START", script)
+        seen = []
+
+        def fail_ps(path, *args, timeout=180):
+            seen.append(L.engine_start_state())
+            return (3, "Fehler")
+
+        self.patch("ps_file", fail_ps)
+        r = L.act_strata("start", "m1")
+        self.assertFalse(r["ok"])
+        self.assertIn("abgebrochen (Code 3)", r["message"])
+        self.assertEqual(seen[0]["engine"], "strata")
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+        def boom_ps(path, *args, timeout=180):
+            seen.append(L.engine_start_state())
+            raise OSError("boom")
+
+        self.patch("ps_file", boom_ps)
+        r = L.act_strata("start", "m1")                  # _strata_start_script faengt die Ausnahme
+        self.assertFalse(r["ok"])
+        self.assertIn("fehlgeschlagen", r["message"])
+        self.assertEqual(seen[1]["engine"], "strata")
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def test_strata_desktop_start_sets_state_during_and_clears(self):
+        self._strata_env()
+        exe = self.d / "strata-desktop.exe"
+        exe.write_text("", encoding="utf-8")
+        self.patch("STRATA_START", None)
+        self.patch("STRATA_DESKTOP", exe)
+        self.patch("strata_model", lambda: {})
+        seen = []
+
+        def popen(*a, **k):
+            seen.append(L.engine_start_state())
+            return SimpleNamespace()
+
+        self.patch("subprocess", SimpleNamespace(Popen=popen))
+        r = L.act_strata("start")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(seen[0]["engine"], "strata")
+        self.assertEqual(seen[0]["model"], "")           # Desktop-Weg startet ohne Modellauswahl
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def test_strata_missing_desktop_clears_state(self):
+        self._strata_env()
+        self.patch("STRATA_START", None)
+        self.patch("STRATA_DESKTOP", self.d / "fehlt.exe")
+        r = L.act_strata("start")
+        self.assertFalse(r["ok"])
+        self.assertIn("Nicht gefunden", r["message"])
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def test_idle_shape_and_elapsed_is_non_negative_int(self):
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+        with L.engine_starting("basalt", "m.basalt"):
+            st = L.engine_start_state()
+            self.assertEqual(st["engine"], "basalt")
+            self.assertEqual(st["model"], "m.basalt")
+            self.assertIsInstance(st["elapsed"], int)
+            self.assertGreaterEqual(st["elapsed"], 0)
+        self.assertEqual(L.engine_start_state(), self.IDLE)
+
+    def test_ui_has_start_texts_and_rows_in_both_languages(self):
+        html = (self.ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+        for needle in ('starting:"startet …"',
+                       'start_since:"Startet: {m} · seit {t}"',
+                       'start_since0:"Startet · seit {t}"',
+                       'strata_starting_holds:"Basalt ist gesperrt, solange Strata startet."',
+                       'basalt_starting_holds:"Strata ist gesperrt, solange Basalt startet."'):
+            self.assertEqual(html.count(needle), 1, needle)
+        for needle in ('starting:"starting …"',
+                       'start_since:"Starting: {m} · for {t}"',
+                       'start_since0:"Starting · for {t}"',
+                       'strata_starting_holds:"Basalt is locked while Strata is starting."',
+                       'basalt_starting_holds:"Strata is locked while Basalt is starting."'):
+            self.assertEqual(html.count(needle), 1, needle)
+        for row in ("bStarting", "sStarting"):
+            self.assertIn(f'id="{row}" hidden', html)     # no live region: the text changes every second
+            self.assertIn(f'id="{row}Txt"', html)
+        self.assertIn("if (es.t0 == null) es.t0 =", html)  # one base time per answer, so the clock runs between polls
+        self.assertIn("startLocal = null; if (lastS) renderS(lastS)", html)   # also resets pills and lock bar
+        self.assertIn('<span class="busy"></span>', html)          # Spinner gehoert zur Zeile
+        self.assertIn("function renderStart(){", html)
+        self.assertIn("function apiAction(body){", html)
+        self.assertIn("txt.textContent = lbl ? t(\"start_since\"", html)   # nur textContent, nie innerHTML
+
+
+class EngineStartHttp(unittest.TestCase):
+    """29.12.: /api/status haengt engine_start als Live-Wert AN (Kopie); der gecachte
+    Payload bleibt dauerhaft ohne Schluessel. Alles offline: Service-/Engine-Abfragen sind
+    gestubt, die Sitzung wird direkt erzeugt, nichts Echtes gestartet."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._saved = {name: getattr(L, name) for name in
+                      ("service_status", "engines_status", "tiles_status", "basalt_models_cached",
+                       "disk_status", "chat_access_get")}
+        L.service_status = lambda: {
+            "basalt": {"up": False, "model": None, "loaded": False, "loading": False},
+            "strata": {"up": False, "model": None},
+            "owui": {}, "opencode": {}, "opencode_desktop": {}, "opencode_pc": {}, "searxng": {}}
+        L.engines_status = lambda: []
+        L.tiles_status = lambda only_enabled=True: []
+        L.basalt_models_cached = lambda: []
+        L.disk_status = lambda: []
+        L.chat_access_get = lambda: {}
+
+        class H(L.Handler):
+            def log_message(self, *a):
+                pass
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.th = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.th.start()
+        cls.tok, _s = L.session_new(True, None)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        for name, value in cls._saved.items():
+            setattr(L, name, value)
+
+    def _get(self):
+        conn = HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=10)
+        try:
+            conn.request("GET", "/api/status", headers={"Cookie": f"{L.COOKIE_SESSION}={self.tok}"})
+            resp = conn.getresponse()
+            return resp.status, json.loads(resp.read())
+        finally:
+            conn.close()
+
+    def test_status_response_has_engine_start_and_cache_stays_clean(self):
+        L.status_invalidate()
+        st, data = self._get()
+        self.assertEqual(st, 200)
+        self.assertEqual(data["engine_start"], {"engine": "", "model": "", "elapsed": 0})
+        with L.engine_starting("basalt", "m.basalt"):
+            L.status_invalidate()
+            st, data = self._get()
+            self.assertEqual(st, 200)
+            es = data["engine_start"]
+            self.assertEqual(es["engine"], "basalt")
+            self.assertEqual(es["model"], "m.basalt")
+            self.assertIsInstance(es["elapsed"], int)
+            self.assertGreaterEqual(es["elapsed"], 0)
+            self.assertNotIn("engine_start", L._ST["data"])   # der Cache wird nie angefasst
+        L.status_invalidate()
+        st, data = self._get()
+        self.assertEqual(st, 200)
+        self.assertEqual(data["engine_start"], {"engine": "", "model": "", "elapsed": 0})
+        self.assertNotIn("engine_start", L._ST["data"])
+
 
 class StrataDiscover(unittest.TestCase):
     """strata_models_all() (28.12.): konfigurierte Eintraege zuerst (sie gewinnen immer), danach

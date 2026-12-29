@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import array
 import base64
+import contextlib
 import ctypes
 import hashlib
 import hmac
@@ -2931,6 +2932,36 @@ def update_running() -> dict:
         return dict(_UPDATE_RUN)
 
 
+# 29.12. (Engine-Start-Sichtbarkeit): Zustand "Engine-Start laeuft", damit alle Geraete ihn auf
+# der Engine-Karte sehen: Modellname + seit wann. Er wird nur um den echten Start gesetzt (nach
+# allen Ablehnungspruefungen) und immer wieder geleert; die UI haengt ihn live an /api/status.
+ENGINE_START_LOCK = threading.Lock()
+_ENGINE_START: dict = {"engine": "", "model": "", "t": 0.0}
+
+
+@contextlib.contextmanager
+def engine_starting(engine: str, model: str = ""):
+    """Setzt den Start-Zustand waehrend des echten Engine-Starts; leert ihn immer wieder."""
+    with ENGINE_START_LOCK:
+        _ENGINE_START.update(engine=engine, model=model or "", t=time.monotonic())
+    status_invalidate()
+    try:
+        yield
+    finally:
+        with ENGINE_START_LOCK:
+            _ENGINE_START.update(engine="", model="", t=0.0)
+        status_invalidate()
+
+
+def engine_start_state() -> dict:
+    """Aktueller Start-Zustand fuer die API; elapsed serverseitig in Sekunden (int)."""
+    with ENGINE_START_LOCK:
+        eng, model, t = _ENGINE_START["engine"], _ENGINE_START["model"], _ENGINE_START["t"]
+    if not eng:
+        return {"engine": "", "model": "", "elapsed": 0}
+    return {"engine": eng, "model": model, "elapsed": max(0, int(time.monotonic() - t))}
+
+
 def _exe_version(path) -> str | None:
     """Windows file version (ProductVersion, else FileVersion) from an exe's version info; None on
     any problem. Read-only, standard library only (ctypes into version.dll)."""
@@ -4107,6 +4138,14 @@ def act_basalt(kind: str, model_file: str | None, config_changes: dict | None = 
     if not BASALT_HELPER.is_file():
         return {"ok": False, "message": f"Basalt: Hilfsskript basalt-model.py nicht gefunden: {BASALT_HELPER}. "
                                         "Es gehoert nicht zu locAIdash und muss im basalt_root liegen (siehe AGENTS.md)."}
+    with engine_starting("basalt", model_file):   # 29.12.: alle Pruefungen oben laufen vorher
+        return _basalt_start_checked(model_file, config_changes)
+
+
+def _basalt_start_checked(model_file: str, config_changes: dict | None) -> dict:
+    """29.12.: der echte Startteil (Auswahl, Config, Start, Warten), unveraendert aus
+    act_basalt ausgelagert. Laeuft nur innerhalb von engine_starting(), damit alle
+    Geraete den Start auf der Engine-Karte sehen."""
     code, sel, raw = basalt_helper("select", "--file", model_file, timeout=60)
     if code != 0 or not sel.get("ok"):
         return {"ok": False, "message": f"Modellauswahl fehlgeschlagen (Code {code})."}
@@ -4389,6 +4428,19 @@ def _strata_norm(s) -> str:
     return str(s or "").strip().lower().replace("_", "-")
 
 
+# 29.12.: thinking level for one Strata start (strata launch --effort, default high). Per the
+# help text only these families offer a choice; low and xhigh work only where the template
+# supports them, other families (e.g. qwen / Qwen3.8) get no entry at all.
+STRATA_EFFORTS = ("off", "low", "high", "xhigh")
+
+
+def strata_effort_options(entry: dict) -> tuple:
+    """The --effort levels offered for one Strata model entry: STRATA_EFFORTS for the families
+    that support the flag (Qwen4, Hy4.1-Flash, NemoChonk, Muse Glimmer), () for everyone else."""
+    fam = _strata_norm(entry.get("family"))
+    return STRATA_EFFORTS if fam.startswith(("qwen4", "hy4", "nemochonk", "glimmer", "muse-glimmer")) else ()
+
+
 def _strata_json_newest(directory, pattern: str, accept=None):
     """Yield (path, json) for the readable dict files in `directory` matching `pattern`,
     newest first. Shared listing/sort/read logic of the Strata readers; each caller keeps
@@ -4461,6 +4513,9 @@ def _strata_model_file_values(entry: dict) -> dict:
             found["mtp"] = "on"
         elif j.get("qwen4_mtp") is False:
             found["mtp"] = "off"
+    ev = j.get("effort")    # 29.12.: top-level "effort", lower case; null/unknown stay out
+    if isinstance(ev, str) and ev.strip().lower() in STRATA_EFFORTS:
+        found.setdefault("effort", ev.strip().lower())
     return found
 
 
@@ -4530,6 +4585,9 @@ def _strata_launch_file_values(entry: dict) -> dict:
                 found.setdefault("vision", str(args[i + 1]).lower())
         if "mtp" in j:
             found.setdefault("mtp", "on" if j.get("mtp") else "off")
+        ev = j.get("effort")    # 29.12.: top-level "effort", lower case; null/unknown stay out
+        if isinstance(ev, str) and ev.strip().lower() in STRATA_EFFORTS:
+            found.setdefault("effort", ev.strip().lower())
         break  # newest real launch file for this model is enough
     return found
 
@@ -4624,6 +4682,12 @@ def strata_model_settings(entry: dict, launch: dict | None = None) -> list[dict]
     else:
         out.append({"key": "mtp", "current": "not_set", "to": "off", "apply": True,
                     "effect": "vram_down_slower"})
+    options = strata_effort_options(entry)    # 29.12.: last, and only for families that support it
+    if options:
+        effort = launch.get("effort") or ""
+        out.append({"key": "reasoning-effort", "current": effort or "not_set", "to": None, "apply": True,
+                    "options": [v for v in options if v != effort], "default": "high",
+                    "effect": "effort_choice"})
     return out
 
 
@@ -8254,7 +8318,8 @@ def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
     The key/endpoint refresh after a successful start stays the same as on the desktop path."""
     opts = opts if isinstance(opts, dict) else {}
     allowed = {"context": ("32k", "64k", "128k", "256k"), "vision": ("off", "on", "gpu", "cpu"),
-               "parallel": (1, 2, 3, 4), "kv": ("int8", "q4_0"), "mtp": ("on", "off")}
+               "parallel": (1, 2, 3, 4), "kv": ("int8", "q4_0"), "mtp": ("on", "off"),
+               "reasoning-effort": STRATA_EFFORTS}
     for k, v in opts.items():
         if k not in allowed or v not in allowed[k]:
             return {"ok": False, "message": f"Unbekannte Strata-Option: {k}={v}"}
@@ -8265,6 +8330,10 @@ def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
         avail = ", ".join(m["id"] for m in strata_models_all()) or "keine"
         return {"ok": False, "message": f"Unbekanntes Strata-Modell '{model or '-'}'. "
                                         f"Verfuegbare Modelle (strata_models in config.json + erkannt): {avail}."}
+    eff = opts.get("reasoning-effort")    # 29.12.: the family must support the level, before anything starts
+    if eff is not None and eff not in strata_effort_options(entry):
+        return {"ok": False, "message": f"Nachdenken fuer dieses Modell nicht unterstuetzt: "
+                                        f"diese Strata-Familie kennt keine Stufe '{eff}'."}
     oc_was_up = PORTS["opencode"] in listeners()
     owui_was_up = PORTS["owui"] in listeners()
     args = ["-Family", entry["family"], "-Model", entry["model"]]
@@ -8280,6 +8349,8 @@ def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
         args += ["-Kv", opts["kv"]]
     if opts.get("mtp"):
         args += ["-Mtp", opts["mtp"]]
+    if opts.get("reasoning-effort"):
+        args += ["-Effort", opts["reasoning-effort"]]
     try:
         code, out = ps_file(STRATA_START, *args, timeout=900)
     except Exception as e:
@@ -8291,6 +8362,30 @@ def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
     if not waited["ok"]:
         return {"ok": True, "message": "Strata-Startskript ausgerefuehrt, aber die API hat innerhalb von 12 Minuten "
                                        "nicht mit einem geladenen Modell geantwortet. Logs des Startskripts pruefen."}
+    prefix = f"Strata gestartet, Modell {waited['model']} geladen"
+    note = refresh_after_strata(oc_was_up, owui_was_up)
+    return {"ok": True, "message": prefix + "; " + note + "."}
+
+
+def _strata_start_desktop() -> dict:
+    """29.12.: Desktop-App-Weg, unveraendert aus act_strata ausgelagert. Laeuft nur
+    innerhalb von engine_starting(), damit alle Geraete den Start auf der
+    Engine-Karte sehen."""
+    if not STRATA_DESKTOP.exists():
+        return {"ok": False, "message": f"Nicht gefunden: {STRATA_DESKTOP}"}
+    oc_was_up = PORTS["opencode"] in listeners()
+    owui_was_up = PORTS["owui"] in listeners()
+    already = strata_model()
+    if already.get("model") and already.get("http") == 200:
+        subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
+        return {"ok": True, "message": f"Strata laeuft bereits mit {already['model']}. "
+                                       "OpenCode Phone und Open WebUI bleiben unveraendert."}
+    subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
+    waited = wait_strata_api(timeout=720)
+    if not waited["ok"]:
+        return {"ok": True, "message": "Strata-App gestartet, aber die API hat innerhalb von 12 Minuten nicht "
+                                       "mit einem geladenen Modell geantwortet. Modell in der Strata-App laden, "
+                                       "dann OpenCode Phone und Open WebUI bei Bedarf selbst neu starten."}
     prefix = f"Strata gestartet, Modell {waited['model']} geladen"
     note = refresh_after_strata(oc_was_up, owui_was_up)
     return {"ok": True, "message": prefix + "; " + note + "."}
@@ -8308,25 +8403,10 @@ def act_strata(kind: str, model: str | None = None, opts: dict | None = None) ->
         if blk:
             return {"ok": False, "message": blk}
         if STRATA_START is not None:
-            return _strata_start_script(model, opts)
-        if not STRATA_DESKTOP.exists():
-            return {"ok": False, "message": f"Nicht gefunden: {STRATA_DESKTOP}"}
-        oc_was_up = PORTS["opencode"] in listeners()
-        owui_was_up = PORTS["owui"] in listeners()
-        already = strata_model()
-        if already.get("model") and already.get("http") == 200:
-            subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
-            return {"ok": True, "message": f"Strata laeuft bereits mit {already['model']}. "
-                                           "OpenCode Phone und Open WebUI bleiben unveraendert."}
-        subprocess.Popen([str(STRATA_DESKTOP)], cwd=str(STRATA_DESKTOP.parent), close_fds=True)
-        waited = wait_strata_api(timeout=720)
-        if not waited["ok"]:
-            return {"ok": True, "message": "Strata-App gestartet, aber die API hat innerhalb von 12 Minuten nicht "
-                                           "mit einem geladenen Modell geantwortet. Modell in der Strata-App laden, "
-                                           "dann OpenCode Phone und Open WebUI bei Bedarf selbst neu starten."}
-        prefix = f"Strata gestartet, Modell {waited['model']} geladen"
-        note = refresh_after_strata(oc_was_up, owui_was_up)
-        return {"ok": True, "message": prefix + "; " + note + "."}
+            with engine_starting("strata", model or ""):   # 29.12.: Pruefungen oben laufen vorher
+                return _strata_start_script(model, opts)
+        with engine_starting("strata", ""):
+            return _strata_start_desktop()
     if not STRATA_STOP.is_file():
         return _missing_script("Strata", STRATA_STOP, "strata")
     # 29.12.: nur melden, was wirklich passiert ist. Der Zustand wird vorher und nachher
@@ -9308,6 +9388,8 @@ MSG_EN: list[tuple[str, str]] = [
     # allgemein: Pfad-Angabe der Sicherung (nach den "Gespeichert. Sicherung:"-Eintraegen oben)
     (r"Sicherung: (.+)\.", r"Backup: \1."),
     (r"Unbekannte Strata-Option: (\S+)", r"Unknown Strata option: \1"),
+    (r"Nachdenken fuer dieses Modell nicht unterstuetzt: diese Strata-Familie kennt keine Stufe '(.+?)'\.",
+     r"Thinking is not supported for this model: this Strata family has no level '\1'."),
     (r"Unbekannte Config-Aenderung: (\S+)", r"Unknown config change: \1"),
     (r"Vision darf nur auf off gesetzt werden\.", "Vision can only be set to off."),
     (r"(max-context|max-running) muss eine ganze Zahl sein\.", r"\1 must be a whole number."),
@@ -10216,7 +10298,9 @@ T = {
         "set_upd_basalt_hint": "Aus: keine Basalt-Update-Prüfung und kein Basalt-Update-Knopf; die installierte Version bleibt sichtbar. Das verbirgt nur die Update-Funktion – es macht locAIdash nicht kompatibel mit der Basalt-Desktop-App.",
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
-        "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Die linke Leiste mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
+        "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Die linke Leiste mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
+        "set_sec_engines": "KI-Engines", "set_sec_services": "Dienste", "set_sec_tiles": "Eigene Kacheln",
+        "set_sec_updates": "Updates und Version", "set_sec_view": "Ansicht", "set_tiles_empty": "Noch keine eigenen Kacheln.",
         "set_hide_steuerung": "Steuerung", "set_hide_chat": "Chat",
         "set_hide_history": "Verlauf + Protokoll",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
@@ -10268,7 +10352,9 @@ T = {
         "set_upd_basalt_hint": "Off: no Basalt update check and no Basalt update button; the installed version stays visible. This only hides the update function – it does not make locAIdash compatible with the Basalt desktop app.",
         "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
-        "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The left rail with model, speed and AI Full Stop, and the messages, always stay visible.",
+        "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The left rail with model, speed and AI Full Stop, and the messages, always stay visible.",
+        "set_sec_engines": "AI engines", "set_sec_services": "Services", "set_sec_tiles": "Custom tiles",
+        "set_sec_updates": "Updates and version", "set_sec_view": "View", "set_tiles_empty": "No custom tiles yet.",
         "set_hide_steuerung": "Controls", "set_hide_chat": "Chat",
         "set_hide_history": "History + Logs",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
@@ -10340,6 +10426,19 @@ button:hover:not(:disabled),.btn:hover{border-color:rgba(var(--acc-rgb),.35)}
 .fold>summary{display:inline-flex;align-items:center;gap:6px;padding:0 0 12px;font-size:13px;color:var(--muted);cursor:pointer;list-style:none}
 .fold>summary::-webkit-details-marker{display:none}.fold>summary:hover{color:var(--text)}
 .fold>summary::before{content:"\\25B8";transition:transform .15s}.fold[open]>summary::before{transform:rotate(90deg)}
+details.sec{border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:0;margin:0}
+details.sec>summary{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer;list-style:none}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary::before{content:"\\25B8";transition:transform .15s;color:var(--muted)}
+details.sec[open]>summary::before{transform:rotate(90deg)}
+details.sec>summary:hover::before{color:var(--text)}
+details.sec>summary h2{margin:0}
+details.sec[open]{padding-bottom:14px}
+details.sec>h2,#addcard h2{font-size:14px;color:var(--muted);margin:18px 0 8px}
+#version-info{margin-top:18px}
+.savebar{position:sticky;bottom:0;z-index:5;background:var(--card);margin-top:16px}
+.savebar #msg{margin-top:0;min-height:0}
+.savebar #msg:not(:empty){border-top:1px solid var(--line);padding:12px 0}
 code{font-family:ui-monospace,Consolas,monospace;font-size:13px;word-break:break-all}
 #version-info p{font-size:13px;margin:0}#version-info strong{font-weight:400}
 .mono{font-family:ui-monospace,Consolas,monospace;font-weight:500;color:var(--acc);letter-spacing:.12em;font-size:20px}
@@ -10543,33 +10642,49 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_save", "set_edit", "set_restart", "set_empty", "set_shared", "set_type", "set_name", "set_url",
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
-            "set_hide_t", "set_hide_hint", "set_hide_steuerung",
+            "set_hide_hint", "set_hide_steuerung",
             "set_hide_chat", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
+    # 29.12.: the page is grouped into five collapsible sections (state per section in
+    # localStorage "aib_src_sec"); the message bar stays visible at the bottom while scrolling.
+    # Checkboxes and arrows save at once, only the forms with typed values have a save button.
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
-            f'<div class="card" id="version-info"><p><strong>Version (Git):</strong> <code>{version}</code><br>'
-            f'<strong>Commit:</strong> <code>{commit}</code></p></div>'
             f'<p id="exp" class="warn">{t["set_exp"]}</p>'
-            f'<div class="card"><div id="list"></div><button class="primary" id="save" type="button">{t["set_save"]}</button>'
-            f'<div class="err" id="msg"></div></div>'
-            + (f'<div class="card" id="addcard"><h2>{t["set_eng_t"]}</h2><div id="sugg"></div>'
-               f'<form class="edit" id="addf"></form></div>'
-               f'<div class="card"><h2>{t["set_tile_t"]}</h2><p>{t["set_tile_hint"]}</p>'
-               f'<form class="edit" id="tilef"></form></div>' if local else f'<p>{t["set_local_only"]}</p>')
-            + f'<div class="card"><h2>{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl">'
-            + f' {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
-            + f'<div class="card"><h2>{t["set_upd_t"]}</h2><label class="chk"><input type="checkbox" id="updChk">'
+            + (f'<p>{t["set_local_only"]}</p>' if not local else '')
+            + f'<details class="sec" id="sec-engines" open><summary><h2>{t["set_sec_engines"]}</h2></summary>'
+            + f'<div id="list-engines"></div>'
+            + f'<h2>{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl">'
+            + f' {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p>'
+            + (f'<div id="addcard"><h2>{t["set_eng_t"]}</h2><div id="sugg"></div>'
+               f'<form class="edit" id="addf"></form></div>' if local else '')
+            + '</details>'
+            + f'<details class="sec" id="sec-services"><summary><h2>{t["set_sec_services"]}</h2></summary>'
+            + f'<div id="list-services"></div></details>'
+            + f'<details class="sec" id="sec-tiles"><summary><h2>{t["set_sec_tiles"]}</h2></summary>'
+            + f'<div id="list-tiles"></div><p id="tiles-empty" hidden>{t["set_tiles_empty"]}</p>'
+            + (f'<h2>{t["set_tile_t"]}</h2><p>{t["set_tile_hint"]}</p>'
+               f'<form class="edit" id="tilef"></form>' if local else '')
+            + '</details>'
+            + f'<details class="sec" id="sec-updates"><summary><h2>{t["set_sec_updates"]}</h2></summary>'
+            + f'<h2>{t["set_upd_t"]}</h2><label class="chk"><input type="checkbox" id="updChk">'
             + f' {t["set_upd_on"]}</label><p>{t["set_upd_hint"]}</p>'
             + f'<label class="chk"><input type="checkbox" id="updBasaltChk">'
-            + f' {t["set_upd_basalt"]}</label><p>{t["set_upd_basalt_hint"]}</p></div>'
-            + f'<div class="card"><h2>{t["set_hide_t"]}</h2><p>{t["set_hide_hint"]}</p><div id="hidebox"></div></div>'
+            + f' {t["set_upd_basalt"]}</label><p>{t["set_upd_basalt_hint"]}</p>'
+            + f'<div id="version-info"><p><strong>Version (Git):</strong> <code>{version}</code><br>'
+            + f'<strong>Commit:</strong> <code>{commit}</code></p></div></details>'
+            + f'<details class="sec" id="sec-view"><summary><h2>{t["set_sec_view"]}</h2></summary>'
+            + f'<p>{t["set_hide_hint"]}</p><div id="hidebox"></div></details>'
+            + f'<div class="savebar"><div class="err" id="msg" role="status"></div></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
               "function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e;}"
               "function fm(s,o){for(var k in o)s=s.replace('{'+k+'}',o[k]);return s;}"
-              "function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';}"
-              "async function post(u,b){var r=await fetch(u,{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
-              "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;render();renderAdd();document.getElementById('excl').checked=j.exclusive!==false;"
+              "function srcGroup(s){return s.tile?'tiles':(s.custom||s.id==='basalt'||s.id==='strata')?'engines':'services';}"
+              "function srcMove(list,i,dir){var g=srcGroup(list[i]),j=-1,k;for(k=0;k<list.length;k++){if(k===i||srcGroup(list[k])!==g)continue;if(dir<0&&k<i)j=k;else if(dir>0&&k>i&&j<0)j=k;}if(j<0)return list;var out=list.slice();out.splice(j,0,out.splice(i,1)[0]);return out;}"
+              "var MT=null;function msg(t,ok){var m=document.getElementById('msg');m.textContent=t||'';m.className=ok?'ok':'err';clearTimeout(MT);"
+              "if(ok&&t&&t.indexOf(M.set_restart)<0)MT=setTimeout(function(){if(D&&D.restart_needed)msg(M.set_restart,true);else msg('');},5000);}"
+              "async function post(u,b){var r=await fetch(u,{method:'POST',keepalive:true,cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':CS},body:JSON.stringify(b)});return r.json();}"
+              "function load(){return fetch('/api/sources',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){D=j;srcSnap();render();renderAdd();document.getElementById('excl').checked=j.exclusive!==false;"
               "renderHide(j.ui_hide||[]);return j;});}"
               "document.getElementById('excl').addEventListener('change',async function(){var x=this,v=x.checked;"
               "if(!v&&!confirm(M.set_ex_off_c)){x.checked=true;return;}"
@@ -10619,13 +10734,14 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "D.suggestions.forEach(function(g){var r=el('div','row');r.appendChild(el('div','grow',g.name+' · '+g.base_url));var b=el('button',null,M.set_take);b.type='button';"
               "b.addEventListener('click',function(){ts.value=g.type;dflt();ni.value=g.name;ui.value=g.base_url;});r.appendChild(b);S.appendChild(r);});}}"
               "function fold(f){var h=f.querySelector('small'),d=el('details','fold');d.appendChild(el('summary',null,h.textContent));h.remove();d.appendChild(f);return d;}"
-              "function render(){var L=document.getElementById('list');L.innerHTML='';"
-              "D.sources.forEach(function(s,i){var r=el('div','row');var g=el('div','grow',s.name);"
+              "function render(){var LB={engines:document.getElementById('list-engines'),services:document.getElementById('list-services'),tiles:document.getElementById('list-tiles')};"
+              "for(var g0 in LB)LB[g0].innerHTML='';var cnt={engines:0,services:0,tiles:0};"
+              "D.sources.forEach(function(s,i){var gr=srcGroup(s);cnt[gr]++;var L=LB[gr];var r=el('div','row');var g=el('div','grow',s.name);"
               "g.appendChild(el('small',null,s.tile?(M.set_tile+' · '+M['tt_'+s.type].split(' (')[0]+' · '+(s.light==='green'?M.set_reach:s.light==='amber'?'?':M.set_unreach)+(s.ms!=null?' · '+s.ms+' ms':'')):s.custom?(M.set_engine+' · '+s.type_name+' · '+(s.port_up?M.set_reach:M.set_unreach)+' · '+s.port):((s.installed?M.set_found:M.set_missing)+' · '+fm(s.port_up?M.set_port_up:M.set_port_down,{p:s.port})+(s.hint&&M['set_hint_'+s.hint]?' · '+M['set_hint_'+s.hint]:''))));"
-              "var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=s.enabled;cb.addEventListener('change',function(){s.enabled=cb.checked;});"
+              "var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=s.enabled;cb.addEventListener('change',function(){s.enabled=cb.checked;srcSave();});"
               "lab.appendChild(cb);lab.appendChild(document.createTextNode(' '+M.set_on));"
-              "var up=el('button',null,'↑');up.type='button';up.title=M.set_up;up.disabled=i===0;up.addEventListener('click',function(){D.sources.splice(i-1,0,D.sources.splice(i,1)[0]);render();});"
-              "var dn=el('button',null,'↓');dn.type='button';dn.title=M.set_down;dn.disabled=i===D.sources.length-1;dn.addEventListener('click',function(){D.sources.splice(i+1,0,D.sources.splice(i,1)[0]);render();});"
+              "var up=el('button',null,'↑');up.type='button';up.title=M.set_up;up.disabled=srcMove(D.sources,i,-1)===D.sources;up.addEventListener('click',function(){D.sources=srcMove(D.sources,i,-1);render();srcSave();});"
+              "var dn=el('button',null,'↓');dn.type='button';dn.title=M.set_down;dn.disabled=srcMove(D.sources,i,1)===D.sources;dn.addEventListener('click',function(){D.sources=srcMove(D.sources,i,1);render();srcSave();});"
               "r.appendChild(g);r.appendChild(lab);r.appendChild(up);r.appendChild(dn);L.appendChild(r);"
               "if(s.fields&&s.custom){L.appendChild(fold(engForm(s)));return;}"
               "if(s.fields&&s.tile){L.appendChild(fold(tileForm(s)));return;}"
@@ -10634,10 +10750,21 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "var pw=el('label',null,'port');var pi=el('input');pi.name='port';pi.inputMode='numeric';pi.value=s.port;pi.maxLength=5;pw.appendChild(pi);f.appendChild(pw);"
               "var sb=el('button','green',M.set_save);sb.type='submit';f.appendChild(sb);"
               "f.addEventListener('submit',async function(ev){ev.preventDefault();var fl={};Array.prototype.forEach.call(f.querySelectorAll('input'),function(x){fl[x.name]=x.value;});"
-              "try{var j=await post('/api/sources/edit',{id:s.id,fields:fl});msg(j.message+(j.ok?' '+M.set_restart:''),j.ok);}catch(e){msg('error');}});"
-              "L.appendChild(fold(f));}});}"
-              "document.getElementById('save').addEventListener('click',async function(){var en={};D.sources.forEach(function(s){en[s.id]=!!s.enabled;});"
-              "try{var j=await post('/api/sources/state',{order:D.sources.map(function(s){return s.id;}),enabled:en});msg(j.message,j.ok);}catch(e){msg('error');}});"
+              "try{var j=await post('/api/sources/edit',{id:s.id,fields:fl});if(j.ok)D.restart_needed=true;msg(j.message+(j.ok?' '+M.set_restart:''),j.ok);}catch(e){msg('error');}});"
+              "L.appendChild(fold(f));}});document.getElementById('tiles-empty').hidden=cnt.tiles>0;}"
+              # 29.12.: save at once. Quick clicks are collected for 0.6 s (every save writes a config backup),
+              # requests run one after another; on an error the last saved state comes back.
+              "var SOK=null,ST=null,SQ=Promise.resolve();"
+              "function srcState(){var en={};D.sources.forEach(function(s){en[s.id]=!!s.enabled;});return {order:D.sources.map(function(s){return s.id;}),enabled:en};}"
+              "function srcSnap(){SOK=srcState();}"
+              "function srcUndo(){D.sources.sort(function(a,b){return SOK.order.indexOf(a.id)-SOK.order.indexOf(b.id);});D.sources.forEach(function(s){s.enabled=!!SOK.enabled[s.id];});render();}"
+              "function srcSave(){clearTimeout(ST);ST=setTimeout(srcFlush,600);}"
+              "function srcFlush(){if(ST===null)return SQ;clearTimeout(ST);ST=null;SQ=SQ.then(async function(){var b=srcState();"
+              "try{var j=await post('/api/sources/state',b);msg(j.message,j.ok);if(j.ok)SOK=b;else srcUndo();}catch(e){msg('error');srcUndo();}});return SQ;}"
+              "window.addEventListener('pagehide',srcFlush);"
+              "(function(){var st={};try{st=JSON.parse(localStorage.getItem('aib_src_sec'))||{};}catch(e){}"
+              "document.querySelectorAll('details.sec').forEach(function(d){if(Object.prototype.hasOwnProperty.call(st,d.id))d.open=!!st[d.id];"
+              "d.addEventListener('toggle',function(){st[d.id]=d.open;try{localStorage.setItem('aib_src_sec',JSON.stringify(st));}catch(e){}});});})();"
               "load().then(function(j){if(j.restart_needed)msg(M.set_restart,true);});")
     return page_shell(lang, t["set_title"], body, nonce, script, wide=True)
 
@@ -12749,6 +12876,8 @@ class Handler(BaseHTTPRequestHandler):
             if ur.get("step"):   # 29.12.: Schritt ist serverseitig deutsch; Kopie, der Cache bleibt
                 p = dict(p)
                 p["update_running"] = {**ur, "step": tr(ur["step"], lang)}
+            p = dict(p)   # 29.12.: engine_start ist ein Live-Wert, nie im Cache-Payload
+            p["engine_start"] = engine_start_state()
             self.send_json(200, p)
         elif path == "/api/logs":
             if ctx_role(ctx) != "admin":

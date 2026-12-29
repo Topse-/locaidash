@@ -6,12 +6,23 @@ versioning: [SemVer](https://semver.org/).
 
 ### Added
 
+- Engine start visibility: while a Basalt or Strata start runs, the engine
+  card shows "starting … <model> · for m:ss" with a spinner, and the other
+  engine is marked locked right away. Every device sees the same state from
+  the server (`engine_start` in `/api/status` — a live value attached to a
+  copy, the cached payload stays untouched), so model name and elapsed time
+  stay in sync; the start buttons stay disabled until the start ends.
 - Basalt model settings: a *Thinking* selection (off, low, high, maximum) writes
   `reasoning-effort` to the model entry, with a backup and *Original values* like
   the other settings (needs Basalt 0.4.1 or newer). The documented default level is
   shown for Mistral 5 and Qwen4 (*high*). The choice applies from the next start
   to requests that name no level themselves. *Off* is not offered for Mistral 5 and
   Muse Glimmer, because Basalt treats it as *low* there.
+- Strata model settings: the same *Thinking* selection (off, low, high, very high)
+  for the model families that support it (Qwen4, Hy4, NemoChonk, Muse Glimmer).
+  It applies to that start only and is passed to the start script as `--effort`;
+  the documented default is *high*. Users with their own copy of
+  `Strata-start.ps1` need the new template.
 - `updates.basalt` config key (default `true`): switches off only the Basalt
   part of the update feature. With `false` there is no GitHub request for
   Basalt, no Basalt update button, and the Basalt update action is refused
@@ -105,6 +116,15 @@ versioning: [SemVer](https://semver.org/).
 
 ### Changed
 
+- The Sources page (/settings) is grouped into five collapsible sections:
+  AI engines (with the exclusive lock and the add-engine form), services,
+  custom tiles, updates and version, and view (hidden areas). Only *AI
+  engines* is open by default; the open/closed state of every section is
+  remembered per browser (`aib_src_sec` in localStorage). Arrows move a
+  source only within its own group. The *show* checkboxes and the arrows now
+  save at once like the other switches, so the page-wide save button is gone;
+  if saving fails, the last saved state comes back. Forms with typed values
+  keep their own save button. Messages stay visible at the bottom.
 - Strata update status separates the Control (engine) update from the
   desktop-app update. The payload adds `control_local`, `control_latest`,
   `control_update` (true/false/null) and `app_update`. The installed

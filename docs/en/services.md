@@ -41,6 +41,10 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 - **Hard lock**: only one engine may hold a model in VRAM. It can be switched
   off for machines with enough VRAM (checkbox on the *Controls* tab or on the
   *Sources* page, key `engine_exclusive`).
+- **Start visibility**: while an engine start runs, the engine card shows
+  "starting … <model> · for m:ss" with a spinner, and the other engine is
+  marked locked on every device right away. The elapsed time is counted on
+  the server, so all devices see the same state; no percentage is shown.
 - **Added AI engines (experimental, new in 0.3.0)**: add Ollama (also WSL
   Ollama), llama.cpp server, llama-swap, LM Studio or any OpenAI-compatible
   server on the *Sources* page. The hard lock covers all engines. See
@@ -54,8 +58,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   start, with a timestamped backup. Strata uses the newest real launch file,
   then the configured install file and saved choices; missing values are shown
   as *not set* and can be replaced by a suggested target value for the next
-  start. The start template forwards `Context`, `Vision`, `Parallel`, `Kv` and
-  `Mtp` for that start only; it does not save them as permanent settings.
+  start. The start template forwards `Context`, `Vision`, `Parallel`, `Kv`,
+  `Mtp` and `Effort` (*Thinking*; only Qwen4, Hy4, NemoChonk and Muse Glimmer)
+  for that start only; it does not save them as permanent settings.
 - **Context, reset, measured value**: context can be chosen from 32k, 64k and
   128k. Basalt changes are permanent. Before the first change the values are kept
   in `data/basalt-original.json`; *Original values* (admin only) writes them back.

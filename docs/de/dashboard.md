@@ -99,6 +99,14 @@ Dateien und Ports (nur lesend).
   <sub><b>Quellen</b> — Reihenfolge, Sichtbarkeit und die einklappbaren Pfade je Quelle (Beispieldaten, auf Englisch)</sub>
 </p>
 
+Die Seite ist in fünf einklappbare Abschnitte gegliedert: **KI-Engines**,
+**Dienste**, **Eigene Kacheln**, **Updates und Version** und **Ansicht**
+(Bereiche ausblenden). Nur *KI-Engines* ist standardmäßig offen; der Zustand
+wird im Browser gemerkt. Die Pfeile verschieben eine Quelle nur innerhalb
+ihres Abschnitts. Häkchen und Pfeile speichern sofort, Eingetipptes (Pfade,
+Ports, Adressen) erst mit *Speichern* im jeweiligen Formular. Meldungen
+erscheinen immer am unteren Rand.
+
 - **Von jedem Admin-Gerät (auch vom Phone):** Quellen an- und ausschalten und die
   Reihenfolge ändern. Eine ausgeschaltete Quelle verschwindet aus dem Dashboard,
   und der Server lehnt ihre Aktionen ab.
@@ -116,8 +124,8 @@ sofort. Grenze: Jeden fest eingebauten Quellentyp (Basalt, Strata, Open WebUI,
 SearXNG, OpenCode) gibt es einmal. Hinzugefügte KI-Engines können mehrfach
 vorkommen (bis zu 10) — siehe
 [Hinzugefügte KI-Engines](services.md#hinzugefügte-ki-engines-experimentell); die
-eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden über die Karte
-*Bereiche* ausgeblendet (Schlüssel `ui.hide`, siehe
+eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden im Abschnitt
+*Ansicht* ausgeblendet (Schlüssel `ui.hide`, siehe
 [Konfiguration](configuration.md)).
 
 ## Verlauf

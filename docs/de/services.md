@@ -44,6 +44,10 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 - **Harte Sperre**: nur eine Engine darf ein Modell im VRAM halten. Für Rechner
   mit genug VRAM lässt sich die Sperre abschalten (Kästchen im Tab *Steuerung*
   oder auf der Seite *Quellen*, Schlüssel `engine_exclusive`).
+- **Start-Sichtbarkeit**: Läuft ein Engine-Start, zeigt die Engine-Karte
+  „startet … <Modell> · seit m:ss“ mit Spinner, und die andere Engine ist
+  sofort auf allen Geräten gesperrt. Die Zeit zählt serverseitig, deshalb
+  sehen alle Geräte denselben Stand; keine Prozentanzeige.
 - **Hinzugefügte KI-Engines (experimentell, neu in 0.3.0)**: Ollama (auch WSL
   Ollama), llama.cpp-Server, llama-swap, LM Studio oder einen beliebigen
   OpenAI-kompatiblen Server auf der Seite *Quellen* hinzufügen. Die harte
@@ -59,8 +63,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   verwendet die neueste echte Startdatei, danach die konfigurierte Installationsdatei
   und gespeicherte Auswahlen; fehlende Werte werden als „nicht gesetzt" angezeigt und
   können durch einen vorgeschlagenen Zielwert für den nächsten Start ersetzt werden.
-  Das Startskript gibt `Context`, `Vision`, `Parallel`, `Kv` und `Mtp` nur für diesen
-  Start weiter und speichert sie nicht dauerhaft.
+  Das Startskript gibt `Context`, `Vision`, `Parallel`, `Kv`, `Mtp` und `Effort`
+  (*Nachdenken*; nur Qwen4, Hy4, NemoChonk und Muse Glimmer) nur für diesen Start
+  weiter und speichert sie nicht dauerhaft.
 - **Kontext, Zurücksetzen, Messwert**: Den Kontext wählst du aus 32k, 64k und 128k.
   Bei Basalt gelten Änderungen dauerhaft. Vor der ersten Änderung werden die Werte in
   `data/basalt-original.json` gemerkt; *Ursprüngliche Werte* (nur Admin) schreibt sie
