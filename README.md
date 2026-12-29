@@ -55,9 +55,11 @@ and desktop, with a dark UI, in German and English.
   [Chat](docs/en/chat.md) and [Library](docs/en/library.md)). With `updates.enabled`
   (default `true`), a startup check also retrieves release metadata from GitHub for
   Basalt and Strata; it sends no chat, library, device or settings data there. The Strata *Update*
-  button runs Strata's own `strata update`, which downloads the new version from the internet, and
-  the optional Strata start script may download a missing model (`strata launch --yes`). The page
-  itself loads no fonts, scripts or images from the internet. Links in the UI (for
+  button runs Strata's own `strata update`, which downloads the new version from the internet; the
+  Basalt *Update* button downloads the official Windows archive from the GitHub release (size and
+  SHA-256 checksum are checked) and may then run `uv sync`, which downloads Python packages from
+  PyPI; the optional Strata start script may download a missing model (`strata launch --yes`). The
+  page itself loads no fonts, scripts or images from the internet. Links in the UI (for
   example to Open WebUI) are only followed when you tap them.
 - **LAN/VPN only.** Reachable only from the networks you allow in `config.json`.
 - **Your data stays on your PC.** Device pairings, logs, settings, the metrics history and
@@ -78,7 +80,7 @@ The desktop dashboard with the **Controls** tab: engine lock, model pickers and
 services. The left column (rings, active model, running services, system block)
 stays visible on every tab, and so does the message bar at the bottom. AI Full
 Stop and the power actions are admin only; the backup sits in the ⚙ menu, with an
-optional restore entry (`backup.restore_script`) that opens your own restore script
+optional, experimental restore entry (`backup.restore_script`) that opens your own restore script
 on the PC only. The interface is bilingual, the ⚙ menu switches between English and German. The
 screenshots show the real interface with sample data, in the *Neon* colour
 theme. More of them (Controls, Chat, History, Logs) are on the topic pages below.

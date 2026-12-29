@@ -7,6 +7,7 @@ import importlib
 import importlib.util
 import inspect
 import base64
+import hashlib
 import io
 import json
 import os
@@ -21,6 +22,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import zipfile
 import zlib
 from datetime import datetime, timedelta
@@ -90,6 +92,14 @@ class T(unittest.TestCase):
         # Ablehnung bei unbekannter Strata-Option
         self.assertEqual(L.tr("Unbekannte Strata-Option: context=8k", "en"), "Unknown Strata option: context=8k")
 
+    def test_tr_basalt_port_message(self):
+        # Die Timeout-Meldung nennt den konfigurierten Basalt-Port: Uebersetzung muss Port,
+        # PID und Log-Pfad uebernehmen (nicht starr 8080).
+        msg = "Basalt lauscht nach 180 s nicht auf Port 18080 (PID 4321). Log in C:\\logs\\test pruefen."
+        self.assertEqual(
+            L.tr(msg, "en"),
+            "Basalt is not listening on port 18080 after 180 s (PID 4321). Check the log in C:\\logs\\test.")
+
     def test_service_status_probes_lan_bind(self):
         # OpenCode Phone often binds only the LAN IP (that is how the phone reaches it): the health
         # probe must use that address instead of 127.0.0.1, or the light is a false "not answering".
@@ -120,6 +130,72 @@ class T(unittest.TestCase):
         # terminal windows this dashboard started (none tracked) - both off
         self.assertEqual(st["opencode_desktop"], {"up": False, "port": None})
         self.assertEqual(st["opencode_pc"], {"up": False})
+
+    def test_service_status_uses_configured_basalt_port(self):
+        # Der Status darf nicht starr Port 8080 fragen, sondern PORTS["basalt"] (hier 18080).
+        saved = {k: getattr(L, k) for k in ("listeners", "processes", "http_get", "strata_model", "wsl_related_status",
+                                            "oc_desktop_state", "basalt_external", "_oc_pc_alive")}
+        old_port = L.PORTS["basalt"]
+        try:
+            L.PORTS["basalt"] = 18080
+            L.listeners = lambda: {18080: [("127.0.0.1", 1)]}
+            L.processes = lambda: []
+            L.strata_model = lambda: {"serving": False, "app_running": False, "model": None}
+            L.wsl_related_status = lambda: {}
+            L.oc_desktop_state = lambda procs=None: {"up": False, "port": None}
+            L.basalt_external = lambda procs: False
+            L._oc_pc_alive = lambda p: False
+            urls = []
+
+            def fake_http(url, *a, **k):
+                urls.append(url)
+                return (200, json.dumps({"loaded": True, "model": "gemma"})) if ":18080/health" in url else (0, "")
+            L.http_get = fake_http
+            st = L.service_status()
+        finally:
+            for k, v in saved.items():
+                setattr(L, k, v)
+            L.PORTS["basalt"] = old_port
+        self.assertTrue(st["basalt"]["port"])
+        self.assertEqual(st["basalt"]["model"], "gemma")
+        self.assertIn("http://127.0.0.1:18080/health", urls)
+        self.assertFalse([u for u in urls if ":8080" in u], urls)   # nie starr 8080
+
+    def test_basalt_helper_passes_configured_port(self):
+        # Der Helper muss den konfigurierten Basalt-Port als Umgebungsvariable bekommen.
+        seen = {}
+        saved_run = L.run
+        old_port = L.PORTS["basalt"]
+        L.run = lambda cmd, **kw: seen.update(env=kw.get("env")) or (0, "{}")
+        try:
+            L.PORTS["basalt"] = 18080
+            L.basalt_helper("status")
+        finally:
+            L.run = saved_run
+            L.PORTS["basalt"] = old_port
+        self.assertEqual(seen["env"]["LOCAIDASH_BASALT_PORT"], "18080")
+        self.assertEqual(seen["env"]["PYTHONIOENCODING"], "utf-8")
+
+    def test_template_helper_port_env(self):
+        # Der Template-Helfer liest den Port aus LOCAIDASH_BASALT_PORT; ohne gueltige
+        # Zahl faellt er auf 8080 zurueck. Nur das Modul laden und PORT/BASE lesen:
+        # nichts wird gestartet oder kontaktiert.
+        tpl = Path(__file__).resolve().parents[1] / "templates" / "basalt" / "basalt-model.py"
+
+        def load(env_value):
+            spec = importlib.util.spec_from_file_location("basalt_model_port_test", tpl)
+            with unittest.mock.patch.dict(os.environ):
+                os.environ.pop("LOCAIDASH_BASALT_PORT", None)
+                if env_value is not None:
+                    os.environ["LOCAIDASH_BASALT_PORT"] = env_value
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+            return module.PORT, module.BASE
+
+        self.assertEqual(load("18080"), (18080, "http://127.0.0.1:18080"))
+        self.assertEqual(load(None), (8080, "http://127.0.0.1:8080"))       # Variable fehlt
+        for bad in ("", "abc", "0", "70000", "-1"):
+            self.assertEqual(load(bad), (8080, "http://127.0.0.1:8080"), bad)
 
     def test_roles(self):
         self.assertTrue(L.role_allows("admin", "power_shutdown"))
@@ -344,8 +420,9 @@ class T(unittest.TestCase):
         try:
             L.basalt_config_files = lambda: [cfg]
             s = L.basalt_model_settings("a.basalt")
-            self.assertEqual([x["key"] for x in s], ["vision", "max-context", "max-running", "kv", "spec"])
-            self.assertEqual([x["apply"] for x in s], [True, True, True, False, False])
+            self.assertEqual([x["key"] for x in s], ["vision", "max-context", "max-running", "reasoning-effort", "kv", "spec"])
+            self.assertEqual([x["apply"] for x in s], [True, True, True, True, False, False])
+            self.assertEqual((s[3]["current"], s[3]["options"]), ("not_set", ["none", "low", "high", "max"]))
         finally:
             L.basalt_config_files = old
         ss = L.strata_model_settings({"id": "x", "family": "qwen", "model": "q2_0", "context": "128k"},
@@ -371,6 +448,35 @@ class T(unittest.TestCase):
             self.assertEqual(got["mtp"]["apply"], False)
         finally:
             L.STRATA_LAUNCH = old
+
+    def test_basalt_reasoning_effort(self):
+        cfg = TMP / "basalt_effort.json"
+        cfg.write_text(json.dumps({"models": [{"model": "models/Mistral-5-x.basalt"}, {"model": "models/Qwen-x.basalt"}]}),
+                       encoding="utf-8")
+        saved = (L.basalt_config_files, L.BASALT_ORIG_FILE, L.DRY_RUN)
+        self.addCleanup(lambda: (setattr(L, "basalt_config_files", saved[0]),
+                                 setattr(L, "BASALT_ORIG_FILE", saved[1]), setattr(L, "DRY_RUN", saved[2])))
+        L.basalt_config_files = lambda: [cfg]
+        L.BASALT_ORIG_FILE = TMP / "basalt-original-effort.json"
+        L.DRY_RUN = False
+        entries = lambda: json.loads(cfg.read_text(encoding="utf-8"))["models"]
+        key = "reasoning-effort"
+        # Mistral always thinks: "none" is neither offered nor accepted
+        for bad in ("none", "x", "", 1, True, None, ["low"]):
+            r = L.apply_basalt_config_changes("Mistral-5-x.basalt", {key: bad})
+            self.assertFalse(r["ok"], bad)
+            self.assertEqual(L.tr(r["message"], "en"), "Unknown thinking level.")
+        self.assertTrue(L.apply_basalt_config_changes("Mistral-5-x.basalt", {key: "low"})["ok"])
+        self.assertEqual(entries()[0][key], "low")
+        self.assertNotIn(key, entries()[1])
+        s = {x["key"]: x for x in L.basalt_model_settings("Mistral-5-x.basalt")}[key]
+        self.assertEqual((s["current"], s["options"], s["default"]), ("low", ["high", "max"], "high"))
+        self.assertEqual(L.basalt_effort_default("Qwen4-35B-A3B-NVFP4.basalt"), "high")
+        self.assertIsNone(L.basalt_effort_default("Unknown.basalt"))      # never guess
+        self.assertTrue(L.apply_basalt_config_changes("Qwen-x.basalt", {key: "none"})["ok"])
+        self.assertTrue(L.act_basalt_reset("Mistral-5-x.basalt")["ok"])      # was not set -> key is gone again
+        self.assertNotIn(key, entries()[0])
+        self.assertEqual(entries()[1][key], "none")
 
     def test_basalt_originals_and_reset(self):
         cfg = TMP / "basalt_reset.json"
@@ -958,6 +1064,24 @@ class T(unittest.TestCase):
         self.assertTrue(seen["env"][keys[0]].endswith(";C:\\Windows"))
         self.assertTrue(seen["env"][keys[0]].startswith(str(L.BASALT_CUDA)))
 
+    def test_start_basalt_server_uses_configured_port(self):
+        # Der Start muss den konfigurierten Basalt-Port an basalt.exe weitergeben (als String),
+        # nicht starr 8080. spawn_watched ist ein Stub: es startet wirklich nichts.
+        seen = {}
+        saved = {k: getattr(L, k) for k in ("spawn_watched", "BASALT_LAST_LOG")}
+        old_port = L.PORTS["basalt"]
+        L.spawn_watched = lambda cmd, cwd, log, env=None: seen.update(cmd=cmd) or 1
+        try:
+            L.PORTS["basalt"] = 18080
+            L.BASALT_LAST_LOG = ["test.log"]
+            L.start_basalt_server("m.basalt")
+        finally:
+            for k, v in saved.items():
+                setattr(L, k, v)
+            L.PORTS["basalt"] = old_port
+        cmd = seen["cmd"]
+        self.assertEqual(cmd[cmd.index("--port") + 1], "18080")
+
     def test_sources(self):
         self.assertFalse(L.sources_set_state({"order": ["basalt"], "enabled": {}})["ok"])
         order = ["opencode", "basalt", "strata", "owui", "searxng"]
@@ -1302,7 +1426,7 @@ class T(unittest.TestCase):
         # one adaptive timer replaces the fixed 60 s interval: 3 s while running and the card
         # is visible, 60 s otherwise; every tick goes through loadBackup (no parallel timers)
         self.assertNotIn("setInterval(() => { if (!document.hidden) loadBackup(); }, 60000);", html)
-        self.assertIn("function bkDelay(){ return (bkData && bkData.running && bkCardVisible() && !document.hidden) ? 3000 : 60000; }", html)
+        self.assertIn("function bkDelay(){ return (bkData && bkData.running && !document.hidden) ? (bkCardVisible() ? 3000 : 10000) : 60000; }", html)
         self.assertIn("function bkArm(){ clearTimeout(bkTimer); bkTimer = setTimeout(bkTick, bkDelay()); }", html)
         self.assertIn('async function bkTick(){ if (BOOT.role === "admin" && !document.hidden) await loadBackup(); else bkArm(); }', html)
         # the delay is recomputed on every status update, so the fast refresh stops when finished
@@ -1855,15 +1979,21 @@ class BasaltStart(unittest.TestCase):
             responses["wait"] = wait
         L.basalt_helper = lambda *args, **kwargs: responses[args[0]]
 
-    def test_failed_load_returns_error_without_restart(self):
-        self.use_helper(
-            (0, self.selected(need_start=False, need_switch=True), ""),
-            load=(3, {"ok": False, "message": "load failed"}, ""),
-        )
-        result = L.act_basalt("switch", "m.basalt")
-        self.assertFalse(result["ok"])
-        self.assertEqual(result["message"], "load failed")
-        self.assertEqual(self.service_calls, [])
+    def test_running_server_refuses_other_model(self):
+        # 29.12.: no in-place switch; no "load" response here, so a load call would raise KeyError
+        for kind in ("start", "switch"):
+            for loaded, de, en in (
+                    ("Qwen-3.5", "Basalt laeuft noch mit Qwen-3.5. Bitte zuerst stoppen, dann test starten.",
+                     "Basalt is still running with Qwen-3.5. Please stop it first, then start test."),
+                    (None, "hat aber kein Modell geladen", "has no model loaded")):
+                self.use_helper((0, self.selected(need_start=False, need_switch=True, loaded=loaded), ""))
+                with unittest.mock.patch.object(L, "apply_basalt_config_changes") as apply:
+                    result = L.act_basalt(kind, "m.basalt", {"kv": "q4_0"})
+                apply.assert_not_called()      # a refused start never changes the config
+                self.assertFalse(result["ok"])
+                self.assertIn(de, result["message"])
+                self.assertIn(en, L.tr(result["message"], "en"))
+                self.assertEqual(self.service_calls, [])
 
     def test_failed_wait_returns_error(self):
         self.use_helper(
@@ -3772,7 +3902,9 @@ class StrataStart(unittest.TestCase):
         self.assertIn('if (btn.dataset.smodel) { body.model = $("smodel").value;', html)
         self.assertIn("body.strata_opts", html)
         self.assertIn("btn.dataset.noModels", html)
-        self.assertIn("if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = ex && !!lk.basalt_holds;", html)
+        # 29.12.: zusaetzlich das Update-Gate (urEng) - beide Engines starten waehrend
+        # eines laufenden Updates nicht
+        self.assertIn("if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = !!urEng || (ex && !!lk.basalt_holds);", html)
         for k in ("strata_pick_hint", "strata_no_models"):
             self.assertIn(k + ":", html)          # both i18n dictionaries carry the key
             self.assertEqual(html.count(k + ":"), 2)
@@ -4016,6 +4148,41 @@ class WindowsCore(unittest.TestCase):
         r = L.act_searxng("stop")
         self.assertFalse(r["ok"])
         self.assertIn("templates/searxng/", r["message"])
+
+    def test_strata_stop_reports_only_what_happened(self):
+        L.STRATA_STOP.write_text("# fake", encoding="utf-8")
+        up = {"serving": True, "app_running": True, "model": "m1", "http": 200}
+        empty = {"serving": True, "app_running": True, "model": None, "http": 200}
+        stuck = {"serving": True, "app_running": True, "model": None, "http": 503}
+        off = {"serving": False, "app_running": True, "model": None}
+        noise = "Ollama und Odysseus wurden nicht angefasst."
+        cases = ((up, off, 0, True, "Strata gestoppt, Modell m1 entladen.", "Strata stopped, model m1 unloaded."),
+                 (up, empty, 0, True, "Strata gestoppt, Modell m1 entladen.", "Strata stopped, model m1 unloaded."),
+                 (empty, off, 0, True, "es war kein Modell geladen", "no model was loaded"),
+                 (off, off, 0, True, "nichts zu stoppen", "nothing to stop"),
+                 (up, up, 0, False, "Modell m1 ist weiter geladen", "model m1 is still loaded"),
+                 (up, stuck, 0, False, "der Stopp hat nicht gewirkt", "the stop had no effect"))
+        with unittest.mock.patch.object(L, "STRATA_STOP_WAIT", 0):
+            for before, after, code, ok, de, en in cases:
+                L.ps_file = lambda *a, _c=code, **k: (_c, noise)
+                with unittest.mock.patch.object(L, "strata_model", side_effect=[before, after]):
+                    r = L.act_strata("stop")
+                self.assertIs(r["ok"], ok, r)
+                self.assertIn(de, r["message"])
+                self.assertNotIn("Odysseus", r["message"])
+                self.assertIn(en, L.tr(r["message"], "en"))
+            L.ps_file = lambda *a, **k: (3, "strata.cmd not found")
+            with unittest.mock.patch.object(L, "strata_model", side_effect=[off, off]):
+                r = L.act_strata("stop")
+            self.assertFalse(r["ok"])
+            self.assertIn("(Code 3). strata.cmd not found", r["message"])
+
+    def test_backup_progress_line_in_message_bar(self):
+        ui = self.text(self.ROOT / "ui" / "index.html")
+        self.assertIn('row.id = "msgLive"', ui)
+        self.assertIn('msgLiveSet(!(b.configured && b.running) ? null', ui)
+        self.assertIn('(bkCardVisible() ? 3000 : 10000) : 60000', ui)
+        self.assertEqual(ui.count('bk_live:"'), 2)      # de + en
 
     def test_missing_script_message_is_translated(self):
         en = L.tr(L.act_opencode("start")["message"], "en")
@@ -9613,6 +9780,953 @@ class ChatAutoSummary(unittest.TestCase):
                                  stop_check=lambda: False)
         self.assertEqual(json.dumps(chat["messages"], sort_keys=True), before)
         self.assertFalse(run.get("finishing", False))
+
+
+class BasaltStopOnlyOwn(unittest.TestCase):
+    """29.12.: stop_basalt_tree beruehrt nur das basalt.exe aus basalt_root (nicht das von
+    Basalt Desktop). Ein basalt.exe ohne lesbaren Pfad oder ausserhalb von basalt_root gilt
+    als fremd und wird nie taskkillt; dann meldet act_basalt("stop") ok=False mit dem
+    "ausserhalb"-Hinweis. Nie echte Prozesse: processes/run/wait_port sind gemockt."""
+
+    def setUp(self):
+        self.addCleanup(setattr, L, "BASALT_ROOT", L.BASALT_ROOT)
+        self.addCleanup(setattr, L, "processes", L.processes)
+        self.addCleanup(setattr, L, "run", L.run)
+        self.addCleanup(setattr, L, "wait_port", L.wait_port)
+        L.BASALT_ROOT = str(TMP / "own-basalt-root")
+
+    def _mock(self, procs):
+        """Replace processes/run/wait_port with recorders; nothing real is run."""
+        self.killed = []
+        self.port_calls = []
+        L.processes = lambda: procs
+        L.run = lambda cmd, **kw: (self.killed.append(cmd), (0, ""))[1]
+        L.wait_port = lambda *a: (self.port_calls.append(a), True)[1]
+
+    def test_foreign_basalt_is_never_killed(self):
+        """exe ausserhalb von basalt_root: kein taskkill, Hinweis "ausserhalb", kein Port-Warten."""
+        self._mock([{"ProcessId": 100, "Name": "basalt.exe",
+                     "ExecutablePath": str(TMP / "basalt-desktop" / "basalt.exe"),
+                     "ParentProcessId": 0}])
+        msg = L.stop_basalt_tree()
+        self.assertEqual(self.killed, [])
+        self.assertTrue(msg.startswith(L.BASALT_EXTERNAL_MSG), msg)
+        self.assertEqual(self.port_calls, [])
+
+    def test_basalt_without_executable_path_is_never_killed(self):
+        """Ohne ExecutablePath zaehlt ein Prozess als fremd und wird nie beendet."""
+        self._mock([{"ProcessId": 101, "Name": "Basalt.exe",
+                     "ParentProcessId": 0}])   # Name gross geschrieben: Vergleich ist case-insensitive
+        msg = L.stop_basalt_tree()
+        self.assertEqual(self.killed, [])
+        self.assertTrue(msg.startswith(L.BASALT_EXTERNAL_MSG), msg)
+
+    def test_own_basalt_is_stopped(self):
+        """exe innerhalb von basalt_root: nur die Wurzel des eigenen Baums wird taskkillt."""
+        exe = str(TMP / "own-basalt-root" / "bin" / "basalt.exe")
+        self._mock([{"ProcessId": 200, "Name": "basalt.exe", "ExecutablePath": exe, "ParentProcessId": 0},
+                    {"ProcessId": 201, "Name": "basalt.exe", "ExecutablePath": exe, "ParentProcessId": 200}])
+        msg = L.stop_basalt_tree()
+        self.assertEqual(len(self.killed), 1)                       # Kind haengt am Baum (/T)
+        self.assertIn("200", self.killed[0])
+        self.assertIn("/T", self.killed[0])
+        self.assertIn("taskkill.exe", self.killed[0])
+        self.assertTrue(msg.startswith("Basalt gestoppt"), msg)
+        self.assertNotIn(L.BASALT_EXTERNAL_MSG, msg)
+        self.assertEqual(self.port_calls, [(8080, False, 20)])      # ohne Fremdes wird der Port abgewartet
+
+    def test_act_basalt_stop_reports_external(self):
+        """Laeuft nur ein fremdes basalt.exe: act_basalt("stop") meldet ok=False und den Hinweis."""
+        self._mock([{"ProcessId": 300, "Name": "basalt.exe",
+                     "ExecutablePath": str(TMP / "anderswo" / "basalt.exe"),
+                     "ParentProcessId": 0}])
+        r = L.act_basalt("stop", None)
+        self.assertFalse(r["ok"])
+        self.assertIn(L.BASALT_EXTERNAL_MSG, r["message"])
+        self.assertEqual(self.killed, [])
+
+
+class BasaltUpdateDownload(unittest.TestCase):
+    """29.12. (Basalt-Update, Abschnitt 1): basalt_update_download laedt nur von
+    github.com/jesdga95/basalt, prueft Groesse und SHA-256 und entpackt nur sichere Eintraege.
+    Kein echtes Netz (http_get und urlopen sind gemockt) und keine echten Downloads: die Zip-
+    Dateien werden in Temp-Ordnern gebaut. Es wird nie installiert."""
+
+    VERSION = "0.12.0"
+
+    def setUp(self):
+        self.addCleanup(setattr, L, "http_get", L.http_get)
+        self.addCleanup(setattr, L.urllib.request, "urlopen", L.urllib.request.urlopen)
+
+    def _stage(self) -> Path:
+        d = Path(tempfile.mkdtemp(prefix="basalt-upd-"))
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        return d
+
+    def _release(self, *, version=None, url=None, digest=None, size=None, name=None) -> dict:
+        version = version or self.VERSION
+        asset = {"name": name or f"basalt-v{version}-windows-x64.zip",
+                 "browser_download_url": url or f"https://github.com/jesdga95/basalt/releases/download/v{version}/basalt-v{version}-windows-x64.zip"}
+        if digest is not None:
+            asset["digest"] = digest
+        if size is not None:
+            asset["size"] = size
+        return {"tag_name": "v" + version, "assets": [asset]}
+
+    def _serve(self, data: bytes | None, forbidden: bool = False) -> list:
+        """Mock the download; forbidden=True makes any download attempt a test failure."""
+        calls = []
+
+        def fake_urlopen(req, *a, **kw):
+            calls.append(req)
+            if forbidden:
+                raise AssertionError("must not download")
+
+            class Resp:
+                def __init__(self, buf):
+                    self._buf = buf
+
+                def read(self, n=-1):
+                    return self._buf.read(n)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    return False
+
+            return Resp(io.BytesIO(data))
+
+        L.urllib.request.urlopen = fake_urlopen
+        return calls
+
+    def _zip(self, entries: dict[str, str]) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            for name, content in entries.items():
+                zf.writestr(name, content)
+        return buf.getvalue()
+
+    def _mock_api(self, rel: dict) -> None:
+        L.http_get = lambda *a, **k: (200, json.dumps(rel))
+
+    def test_success(self):
+        inner = f"basalt-v{self.VERSION}-windows-x64/"
+        data = self._zip({inner + "bin/basalt.exe": "MZ", inner + "README.md": "hi", inner + "lib/x.dll": "y"})
+        self._mock_api(self._release(digest="sha256:" + hashlib.sha256(data).hexdigest(), size=len(data)))
+        calls = self._serve(data)
+        st = self._stage()
+        r = L.basalt_update_download(st)
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["version"], self.VERSION)
+        self.assertTrue((Path(r["root"]) / "bin" / "basalt.exe").is_file())
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].full_url.startswith("https://github.com/jesdga95/basalt/releases/download/"))
+
+    def test_wrong_hash_aborts_and_removes_partial_file(self):
+        data = self._zip({"basalt-v0.12.0-windows-x64/bin/basalt.exe": "MZ"})
+        self._mock_api(self._release(digest="sha256:" + hashlib.sha256(b"falsch").hexdigest(), size=len(data)))
+        self._serve(data)
+        st = self._stage()
+        r = L.basalt_update_download(st)
+        self.assertFalse(r["ok"])
+        self.assertIn("Pruefsumme", r["message"])
+        self.assertEqual(list(st.iterdir()), [])   # nur die eigene Teildatei waer da: sie ist weg
+
+    def test_missing_digest_is_refused_before_download(self):
+        self._mock_api(self._release())   # kein digest-Feld
+        calls = self._serve(None, forbidden=True)
+        st = self._stage()
+        r = L.basalt_update_download(st)
+        self.assertFalse(r["ok"])
+        self.assertIn("SHA-256", r["message"])
+        self.assertEqual(calls, [])
+
+    def test_foreign_download_url_is_refused_before_download(self):
+        self._mock_api(self._release(url="https://evil.example/basalt.zip",
+                                     digest="sha256:" + "0" * 64, size=1))
+        calls = self._serve(None, forbidden=True)
+        st = self._stage()
+        r = L.basalt_update_download(st)
+        self.assertFalse(r["ok"])
+        self.assertIn("github.com/jesdga95/basalt", r["message"])
+        self.assertEqual(calls, [])
+
+    def test_path_traversal_entry_extracts_nothing(self):
+        data = self._zip({"../escaped.txt": "x", "ok.txt": "y"})
+        self._mock_api(self._release(digest="sha256:" + hashlib.sha256(data).hexdigest(), size=len(data)))
+        self._serve(data)
+        st = self._stage()
+        r = L.basalt_update_download(st)
+        self.assertFalse(r["ok"])
+        self.assertIn("nicht erlaubt", r["message"])
+        self.assertFalse((st / "extract").exists())     # nichts entpackt
+        self.assertFalse((st / "escaped.txt").exists())
+
+    def test_absolute_entry_extracts_nothing(self):
+        data = self._zip({"C:/abs.txt": "x", "rel.txt": "y"})
+        self._mock_api(self._release(digest="sha256:" + hashlib.sha256(data).hexdigest(), size=len(data)))
+        self._serve(data)
+        st = self._stage()
+        r = L.basalt_update_download(st)
+        self.assertFalse(r["ok"])
+        self.assertIn("nicht erlaubt", r["message"])
+        self.assertFalse((st / "extract").exists())
+
+    def test_missing_bin_basalt_exe(self):
+        data = self._zip({"basalt-v0.12.0-windows-x64/notes.txt": "x"})
+        self._mock_api(self._release(digest="sha256:" + hashlib.sha256(data).hexdigest(), size=len(data)))
+        self._serve(data)
+        st = self._stage()
+        r = L.basalt_update_download(st)
+        self.assertFalse(r["ok"])
+        self.assertIn("bin/basalt.exe", r["message"])
+
+
+class BasaltUpdateInstall(unittest.TestCase):
+    """29.12. (Basalt-Update, Abschnitt 2): basalt_update_install setzt den neuen Stand in ein
+    temporäres TEST-basalt_root ein — nie in das echte. Gesichert wird vor dem Uebernehmen,
+    bei Fehlern zurueckgestellt. Prozesse, Strata, run, _exe_version und shutil.which sind
+    gemockt; es laeuft nichts echtes."""
+
+    VERSION = "0.12.0"
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="basalt-inst-root-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        (self.root / "bin").mkdir()
+        (self.root / "bin" / "basalt.exe").write_bytes(b"OLD")
+        for name in ("BASALT_ROOT", "BASALT_CUDA", "processes", "strata_model", "run", "_exe_version"):
+            self.addCleanup(setattr, L, name, getattr(L, name))
+        self.addCleanup(setattr, shutil, "which", shutil.which)
+        L.BASALT_ROOT = self.root
+        L.BASALT_CUDA = self.root / "cuda-libs"
+        L.processes = lambda: []
+        L.strata_model = lambda: {"serving": False, "app_running": False}
+        self.runs = []
+        self.run_fail = []   # Kommando-Teile; jeder Eintrag laesst den ersten Treffer scheitern
+        L.run = self._fake_run
+
+        def fake_exe_version(path):
+            try:
+                data = Path(path).read_bytes()
+            except OSError:
+                return None
+            return {b"OLD": "0.11.0", b"NEW": self.VERSION}.get(data)
+
+        L._exe_version = fake_exe_version
+        shutil.which = lambda name: None   # Standard: kein uv vorhanden
+
+    def _fake_run(self, cmd, timeout=120, env=None, cwd=None):
+        self.runs.append((list(cmd), timeout, env, cwd))
+        joined = " ".join(str(c) for c in cmd)
+        for i, pat in enumerate(self.run_fail):
+            if pat in joined:
+                self.run_fail.pop(i)   # nur der erste Treffer scheitert, danach gelingt es
+                return (1, "Fehler")
+        return (0, "ok")
+
+    def _new(self, files: dict[str, bytes]) -> Path:
+        d = Path(tempfile.mkdtemp(prefix="basalt-inst-new-"))
+        self.addCleanup(shutil.rmtree, d, ignore_errors=True)
+        for rel, data in files.items():
+            p = d / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(data)
+        return d
+
+    def _snapshot(self) -> dict[str, bytes]:
+        """Alle Dateien unterhalb von root (Sicherungsordner ausgenommen), als Pfad -> Inhalt."""
+        out = {}
+        for p in sorted(self.root.rglob("*")):
+            if p.is_file() and not any(x.startswith("backup-v") for x in p.relative_to(self.root).parts):
+                out[p.relative_to(self.root).as_posix()] = p.read_bytes()
+        return out
+
+    def _backups(self) -> list[Path]:
+        return [p for p in self.root.iterdir() if p.is_dir() and p.name.startswith("backup-v")]
+
+    def test_only_top_level_user_folders_are_protected(self):
+        # 29.12.: serve/models/ is program code; it stayed old and broke every Basalt 0.12.0 request
+        for rel in ("models/a.basalt", "Models/sub/x.txt", ".venv/x.py", "cuda-libs/a.dll", "backup-v1/bin/basalt.exe",
+                    "basalt_config.json", "basalt_config.qwen4.json", "basalt-model.py", "last-model.txt"):
+            self.assertTrue(L._basalt_update_protected(Path(rel)), rel)
+        for rel in ("serve/models/qwen4.py", "docs/models/index.md", "serve/models/__init__.py", "bin/basalt.exe",
+                    "docs/basalt_config.example.json", "uv.lock"):
+            self.assertFalse(L._basalt_update_protected(Path(rel)), rel)
+
+    def test_success_protected_untouched_extra_dll_kept(self):
+        # Vorbestand: eigene Dateien und eine extra cublas-DLL, die nicht im Archiv steht
+        (self.root / "models").mkdir()
+        (self.root / "models" / "m.basalt").write_bytes(b"MODEL")
+        (self.root / "basalt_config.json").write_bytes(b"CFG")
+        (self.root / "basalt-model.py").write_bytes(b"HELPER")
+        (self.root / "bin" / "cublas64_13.dll").write_bytes(b"DLL")
+        before = self._snapshot()
+        new = self._new({"bin/basalt.exe": b"NEW", "bin/other.exe": b"X",
+                         "lib.txt": b"Y", "basalt_config.json": b'{"new": 1}',
+                         "models/x.basalt": b"M", "basalt-model.py": b"new",
+                         "cuda-libs/cuda.dll": b"C"})
+        r = L.basalt_update_install(new, self.VERSION)
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(r["rolled_back"])
+        self.assertTrue(Path(r["backup"]).is_dir())
+        after = self._snapshot()
+        # Uebernommen wurde nur, was im Archiv stand und nicht geschuetzt ist
+        self.assertEqual(after["bin/basalt.exe"], b"NEW")
+        self.assertEqual(after["bin/other.exe"], b"X")
+        self.assertEqual(after["lib.txt"], b"Y")
+        # Geschuetzt bleibt unveraendert, Extra-Dateien bleiben erhalten
+        self.assertEqual(after["basalt_config.json"], b"CFG")
+        self.assertEqual(after["basalt-model.py"], b"HELPER")
+        self.assertEqual(after["models/m.basalt"], b"MODEL")
+        self.assertNotIn("models/x.basalt", after)
+        self.assertNotIn("cuda-libs/cuda.dll", after)
+        self.assertEqual(after["bin/cublas64_13.dll"], b"DLL")
+        # Sicherung enthaelt die fruehere basalt.exe
+        bak = self._backups()[0] / "bin" / "basalt.exe"
+        self.assertEqual(bak.read_bytes(), b"OLD")
+        # --help lief mit BASALT_CUDA vor PATH (gleicher Schluessel wie beim Serverstart)
+        help_runs = [c for c in self.runs if c[0][-1] == "--help"]
+        self.assertEqual(len(help_runs), 1)
+        env = help_runs[0][2]
+        path_key = next(k for k in env if k.upper() == "PATH")
+        self.assertTrue(env[path_key].startswith(str(L.BASALT_CUDA)))
+
+    def test_verify_failure_restores_original(self):
+        before = self._snapshot()
+        new = self._new({"bin/basalt.exe": b"NEW", "neu.txt": b"N"})
+        r = L.basalt_update_install(new, "0.99.0")   # erwartete Version passt nicht
+        self.assertFalse(r["ok"])
+        self.assertIn("Version", r["message"])
+        self.assertTrue(r["rolled_back"])
+        self.assertEqual(self._snapshot(), before)   # exakt alter Zustand
+
+    def test_write_error_midway_restores_original(self):
+        (self.root / "blocked.txt").write_bytes(b"B")
+        before = self._snapshot()
+        new = self._new({"aaa.txt": b"1", "blocked.txt": b"x", "bbb.txt": b"2"})
+        real_copy2 = shutil.copy2
+
+        def flaky(src, dst, **kw):
+            #nur beim Uebernehmen (Quelle aus dem neuen Ordner) scheitern, nicht bei der Sicherung
+            if str(dst).endswith("blocked.txt") and "basalt-inst-new-" in str(src):
+                raise OSError("gesperrt")
+            return real_copy2(src, dst, **kw)
+
+        self.addCleanup(setattr, shutil, "copy2", shutil.copy2)
+        shutil.copy2 = flaky
+        r = L.basalt_update_install(new, self.VERSION)
+        self.assertFalse(r["ok"])
+        self.assertTrue(r["rolled_back"])
+        self.assertIn("Sicherung", r["message"])
+        after = self._snapshot()
+        self.assertEqual(after, before)   # aaa.txt wieder weg, blocked.txt unveraendert
+
+    def test_refused_while_basalt_running(self):
+        before = self._snapshot()
+        L.processes = lambda: [{"ProcessId": 1, "Name": "basalt.exe",
+                                "ExecutablePath": str(self.root / "bin" / "basalt.exe"),
+                                "ParentProcessId": 0}]
+        new = self._new({"bin/basalt.exe": b"NEW"})
+        r = L.basalt_update_install(new, self.VERSION)
+        self.assertFalse(r["ok"])
+        self.assertIn("Basalt läuft", r["message"])
+        self.assertEqual(self._snapshot(), before)
+        self.assertEqual(self._backups(), [])   # nichts angelegt
+
+    def test_refused_while_strata_running(self):
+        before = self._snapshot()
+        L.strata_model = lambda: {"serving": False, "app_running": True}
+        new = self._new({"bin/basalt.exe": b"NEW"})
+        r = L.basalt_update_install(new, self.VERSION)
+        self.assertFalse(r["ok"])
+        self.assertIn("Strata läuft", r["message"])
+        self.assertEqual(self._snapshot(), before)
+        self.assertEqual(self._backups(), [])
+
+    def test_uv_needed_but_missing_changes_nothing(self):
+        (self.root / "uv.lock").write_bytes(b"old")
+        before = self._snapshot()
+        new = self._new({"bin/basalt.exe": b"NEW", "uv.lock": b"new"})
+        r = L.basalt_update_install(new, self.VERSION)   # shutil.which -> None (setUp)
+        self.assertFalse(r["ok"])
+        self.assertIn("uv", r["message"])
+        self.assertEqual(self._snapshot(), before)
+        self.assertEqual(self._backups(), [])
+        self.assertEqual(self.runs, [])
+
+    def test_uv_sync_failure_rolls_back(self):
+        (self.root / "uv.lock").write_bytes(b"old")
+        before = self._snapshot()
+        shutil.which = lambda name: "C:/fake/uv.exe"
+        self.run_fail.append("sync")   # der erste uv sync scheitert, der beim Zuruecksetzen gelingt
+        new = self._new({"bin/basalt.exe": b"NEW", "uv.lock": b"new", "neu.txt": b"N"})
+        r = L.basalt_update_install(new, self.VERSION)
+        self.assertFalse(r["ok"])
+        self.assertIn("uv sync", r["message"])
+        self.assertTrue(r["rolled_back"])
+        self.assertEqual(self._snapshot(), before)   # uv.lock und basalt.exe wieder alt, neu.txt weg
+        syncs = [c for c in self.runs if "sync" in " ".join(str(x) for x in c[0])]
+        self.assertEqual(len(syncs), 2)              # einmal fehlgeschlagen, einmal beim Zuruecksetzen
+
+
+class BasaltUpdateAction(unittest.TestCase):
+    """29.12. (Basalt-Update, Abschnitt 3): act_basalt_update (guenste Ablehnungen zuerst,
+    atomarer gemeinsamer Antrag mit dem Strata-Update, Staging-Ordner immer entfernt,
+    updates_check ohne Force), Start-Ablehnung waehrend eines laufenden Updates,
+    Übersetzungen und UI-Texte. Kein echtes Netz, kein echtes Update: alles gemockt."""
+
+    VERSION = "0.12.0"
+
+    def setUp(self):
+        saved = (L._UPDATE_RUN["engine"], L._UPDATE_RUN["step"])
+        L._UPDATE_RUN.update(engine="", step="")
+        def restore():
+            L._UPDATE_RUN.update(engine=saved[0], step=saved[1])
+        self.addCleanup(restore)
+        for name in ("strata_model", "listeners", "processes", "basalt_update_download",
+                     "basalt_update_install", "updates_check", "run", "_x", "stop_basalt_tree"):
+            self.addCleanup(setattr, L, name, getattr(L, name))
+
+    def _idle(self):
+        """Keine Engine laeuft: die guensten Ablehnungen lassen durch."""
+        L.strata_model = lambda: {"serving": False, "app_running": False, "model": None}
+        L.listeners = lambda: set()
+        L.processes = lambda: []
+
+    def test_action_registered_admin_only(self):
+        self.assertIn("basalt_update", L.ACTIONS)
+        self.assertTrue(L.role_allows("admin", "basalt_update"))
+        self.assertFalse(L.role_allows("family", "basalt_update"))   # nie fuer Familie
+        self.assertNotIn("basalt_update", L.FAMILY_MODEL_ACTIONS)
+        self.assertNotIn("basalt_update", L.DRY_AWARE)               # wie strata_update: genereller DRY-Plan
+
+    def test_refused_while_basalt_running(self):
+        self._idle()
+        L.listeners = lambda: {8080}
+        calls = []
+        L.basalt_update_download = lambda *a, **k: calls.append(1)
+        r = L.act_basalt_update()
+        self.assertFalse(r["ok"])
+        self.assertIn("Basalt läuft", r["message"])
+        self.assertEqual(calls, [])                                   # nichts heruntergeladen
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+
+    def test_refused_while_strata_running(self):
+        self._idle()
+        L.strata_model = lambda: {"serving": True, "app_running": False, "model": None}
+        calls = []
+        L.basalt_update_download = lambda *a, **k: calls.append(1)
+        r = L.act_basalt_update()
+        self.assertFalse(r["ok"])
+        self.assertIn("Strata läuft", r["message"])
+        self.assertEqual(calls, [])
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+
+    def test_concurrent_update_refused_and_not_stolen(self):
+        self._idle()
+        L._UPDATE_RUN.update(engine="strata", step="Installation")
+        calls = []
+        L.basalt_update_download = lambda *a, **k: calls.append(1)
+        r = L.act_basalt_update()
+        self.assertFalse(r["ok"])
+        self.assertIn("Strata", r["message"])
+        self.assertEqual(calls, [])
+        self.assertEqual(L._UPDATE_RUN["engine"], "strata")          # Antrag nicht uebernommen
+
+    def test_success_flow_staging_removed_and_check_without_force(self):
+        self._idle()
+        seen = {}
+        steps = []
+
+        def fake_dl(staging):
+            seen["staging"] = Path(staging)
+            steps.append(L.update_running().get("step"))
+            self.assertEqual(L.update_running()["engine"], "basalt")  # Antrag waehrend des Laufs gesetzt
+            return {"ok": True, "message": "Basalt heruntergeladen.", "version": self.VERSION,
+                    "root": str(seen["staging"])}
+
+        L.basalt_update_download = fake_dl
+        L.basalt_update_install = lambda root, version: {
+            "ok": True, "message": f"Basalt {version} installiert.", "backup": None, "rolled_back": False}
+        chk = []
+        L.updates_check = lambda force=False: chk.append(force)
+        r = L.act_basalt_update()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(chk, [False])                                # ohne Force: respektiert updates.enabled
+        self.assertFalse(seen["staging"].exists())                    # Staging-Ordner immer entfernt
+        self.assertEqual(steps[0], "Download")
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+
+    def test_install_failure_removes_staging_and_skips_check(self):
+        self._idle()
+        seen = {}
+
+        def fake_dl(staging):
+            seen["staging"] = Path(staging)
+            return {"ok": True, "message": "x", "version": self.VERSION, "root": str(seen["staging"])}
+
+        L.basalt_update_download = fake_dl
+        L.basalt_update_install = lambda root, version: {
+            "ok": False, "message": "kaputt.", "backup": None, "rolled_back": False}
+        chk = []
+        L.updates_check = lambda force=False: chk.append(force)
+        r = L.act_basalt_update()
+        self.assertFalse(r["ok"])
+        self.assertEqual(chk, [])                                     # nach Fehler keine Pruefung
+        self.assertFalse(seen["staging"].exists())
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+
+    def test_flag_cleared_after_exception(self):
+        self._idle()
+
+        def boom(staging):
+            raise RuntimeError("boom")
+
+        L.basalt_update_download = boom
+        with self.assertRaises(RuntimeError):
+            L.act_basalt_update()
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})   # try/finally rueumt auf
+
+    def test_start_refused_during_update_both_engines(self):
+        self._idle()
+        L._UPDATE_RUN.update(engine="basalt", step="Installation")
+        L.run = lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not run"))
+        r = L.act_basalt("start", "x.basalt")
+        self.assertFalse(r["ok"])
+        self.assertIn("Basalt-Update läuft", r["message"])
+        r = L.act_strata("start")
+        self.assertFalse(r["ok"])
+        self.assertIn("Basalt-Update läuft", r["message"])
+        # Stoppen bleibt auch waehrend des Updates erlaubt
+        L.stop_basalt_tree = lambda: "Basalt gestoppt."
+        r = L.act_basalt("stop", None)
+        self.assertTrue(r["ok"])
+
+    def test_update_state_helpers(self):
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+        self.assertIsNone(L._update_claim("basalt"))
+        self.assertEqual(L.update_running(), {"engine": "basalt", "step": ""})
+        self.assertIsNotNone(L._update_claim("strata"))               # zweiter Antrag: Ablehnung
+        self.assertEqual(L.update_running()["engine"], "basalt")
+        L._update_step("Installation")
+        self.assertEqual(L.update_running()["step"], "Installation")
+        self.assertIsNotNone(L._update_busy_message())
+        L._update_release()
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+        self.assertIsNone(L._update_busy_message())
+        self.assertIsNone(L._update_claim("strata"))                  # wieder frei
+        L._update_release()
+
+    def test_strata_update_claims_and_releases_shared_state(self):
+        dummy = TMP / "strata-cmd-abschnitt3.cmd"
+        dummy.write_text("", encoding="utf-8")
+        self._idle()
+        L._x = lambda p: dummy
+        L.run = lambda *a, **k: (0, "ok")
+        chk = []
+        L.updates_check = lambda force=False: chk.append(force)
+        r = L.act_strata_update()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(chk, [False])
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+        # laufendes Strata-Update blockiert den Basalt-Update-Antrag
+        seen_step = {}
+
+        def slow_run(*a, **k):
+            seen_step.update(L.update_running())
+            return (0, "ok")
+
+        L.run = slow_run
+        r = L.act_strata_update()
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(seen_step["engine"], "strata")
+        self.assertEqual(seen_step["step"], "Installation")
+
+    def test_translations_new_messages(self):
+        cases = [
+            ("Basalt-Update läuft – bitte zuerst abwarten.",
+             "Basalt update is running - please wait for it to finish."),
+            ("Strata-Update läuft – bitte zuerst abwarten.",
+             "Strata update is running - please wait for it to finish."),
+            ("Der Staging-Ordner existiert nicht.", "The staging folder does not exist."),
+            ("Der Staging-Ordner ist nicht leer.", "The staging folder is not empty."),
+            ("GitHub hat mit Code 403 geantwortet.", "GitHub answered with code 403."),
+            ("Die Versionsangabe der Veroeffentlichung ist ungueltig.", "The release version is invalid."),
+            ("Keine Windows-Datei (basalt-v0.12.0-windows-x64.zip) im Release gefunden.",
+             "No Windows file (basalt-v0.12.0-windows-x64.zip) found in the release."),
+            ("Der Release-Eintrag hat keine gueltige SHA-256-Pruefsumme (digest).",
+             "The release entry has no valid SHA-256 digest."),
+            ("Die Download-URL kommt nicht von github.com/jesdga95/basalt.",
+             "The download URL does not come from github.com/jesdga95/basalt."),
+            ("Der Download ist abgebrochen (zu gross, Netzwerkfehler oder Zeitueberschreitung).",
+             "The download was aborted (too large, network error or timeout)."),
+            ("Dateigroesse passt nicht (10 von 20 Byte). Der Download wurde verworfen.",
+             "File size does not match (10 of 20 bytes). The download was discarded."),
+            ("Pruefsumme passt nicht. Der Download wurde verworfen.",
+             "Checksum does not match. The download was discarded."),
+            ("Das Archiv hat zu viele Eintraege.", "The archive has too many entries."),
+            ("Das Archiv ist nach dem Entpacken zu gross.", "The archive is too large after extraction."),
+            ("Der Eintrag '../evil' im Archiv ist nicht erlaubt. Es wurde nichts entpackt.",
+             "Entry '../evil' in the archive is not allowed. Nothing was extracted."),
+            ("Die Datei ist kein gueltiges Zip-Archiv.", "The file is not a valid zip archive."),
+            ("Das Archiv konnte nicht entpackt werden.", "The archive could not be extracted."),
+            ("Im Archiv wurde kein bin/basalt.exe gefunden.", "No bin/basalt.exe found in the archive."),
+            ("Basalt 0.12.0 heruntergeladen und entpackt.", "Basalt 0.12.0 downloaded and extracted."),
+            ("Basalt-Update-Download fehlgeschlagen (OSError).", "Basalt update download failed (OSError)."),
+            ("Basalt wurde nicht in basalt_root gefunden (bin/basalt.exe fehlt). Es wurde nichts geaendert.",
+             "Basalt was not found in basalt_root (bin/basalt.exe missing). Nothing was changed."),
+            ("Der neue Basalt-Ordner konnte nicht gelesen werden. Es wurde nichts geaendert.",
+             "The new Basalt folder could not be read. Nothing was changed."),
+            ("Im neuen Stand sind keine installierbaren Dateien. Es wurde nichts geaendert.",
+             "The new version has no installable files. Nothing was changed."),
+            ("Der freie Speicher konnte nicht gelesen werden. Es wurde nichts geaendert.",
+             "The free disk space could not be read. Nothing was changed."),
+            ("Nicht genug Speicher frei (100 MB frei, mindestens 200 MB noetig). Es wurde nichts geaendert.",
+             "Not enough free space (100 MB free, at least 200 MB needed). Nothing was changed."),
+            ("uv.lock hat sich geaendert, aber uv wurde nicht gefunden. Es wurde nichts geaendert.",
+             "uv.lock changed, but uv was not found. Nothing was changed."),
+            ("lib/x.dll ist im Zielordner kein Datei-Update moeglich. Es wurde nichts geaendert.",
+             "lib/x.dll cannot be updated as a file in the target folder. Nothing was changed."),
+            ("Die Sicherung konnte nicht angelegt werden. Es wurde nichts geaendert.",
+             "The backup could not be created. Nothing was changed."),
+            ("uv sync nach dem Zuruecksetzen schlug fehl.", "uv sync after the rollback failed."),
+            ("Rueckgaengig gemacht.", "Rolled back."),
+            ("ACHTUNG: Zuruecksetzen unvollstaendig, bitte Sicherung von Hand zurueckkopieren.",
+             "WARNING: rollback incomplete, please copy the backup back by hand."),
+            ("Beim Uebernehmen ist ein Fehler aufgetreten (z. B. gesperrte Datei).",
+             "An error occurred while copying (e.g. a locked file)."),
+            ("uv sync ist fehlgeschlagen (Code 3).", "uv sync failed (code 3)."),
+            ("Nach dem Update hat die Basalt-Version nicht den erwarteten Stand (0.11.0 statt 0.12.0).",
+             "After the update, the Basalt version is not the expected one (0.11.0 instead of 0.12.0)."),
+            ("basalt.exe --help endete mit Code 1.", "basalt.exe --help ended with code 1."),
+            ("Unerwarteter Fehler beim Update (KeyError).", "Unexpected error during the update (KeyError)."),
+            ("Basalt-Update-Installation fehlgeschlagen (OSError).",
+             "Basalt update installation failed (OSError)."),
+            ("Basalt 0.12.0 installiert. Sicherung: C:\\tmp\\backup-v0.11.0.",
+             "Basalt 0.12.0 installed. Backup: C:\\tmp\\backup-v0.11.0."),
+            ("Rueckgaengig gemacht. Sicherung: C:\\tmp\\b.",
+             "Rolled back. Backup: C:\\tmp\\b."),
+            # Schritt-Woerter fuer die UI (Download/Installation sind im Englischen gleich)
+            ("Prüfung", "Check"),
+            ("Download", "Download"),
+            ("Installation", "Installation"),
+        ]
+        for de, en in cases:
+            self.assertEqual(L.tr(de, "en"), en, de)
+            self.assertEqual(L.tr(de, "de"), de)                      # Deutsch bleibt unveraendert
+
+    def test_ui_strings_basalt_update(self):
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        for k in ("upd_running", "c_upd_basalt"):
+            self.assertEqual(html.count(k + ":"), 2)                  # beide i18n-Woerterbuecher
+        for needle in ('data-act="basalt_update" data-confirm="c_upd_basalt"', 'id="basaltUpdateBtn"',
+                       'id="basaltUpdBusy"', 'id="strataUpdBusy"',
+                       "s.update_running", "urEng", 'updRow("basaltUpd"'):
+            self.assertIn(needle, html)
+        # die Frage nennt die Sicherung
+        self.assertIn("Sicherung angelegt", html)
+        self.assertIn("A backup is made first", html)
+
+
+class UpdatesControlSplit(unittest.TestCase):
+    """29.12.: Strata Control wird separat von der Desktop-App geprueft (eigene Payload-Felder,
+    Asset aus dem schon geladenen Release-JSON, kein zweiter Antrag); updates.basalt schaltet nur
+    den Basalt-Teil ab (kein Antrag, Knopf weg, Aktion verweigert). dazu die Übersetzungen und
+    der Reset ohne Config-Datei. Komplett offline: kein echtes Netz, keine Prozesse,
+    LOCALAPPDATA wird pro Test in ein Temp-Verzeichnis gebogen."""
+
+    def setUp(self):
+        for name in ("http_get", "_exe_version", "UPDATES_ENABLED", "UPDATES_BASALT",
+                     "basalt_update_download", "basalt_reset_values", "basalt_config_entry",
+                     "threading"):
+            self.addCleanup(setattr, L, name, getattr(L, name))
+        saved_engines = json.loads(json.dumps(L._UPDATES["engines"]))   # tief, damit geaenderte
+        saved_checked = L._UPDATES["checked_at"]                        # Inner dicts zurueck koennen
+
+        def restore():
+            L._UPDATES["engines"].clear()
+            L._UPDATES["engines"].update(saved_engines)
+            L._UPDATES["checked_at"] = saved_checked
+            p = TMP / "config.json"
+            try:
+                c = json.loads(p.read_text(encoding="utf-8"))
+            except Exception:
+                return
+            if isinstance(c, dict) and "updates" in c:
+                c.pop("updates", None)
+                p.write_text(json.dumps(c), encoding="utf-8")
+        self.addCleanup(restore)
+
+    def _la(self, tree=None):
+        """LOCALAPPDATA in ein frisches Temp-Verzeichnis legen; optional den Control-Baum anlegen
+        {versionsordner: hat-VERSION-Datei}. Gibt den Control-Pfad zurueck (oder None)."""
+        d = Path(tempfile.mkdtemp(prefix="locaidash-la-", dir=str(TMP)))
+        ctl = d / "Strata" / "components" / "control"
+        for name, has_version in (tree or {}).items():
+            (ctl / name).mkdir(parents=True)
+            if has_version:
+                (ctl / name / "VERSION").write_text(name, encoding="utf-8")
+        saved = os.environ.get("LOCALAPPDATA")
+        os.environ["LOCALAPPDATA"] = str(d)
+
+        def restore():
+            if saved is None:
+                os.environ.pop("LOCALAPPDATA", None)
+            else:
+                os.environ["LOCALAPPDATA"] = saved
+        self.addCleanup(restore)
+        return ctl
+
+    def test_control_local_detection(self):
+        """nur Ordner mit Ziffern+Punkten und VERSION-Datei zaehlen; numerisch hoechste gewinnt;
+        active.json zeigt auf die aktive Version, kaputte Zeiger fallen zurueck."""
+        ctl = self._la({"0.1.96": True, "0.1.100": True, "latest": True,
+                        "0.1.96-beta": False, "v0.1.97": True, "0.1": True})
+        # "latest"/"v0.1.97"/"0.1.96-beta" passen nicht aufs Muster; ohne VERSION zählt der
+        # Ordner nicht; numerisch: 0.1.100 > 0.1.96 > 0.1
+        self.assertEqual(L._strata_control_local(), "0.1.100")
+        # Zeiger gewinnt gegen den hoechsten Ordner
+        (ctl / "active.json").write_text('{"version": "0.1.96", "folder": "0.1.96"}', encoding="utf-8")
+        self.assertEqual(L._strata_control_local(), "0.1.96")
+        # Zeiger auf eine Version ohne VERSION-Datei -> zurueck auf den hoechsten gueltigen
+        (ctl / "active.json").write_text('{"version": "9.9.9", "folder": "9.9.9"}', encoding="utf-8")
+        self.assertEqual(L._strata_control_local(), "0.1.100")
+        # kaputtes JSON im Zeiger -> ebenfalls zurueck
+        (ctl / "active.json").write_text("kaputt", encoding="utf-8")
+        self.assertEqual(L._strata_control_local(), "0.1.100")
+
+    def test_control_local_missing_folder(self):
+        """kein Strata ueberhaupt -> None (die Desktop-App ist dann evtl. nicht installiert)."""
+        self._la()
+        self.assertIsNone(L._strata_control_local())
+
+    def test_control_latest_from_assets(self):
+        """neueste Control-Version aus den Assets des schon geladenen Release-JSON;
+        fremde Namen, andere Architektur und nuichtige Eintraege werden ignoriert."""
+        rel = {"assets": [
+            {"name": "strata-control-0.1.96-windows-x86_64.zip"},
+            {"name": "strata-control-0.1.100-windows-x86_64.zip"},
+            {"name": "strata-control-latest-windows-x86_64.zip"},      # keine Ziffer -> ignoriert
+            {"name": "strata-control-0.1.100-windows-arm64.zip"},      # falsche Architektur
+            {"name": "strata-desktop-0.1.0.zip"},
+            "noeintrag-kein-dict",
+        ]}
+        self.assertEqual(L._strata_control_latest(rel), "0.1.100")
+        self.assertIsNone(L._strata_control_latest({"assets": [{"name": "strata-desktop-1.zip"}]}))
+        self.assertIsNone(L._strata_control_latest({}))
+        self.assertIsNone(L._strata_control_latest(None))
+
+    def _engine(self, tag, assets, local, code=200):
+        """_updates_check_engine("strata", ...) mit einem frisch erfundenen Release-JSON."""
+        def fake(url, *a, **k):
+            return (code, json.dumps({"tag_name": tag, "assets": assets}))
+        L.http_get = fake
+        L._updates_check_engine("strata", local)
+        return L._UPDATES["engines"]["strata"]
+
+    def test_payload_control_app_combinations(self):
+        """control_update/app_update unabhaengig voneinander; ohne Control-Asset bleibt
+        control_update null (die UI faellt dann auf das bisherige Verhalten zurueck)."""
+        self._la({"0.1.96": True})
+        # Control neuer, Desktop-App gleich alt -> nur Control-Update
+        info = self._engine("v0.1.90", [{"name": "strata-control-0.1.97-windows-x86_64.zip"}], "0.1.90")
+        self.assertEqual(info["control_local"], "0.1.96")
+        self.assertEqual(info["control_latest"], "0.1.97")
+        self.assertTrue(info["control_update"])
+        self.assertFalse(info["app_update"])
+        self.assertFalse(info["update"])
+        # Control gleich alt, Desktop-App neuer -> nur App-Hinweis
+        info = self._engine("v0.2.0", [{"name": "strata-control-0.1.96-windows-x86_64.zip"}], "0.1.90")
+        self.assertFalse(info["control_update"])
+        self.assertTrue(info["app_update"])
+        self.assertTrue(info["update"])
+        # beide gleich alt -> nichts zu tun
+        info = self._engine("v0.1.90", [{"name": "strata-control-0.1.96-windows-x86_64.zip"}], "0.1.90")
+        self.assertFalse(info["control_update"])
+        self.assertFalse(info["app_update"])
+        # Release ohne Control-Asset -> control_update null, altes Flag laeuft weiter
+        info = self._engine("v0.2.0", [{"name": "strata-desktop-1.zip"}], "0.1.90")
+        self.assertIsNone(info["control_update"])
+        self.assertIsNone(info["control_latest"])
+        self.assertTrue(info["update"])
+        # Desktop-_exe fehlt, Control bekannt -> Control funktioniert trotzdem
+        info = self._engine("v9.9.9", [{"name": "strata-control-0.1.97-windows-x86_64.zip"}], None)
+        self.assertEqual(info["control_local"], "0.1.96")
+        self.assertTrue(info["control_update"])
+        self.assertFalse(info["app_update"])       # ohne lokale exe kein App-Urteil
+        self.assertFalse(info["update"])
+        # Control unbekannt (keine Ordner) -> control_update null
+        ctl = self._la()
+        info = self._engine("v0.2.0", [{"name": "strata-control-0.1.97-windows-x86_64.zip"}], "0.1.90")
+        self.assertIsNone(info["control_local"])
+        self.assertIsNone(info["control_update"])
+
+    def test_check_skips_basalt_when_switch_off(self):
+        """updates.basalt aus: kein Antrag fuer Basalt, Strata wird weiter geprueft,
+        die lokale Basalt-Version bleibt sichtbar, ein alter Update-Hinweis faellt weg."""
+        self._la()
+        L._exe_version = lambda p: "0.1.0"
+        calls = []
+
+        def fake(url, *a, **k):
+            calls.append(url)
+            return (200, '{"tag_name": "v9.9.9", "assets": []}')
+        L.http_get = fake
+        L.UPDATES_ENABLED = True
+        L.UPDATES_BASALT = False
+        L._UPDATES["engines"]["basalt"] = {"local": "0.1.0", "latest": "8.0", "update": True, "url": None}
+        L.updates_check(force=True)
+        self.assertTrue(calls)
+        self.assertTrue(all("jesdga95" not in u for u in calls))       # kein Basalt-Antrag
+        self.assertTrue(any("Niko1221" in u for u in calls))           # Strata bleibt
+        pay = L.updates_payload()
+        self.assertFalse(pay["basalt"])
+        self.assertEqual(pay["engines"]["basalt"]["local"], "0.1.0")   # Version bleibt sichtbar
+        self.assertFalse(pay["engines"]["basalt"]["update"])           # alter Hinweis weg
+        self.assertIsNone(pay["engines"]["basalt"]["latest"])
+
+    def test_toggle_basalt(self):
+        """Schalter an/aus: Typ wird geprueft, config.json bekommt updates.basalt,
+        nur der Basalt-Hinweis faellt weg, Strata bleibt; Anschalten startet die Pruefung
+        nur wenn updates.enabled an ist. {"enabled": bool} funktioniert wie bisher."""
+        L.UPDATES_ENABLED = True
+        L.UPDATES_BASALT = True
+        self.assertFalse(L.updates_toggle({"basalt": "nein"})["ok"])
+        self.assertFalse(L.updates_toggle({"basalt": 0})["ok"])
+        self.assertFalse(L.updates_toggle({})["ok"])
+        self.assertTrue(L.UPDATES_BASALT)                              # nichts verandert
+        L._UPDATES["engines"]["basalt"] = {"local": "1", "latest": "2", "update": True, "url": None}
+        L._UPDATES["engines"]["strata"] = {"local": "1", "latest": "2", "update": True,
+                                           "control_update": True, "control_local": "1",
+                                           "control_latest": "2", "app_update": True, "url": None}
+        r = L.updates_toggle({"basalt": False}, "test")
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(L.UPDATES_BASALT)
+        self.assertFalse(L._UPDATES["engines"]["basalt"]["update"])    # nur Basalt laeuft leer
+        self.assertTrue(L._UPDATES["engines"]["strata"]["update"])     # Strata unberuehrt
+        self.assertTrue(L._UPDATES["engines"]["strata"]["control_update"])
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertFalse(cfg["updates"]["basalt"])
+        # Anschalten mit gemocktem Thread: Pruefung startet, weil updates.enabled an ist
+        spawned = []
+
+        class FakeThread:
+            def __init__(self, target=None, kwargs=None, name=None, daemon=None):
+                spawned.append((target, kwargs))
+
+            def start(self):
+                pass
+        L.threading = SimpleNamespace(Thread=FakeThread)
+        r = L.updates_toggle({"basalt": True}, "test")
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(L.UPDATES_BASALT)
+        self.assertEqual(len(spawned), 1)
+        self.assertEqual(spawned[0][1], {"force": True})
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertTrue(cfg["updates"]["basalt"])
+        # Aus ohne Haupt-Pruefung: kein Thread
+        L.UPDATES_ENABLED = False
+        spawned.clear()
+        r = L.updates_toggle({"basalt": True})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(spawned, [])
+        # beide Schluessel in einem Aufruf; {"enabled": bool} allein bleibt gueltig
+        L.UPDATES_ENABLED = True
+        r = L.updates_toggle({"enabled": True, "basalt": False})
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(L.UPDATES_ENABLED)
+        self.assertFalse(L.UPDATES_BASALT)
+        cfg = json.loads((TMP / "config.json").read_text(encoding="utf-8"))
+        self.assertEqual(cfg["updates"], {"enabled": True, "basalt": False})
+        r = L.updates_toggle({"enabled": False})
+        self.assertTrue(r["ok"], r)
+        self.assertFalse(L.UPDATES_ENABLED)
+
+    def test_basalt_update_refused_when_switch_off(self):
+        """Aktion verweigert, bevor irgendetwas laeuft: kein Download, kein Antrag,
+        und die Meldung ist uebersetzt."""
+        L.UPDATES_BASALT = False
+        calls = []
+        L.basalt_update_download = lambda *a, **k: calls.append(1)
+        r = L.act_basalt_update()
+        self.assertFalse(r["ok"])
+        self.assertIn("updates.basalt", r["message"])
+        self.assertEqual(calls, [])
+        self.assertEqual(L.update_running(), {"engine": "", "step": ""})
+        self.assertEqual(
+            L.tr("Basalt-Updates sind in der Konfiguration ausgeschaltet (updates.basalt).", "en"),
+            "Basalt updates are switched off in the configuration (updates.basalt).")
+
+    def test_translations_vram_and_config_paths(self):
+        """die spezifischen Regeln greifen VOR der allgemeinen "Nicht gefunden: "-Regel:
+        sonst bliebe der Config-Hinweis deutsch."""
+        self.assertEqual(
+            L.tr("Basalt: model.basalt braucht voraussichtlich etwa 1234 MiB VRAM, "
+                 "frei sind 567 MiB. Vorschlaege zur Config vor dem Start.", "en"),
+            "Basalt: model.basalt is expected to need about 1234 MiB VRAM, "
+            "567 MiB free. Config suggestions before the start.")
+        self.assertEqual(
+            L.tr("Nicht gefunden: strata.cmd (Pfad 'strata_cmd' in config.json pruefen).", "en"),
+            "Not found: strata.cmd (check the 'strata_cmd' path in config.json).")
+        self.assertEqual(
+            L.tr("Nicht gefunden: C:\\Strata-start.ps1 (Pfad 'strata_start' in config.json pruefen).", "en"),
+            "Not found: C:\\Strata-start.ps1 (check the 'strata_start' path in config.json).")
+        # Deutsch bleibt unveraendert
+        de = "Nicht gefunden: strata.cmd (Pfad 'strata_cmd' in config.json pruefen)."
+        self.assertEqual(L.tr(de, "de"), de)
+
+    def test_basalt_reset_without_config_file(self):
+        """gespeicherte Werte existieren, die Config-Datei ist aber weg: normale Fehlermeldung,
+        keine AttributeError, nichts geschrieben."""
+        L.basalt_reset_values = lambda m: [{"key": "vision", "current": "on", "original": "off"}]
+        L.basalt_config_entry = lambda m: (None, None)
+        r = L.act_basalt_reset("x.basalt")
+        self.assertFalse(r["ok"])
+        self.assertIn("nicht mehr gefunden", r["message"])
+        self.assertEqual(
+            L.tr("Die Basalt-Config fuer dieses Modell wurde nicht mehr gefunden. Es wurde nichts geaendert.", "en"),
+            "The Basalt config for this model was no longer found. Nothing was changed.")
+
+    def test_toggle_route_family_403(self):
+        """der Toggle bleibt Admin-sache: die Route lehnt vor updates_toggle mit 403 ab."""
+        src = inspect.getsource(L)
+        i = src.index('if path == "/api/updates/toggle":')
+        seg = src[i:i + 700]
+        self.assertIn('ctx_role(ctx) != "admin"', seg)
+        self.assertIn("403", seg)
+        self.assertIn("updates_toggle(body, who)", seg)
+        # Familien- und unbekannte Geraete sind "family", nur lokal ist "admin"
+        self.assertEqual(L.ctx_role({"local": False, "device": {"role": "family"}}), "family")
+        self.assertEqual(L.ctx_role({"local": False, "device": None}), "family")
+        self.assertEqual(L.ctx_role({"local": True, "device": None}), "admin")
+
+    def test_settings_payload_and_ui_needles(self):
+        """Schalter in _BOOL_FLAGS (fail-closed), auf /settings (de+en) und im Payload;
+        die UI hat die gemeinsame Entscheidung, den Hinweistext und den Admin-Gate am Reset."""
+        self.assertIn(("updates", "basalt"), L._BOOL_FLAGS)
+        s_de = L.settings_page("de", "n", "c", True)
+        s_en = L.settings_page("en", "n", "c", True)
+        for s in (s_de, s_en):
+            self.assertIn('id="updBasaltChk"', s)
+            self.assertIn('id="updChk"', s)
+        self.assertIn("Basalt-Update anbieten", s_de)
+        self.assertIn("nicht kompatibel mit der Basalt-Desktop-App", s_de)
+        self.assertIn("Offer Basalt update", s_en)
+        self.assertIn("does not make locAIdash compatible with the Basalt desktop app", s_en)
+        pay = L.updates_payload()
+        self.assertIsInstance(pay.get("basalt"), bool)
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(html.count("upd_engine_app:"), 2)             # beide Woerterbuecher
+        self.assertIn("Engine aktuell · Desktop-App: v{v} in der Strata-App aktualisieren", html)
+        self.assertIn("Engine up to date · Desktop app: update to v{v} in the Strata app", html)
+        self.assertIn("function updDecide(info)", html)                # gemeinsame Entscheidung
+        self.assertIn('id="strataUpdNote"', html)                      # Hinweistext-Zeile
+        self.assertIn("UPD.basalt === false", html)                    # Schalter versteckt die Zeile
+        # Reset-Knopf steht unter einem Admin-Gate (direkt vor dem basalt_reset-Aufruf)
+        i = html.index('action: "basalt_reset"')
+        self.assertIn('BOOT.role === "admin"', html[max(0, i - 900):i])
 
 
 if __name__ == "__main__":

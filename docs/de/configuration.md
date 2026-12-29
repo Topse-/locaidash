@@ -21,12 +21,13 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `pair_host` | Hostname im Kopplungs-QR-Code (Standard: erster nicht-lokaler Eintrag in `allowed_hosts`) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (beide standardmäßig `false`) |
 | `updates.enabled` | `true` (Standard) prüft beim Start Release-Metadaten für Basalt und Strata bei GitHub; `false` schaltet die Prüfung aus |
+| `updates.basalt` | `true` (Standard) bietet Basalt-Updates an (Prüfung + Knopf); `false` schaltet nur den Basalt-Teil ab, Strata bleibt. Verbirgt nur die Update-Funktion – es macht locAIdash **nicht** kompatibel mit der Basalt-Desktop-App |
 | `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken |
 | `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |
 | `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
 | `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts (optional); `options` ordnet die Haken des Sicherungs-Dialogs den Schaltern deines Skripts zu (`basalt_all`, `qwen_skip`, `wsl`) |
 | `backup.selectable` | `false` (Standard). Bei `true` lassen sich Sicherungsteile auswählen: Dein Skript antwortet auf `-Liste` mit einer JSON-Zeile `{"items":[{"id","group","label","bytes","default"}],"free_bytes":int\|null}` und sichert nur die gewählten Teile über `-Auswahl id1,id2` |
-| `backup.restore_script` | Optionaler Pfad zu deinem eigenen Wiederherstellungsskript; leer (Standard) = kein Eintrag. Wenn gesetzt, zeigt das ⚙-Menü *Aus Sicherung wiederherstellen* – nur direkt am PC (Admin, 127.0.0.1): Das Dashboard öffnet dein interaktives Skript in einem neuen Konsolenfenster, als *Probelauf* oder als *Wiederherstellen* (mit `-Echt`). Es wiederhergestellt niemals selbst |
+| `backup.restore_script` | **Experimentell** (Wiederherstellen an die echten Orte ist noch nicht getestet, vorher eigene Kopie der Daten anlegen). Optionaler Pfad zu deinem eigenen Wiederherstellungsskript; leer (Standard) = kein Eintrag. Wenn gesetzt, zeigt das ⚙-Menü *Aus Sicherung wiederherstellen* – nur direkt am PC (Admin, 127.0.0.1): Das Dashboard öffnet dein interaktives Skript in einem neuen Konsolenfenster, als *Probelauf* oder als *Wiederherstellen* (mit `-Echt`). Es stellt niemals selbst etwas wieder her |
 | `dry_run` | `true` = Testmodus, nichts wird gestartet oder gestoppt (siehe [Einrichtung](setup.md#testmodus-trockenlauf)) |
 | `sources` | `order` und `disabled` (Liste von Quellen-IDs), normalerweise über die Seite *Quellen* gesetzt |
 | `paths.basalt_models_dir` | Basalt-Modellordner (Standard `<basalt_root>\models`) |

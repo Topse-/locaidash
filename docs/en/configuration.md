@@ -21,12 +21,13 @@ See `config.example.json` for a complete template. Important keys:
 | `pair_host` | Host name used in the pairing QR code (default: first non-local `allowed_hosts` entry) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (both `false` by default) |
 | `updates.enabled` | `true` (default) checks GitHub release metadata for Basalt and Strata at startup; `false` disables the check |
+| `updates.basalt` | `true` (default) offers Basalt updates (check + button); `false` switches off only the Basalt part, Strata stays. This only hides the update function – it does **not** make locAIdash compatible with the Basalt desktop app |
 | `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs |
 | `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |
 | `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
 | `backup` | `script`, `args` and `target_dir` of your own backup script (optional); `options` maps the backup dialog's checkboxes onto your script's switches (`basalt_all`, `qwen_skip`, `wsl`) |
 | `backup.selectable` | `false` (default). When `true`, backup parts can be chosen: your script answers `-Liste` with one JSON line `{"items":[{"id","group","label","bytes","default"}],"free_bytes":int\|null}` and backs up only the chosen parts via `-Auswahl id1,id2` |
-| `backup.restore_script` | Optional path to your own restore script; empty (default) = no restore entry. When set, the ⚙ menu shows *Restore from backup* — on the PC itself only (admin, 127.0.0.1): the dashboard opens your interactive script in a new console window, as *Dry run* or as *Restore* (which adds `-Echt`). It never runs the restore itself |
+| `backup.restore_script` | **Experimental** (restoring to the real locations is untested; keep a separate copy of your data first). Optional path to your own restore script; empty (default) = no restore entry. When set, the ⚙ menu shows *Restore from backup* — on the PC itself only (admin, 127.0.0.1): the dashboard opens your interactive script in a new console window, as *Dry run* or as *Restore* (which adds `-Echt`). It never runs the restore itself |
 | `dry_run` | `true` = test mode, nothing is started or stopped (see [Setup](setup.md#test-mode-dry-run)) |
 | `sources` | `order` and `disabled` (list of source ids), normally set on the *Sources* page |
 | `paths.basalt_models_dir` | Basalt model folder (default `<basalt_root>\models`) |

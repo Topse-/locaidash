@@ -71,6 +71,7 @@ _BOOL_FLAGS = (
     ("engine_exclusive",),
     ("wsl", "enabled"),
     ("updates", "enabled"),
+    ("updates", "basalt"),
     ("backup", "selectable"),
 )
 
@@ -483,6 +484,11 @@ WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
 # via "updates": {"enabled": false}. When on, a background thread compares the local Basalt/Strata
 # version with the latest GitHub release once per start (see updates_check below).
 UPDATES_ENABLED = (CFG.get("updates") or {}).get("enabled", True) is not False
+# 29.12.: updates.basalt - only literal false switches the Basalt update function off (no GitHub
+# request for Basalt, no hint/button; the local version stays visible). For users who update
+# Basalt through the Basalt desktop app: this does NOT make locAIdash compatible with that app,
+# it only hides the update function. Strata is not affected.
+UPDATES_BASALT = (CFG.get("updates") or {}).get("basalt", True) is not False
 # Dashboard areas (home tabs) that can be hidden via "ui": {"hide": [...] } in config.json.
 # Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
 # 19.12.: "engines" and "services" merged into "steuerung"; UI_HIDE_ALIAS keeps old
@@ -2006,6 +2012,7 @@ def http_get(url: str, timeout: float = 4, headers: dict | None = None) -> tuple
 def basalt_helper(*args: str, timeout: int = 240) -> tuple[int, dict, str]:
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
+    env["LOCAIDASH_BASALT_PORT"] = str(PORTS["basalt"])
     code, out = run([str(PY), str(BASALT_HELPER), *args], timeout=timeout, env=env, cwd=str(BASALT_ROOT))
     obj = {}
     for line in out.splitlines():
@@ -2465,7 +2472,8 @@ def service_status() -> dict:
     def up(port):
         return port in lis
 
-    b_code, b_health = http_get(f"http://{probe_host(8080, lis)}:8080/health")
+    b_port = PORTS["basalt"]
+    b_code, b_health = http_get(f"http://{probe_host(b_port, lis)}:{b_port}/health")
     b = {}
     try:
         b = json.loads(b_health) if b_code == 200 else {}
@@ -2477,7 +2485,7 @@ def service_status() -> dict:
     sx_code, _ = http_get(f"http://{probe_host(8888, lis)}:8888/", timeout=4) if up(8888) else (0, "")
     oc_code, _ = http_get(f"http://{probe_host(4096, lis)}:4096/", timeout=4) if up(4096) else (0, "")
     return {
-        "basalt": {"up": up(8080) or "basalt.exe" in names, "port": up(8080),
+        "basalt": {"up": up(b_port) or "basalt.exe" in names, "port": up(b_port), "external": basalt_external(procs),
                    "model": b.get("model") if b.get("loaded") else None,
                    "loaded": bool(b.get("loaded")), "config_model": b.get("model") or None,
                    "loading": bool(b.get("loading"))},
@@ -2766,7 +2774,23 @@ def basalt_ran_add(file: str) -> None:
 
 BASALT_ORIG_FILE = DATA_DIR / "basalt-original.json"
 BASALT_VRAM_FILE = DATA_DIR / "basalt-vram.json"
-BASALT_LEVERS = ("vision", "max-context", "max-running")
+BASALT_LEVERS = ("vision", "max-context", "max-running", "reasoning-effort")
+# 29.12.: thinking level for requests that name none (Basalt 0.4.1+). A level sent by the client wins.
+BASALT_EFFORTS = ("none", "low", "high", "max")
+
+
+def basalt_effort_options(model_file: str) -> tuple:
+    """Levels offered for one model. Mistral 5 and Muse Glimmer always think: Basalt renders
+    "none" as "low" there, so "none" is not offered instead of promising something wrong."""
+    name = str(model_file or "").lower()
+    return BASALT_EFFORTS[1:] if "mistral" in name or "glimmer" in name else BASALT_EFFORTS
+
+
+def basalt_effort_default(model_file: str) -> str | None:
+    """The level Basalt uses when none is set, as documented in docs/models/ of Basalt 0.12.0
+    (Mistral 5 and Qwen4: high). None = not documented, then nothing is claimed."""
+    name = str(model_file or "").lower()
+    return "high" if "mistral-5" in name or "qwen4" in name else None
 
 
 def _data_dict(path: Path) -> dict:
@@ -2838,7 +2862,7 @@ def status_payload(max_age: float = 8.0) -> dict:
                 "tiles": tiles_status(),
                 "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str(),
                 "started_at": int(DASH_START_EPOCH),
-                "chat_access": chat_access_get()}
+                "chat_access": chat_access_get(), "update_running": update_running()}
         _ST.update(t=time.time(), data=data)
         return data
 
@@ -2856,6 +2880,55 @@ def status_invalidate() -> None:
 UPDATES_REPOS = {"basalt": "jesdga95/basalt", "strata": "Niko1221/Strata"}
 UPDATES_LOCK = threading.Lock()
 _UPDATES: dict = {"checked_at": None, "engines": {}}   # engine id -> {local, latest, update, url}
+
+# 29.12. (Basalt-Update, Abschnitt 3): gemeinsamer Zustand "Update laeuft" fuer Basalt und
+# Strata. Es laeuft immer nur EIN Update (atomarer Antrag); solange eins laeuft, wird kein
+# Engine-Start und kein zweites Update angenommen. Der Schritt ist ein kurzes deutsches Wort
+# fuer die UI. Die Helfer leeren den Status-Cache, damit das Pollen schnell genug sieht.
+UPDATE_RUN_LOCK = threading.Lock()
+_UPDATE_RUN: dict = {"engine": "", "step": ""}   # engine id ("basalt"/"strata") + aktueller Schritt
+
+
+def _update_busy_name(eng: str) -> str:
+    return "Basalt" if eng == "basalt" else "Strata"
+
+
+def _update_busy_message() -> str | None:
+    """Ablehnungsmeldung, solange ein Update laeuft; sonst None."""
+    with UPDATE_RUN_LOCK:
+        eng = _UPDATE_RUN["engine"]
+    return f"{_update_busy_name(eng)}-Update läuft – bitte zuerst abwarten." if eng else None
+
+
+def _update_claim(engine: str) -> str | None:
+    """Update-Platz atomar beanstanden: None = beanstandet, sonst die Ablehnungsmeldung
+    (ein zweites Update wird immer abgelehnt, solange eins laeuft)."""
+    with UPDATE_RUN_LOCK:
+        if _UPDATE_RUN["engine"]:
+            msg = f"{_update_busy_name(_UPDATE_RUN['engine'])}-Update läuft – bitte zuerst abwarten."
+        else:
+            _UPDATE_RUN.update(engine=engine, step="")
+            msg = None
+    if msg is None:
+        status_invalidate()
+    return msg
+
+
+def _update_step(step: str) -> None:
+    with UPDATE_RUN_LOCK:
+        _UPDATE_RUN["step"] = step
+    status_invalidate()
+
+
+def _update_release() -> None:
+    with UPDATE_RUN_LOCK:
+        _UPDATE_RUN.update(engine="", step="")
+    status_invalidate()
+
+
+def update_running() -> dict:
+    with UPDATE_RUN_LOCK:
+        return dict(_UPDATE_RUN)
 
 
 def _exe_version(path) -> str | None:
@@ -2918,19 +2991,69 @@ def _ver_gt(a, b) -> bool:
     return ta + (0,) * (n - len(ta)) > tb + (0,) * (n - len(tb))
 
 
-def _updates_clear_flags() -> None:
+# 29.12.: Strata Control is versioned separately from the desktop app. Installed versions live
+# in %LOCALAPPDATA%\Strata\components\control\<version>\ (folder name digits+dots only, with a
+# VERSION file); the Strata app writes a version pointer (active.json). Read-only, per call, so
+# tests can patch LOCALAPPDATA like the StrataDiscover tests do.
+_CTRL_VER_RE = re.compile(r"^\d+(?:\.\d+)*$")
+
+
+def _strata_control_local() -> str | None:
+    """Locally installed Strata Control version, or None when nothing valid is there (e.g. no
+    desktop app). The active.json pointer wins when it is usable; otherwise the highest valid
+    version folder. Never raises."""
+    base = Path(os.environ.get("LOCALAPPDATA", "")) / "Strata" / "components" / "control"
+    try:
+        active = json.loads((base / "active.json").read_text(encoding="utf-8-sig"))
+        v = str(active.get("version") or "").strip() if isinstance(active, dict) else ""
+        if v and _CTRL_VER_RE.match(v) and (base / v / "VERSION").is_file():
+            return v
+    except Exception:
+        pass
+    try:
+        names = [d.name for d in base.iterdir() if d.is_dir()
+                 and _CTRL_VER_RE.match(d.name) and (d / "VERSION").is_file()]
+    except OSError:
+        return None
+    return max(names, key=_ver_tuple) if names else None
+
+
+def _strata_control_latest(rel) -> str | None:
+    """Newest Control version in an already-fetched GitHub release JSON: the asset
+    'strata-control-<version>-windows-x86_64.zip'. No extra network request."""
+    best = None
+    for a in (rel or {}).get("assets") or []:
+        if not isinstance(a, dict):
+            continue
+        m = re.fullmatch(r"strata-control-(.+)-windows-x86_64\.zip", str(a.get("name") or ""))
+        if m and _CTRL_VER_RE.match(m.group(1)):
+            if best is None or _ver_gt(m.group(1), best):
+                best = m.group(1)
+    return best
+
+
+def _updates_clear_flags(engine: str | None = None) -> None:
     """28.12.: no check ran (or the check is off): drop stale 'update available' results so
-    the banner does not keep showing an old verdict."""
+    the banner does not keep showing an old verdict. 29.12.: engine limits it to one engine
+    (updates.basalt off clears only the Basalt verdict)."""
     with UPDATES_LOCK:
-        for info in _UPDATES["engines"].values():
+        for eid, info in _UPDATES["engines"].items():
+            if engine is not None and eid != engine:
+                continue
             info["latest"] = None
             info["update"] = False
+            if eid == "strata":
+                # 29.12.: auch das Control-/App-Fazit ist ein alter Hinweis und muss weg, sonst
+                # bleibt nach dem Abschalten eine Zeile stehen. control_local darf bleiben.
+                info["control_update"] = None
+                info["app_update"] = False
 
 
 def updates_check(force: bool = False) -> None:
     """Read the local versions; if enabled (or force), also compare with GitHub in background threads.
     Runs detached at start and after the toggle; never raises. When disabled (and not forced) no
-    request is sent and stale update flags are cleared (28.12.)."""
+    request is sent and stale update flags are cleared (28.12.). 29.12.: updates.basalt off skips
+    the Basalt request (the local version is still read, the stale Basalt verdict is cleared)."""
     local = {"basalt": _exe_version(BASALT_BIN), "strata": _exe_version(STRATA_DESKTOP)}
     with UPDATES_LOCK:
         for eid, v in local.items():
@@ -2939,8 +3062,13 @@ def updates_check(force: bool = False) -> None:
     if not (UPDATES_ENABLED or force):
         _updates_clear_flags()
         return
+    if not UPDATES_BASALT:
+        with UPDATES_LOCK:
+            _UPDATES["engines"]["basalt"] = {"local": local["basalt"], "latest": None,
+                                             "update": False, "url": None}
+    eids = [eid for eid in UPDATES_REPOS if eid != "basalt" or UPDATES_BASALT]
     threads = [threading.Thread(target=_updates_check_engine, args=(eid, local.get(eid)), daemon=True)
-               for eid in UPDATES_REPOS]
+               for eid in eids]
     for t in threads:
         t.start()
     for t in threads:
@@ -2950,15 +3078,31 @@ def updates_check(force: bool = False) -> None:
 def _updates_check_engine(eid: str, local) -> None:
     repo = UPDATES_REPOS.get(eid)
     info = {"local": local, "latest": None, "update": False, "url": None}
+    if eid == "strata":
+        # 29.12.: Control is checked separately from the desktop app (asset in the same release
+        # JSON, no extra request). control_update stays None while it is unknown.
+        info["control_local"] = _strata_control_local()
+        info["control_latest"] = None
+        info["control_update"] = None
+        info["app_update"] = False
     if repo:
         info["url"] = f"https://github.com/{repo}/releases"
         code, body = http_get(f"https://api.github.com/repos/{repo}/releases/latest", timeout=5,
                               headers={"User-Agent": "locAIdash", "Accept": "application/vnd.github+json"})
         if code == 200:
             try:
-                tag = str(json.loads(body).get("tag_name") or "")
+                rel = json.loads(body)
             except Exception:
-                tag = ""
+                rel = {}
+            if not isinstance(rel, dict):
+                rel = {}
+            tag = str(rel.get("tag_name") or "")
+            if eid == "strata":
+                info["control_latest"] = _strata_control_latest(rel)
+                cl = info["control_local"]
+                info["control_update"] = (None if cl is None or info["control_latest"] is None
+                                          else _ver_gt(info["control_latest"], cl))
+                info["app_update"] = bool(tag and local and _ver_gt(tag, local))
             if tag:
                 info["latest"] = tag.lstrip("vV")
                 if local:
@@ -2969,15 +3113,24 @@ def _updates_check_engine(eid: str, local) -> None:
 
 def updates_payload() -> dict:
     with UPDATES_LOCK:
-        return {"enabled": UPDATES_ENABLED, "checked_at": _UPDATES["checked_at"],
+        return {"enabled": UPDATES_ENABLED, "basalt": UPDATES_BASALT,
+                "checked_at": _UPDATES["checked_at"],
                 "engines": {k: dict(v) for k, v in _UPDATES["engines"].items()}}
 
 
 def updates_toggle(body: dict, who: str = "") -> dict:
-    """Admin (any device): switch the engine update check on or off (config.json backup before the write)."""
-    global UPDATES_ENABLED
+    """Admin (any device): switch the engine update check on or off (config.json backup before the
+    write). 29.12.: "basalt" switches only the Basalt part (updates.basalt); {"enabled": bool}
+    keeps working as before. Non-boolean values are rejected; a switch-on starts a fresh check
+    when the main check is enabled."""
+    global UPDATES_ENABLED, UPDATES_BASALT
     v = body.get("enabled")
-    if not isinstance(v, bool):
+    b = body.get("basalt")
+    if v is None and b is None:
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    if v is not None and not isinstance(v, bool):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    if b is not None and not isinstance(b, bool):
         return {"ok": False, "message": "Ungueltige Eingabe."}
 
     def mut(d):
@@ -2985,16 +3138,350 @@ def updates_toggle(body: dict, who: str = "") -> dict:
         if not isinstance(u, dict):
             u = {}
             d["updates"] = u
-        u["enabled"] = v
+        if v is not None:
+            u["enabled"] = v
+        if b is not None:
+            u["basalt"] = b
     bak = config_write(mut)
-    UPDATES_ENABLED = v
+    if v is not None:
+        UPDATES_ENABLED = v
+    if b is not None:
+        UPDATES_BASALT = b
     suffix = f" von {who}" if who else ""
-    log_action(f"Update-Pruefung {'an' if v else 'aus'}{suffix}")
-    if v:
-        threading.Thread(target=updates_check, kwargs={"force": True}, name="updates-check", daemon=True).start()
+    if v is not None and b is not None:
+        log_action(f"Update-Pruefung {'an' if v else 'aus'} und Basalt-Update {'an' if b else 'aus'}{suffix}")
+    elif b is not None:
+        log_action(f"Basalt-Update {'an' if b else 'aus'}{suffix}")
     else:
+        log_action(f"Update-Pruefung {'an' if v else 'aus'}{suffix}")
+    if v is False:
         _updates_clear_flags()   # 28.12.: switched off -> the banner must not keep an old verdict
-    return {"ok": True, "enabled": v, "message": f"Gespeichert. Sicherung: {bak}"}
+    if b is False:
+        _updates_clear_flags("basalt")   # 29.12.: only the Basalt verdict is stale now
+    if (v is True or b is True) and UPDATES_ENABLED:
+        threading.Thread(target=updates_check, kwargs={"force": True}, name="updates-check", daemon=True).start()
+    return {"ok": True, "enabled": UPDATES_ENABLED, "basalt": UPDATES_BASALT,
+            "message": f"Gespeichert. Sicherung: {bak}"}
+
+
+# ---------------------------------------------------------------- Basalt-Update, Abschnitt 1 (29.12.)
+# Nur Laden, Pruefen und Entpacken: das neueste Basalt-Release-Zip von GitHub in einen frischen
+# leeren Staging-Ordner laden, SHA-256 ueberpruefen und sicher entpacken. Nichts wird hier
+# installiert und ein vorhandenes basalt_root wird nicht angefasst (das faengt Abschnitt 2).
+BASALT_UPDATE_REPO = "jesdga95/basalt"
+BASALT_UPDATE_DL_PREFIX = "https://github.com/jesdga95/basalt/releases/download/"
+BASALT_UPDATE_MAX_ZIP = 1024 ** 3                 # harte Obergrenze fuer den Download (1 GB)
+BASALT_UPDATE_MAX_UNCOMPRESSED = 4 * 1024 ** 3    # Obergrenze nach dem Entpacken (4 GB)
+BASALT_UPDATE_MAX_ENTRIES = 5000
+BASALT_UPDATE_CHUNK = 262144
+
+
+def _basalt_update_bad_entry(name: str, target_res: str) -> bool:
+    """True wenn ein Zip-Eintrag nicht entpackt werden darf: absoluter Pfad, Laufwerksbuchstabe,
+    '..' im Namen oder der Zielpfad liegt ausserhalb des Entpack-Zielordners."""
+    if not name or ".." in name:
+        return True
+    if name.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", name):
+        return True
+    full = os.path.realpath(os.path.join(target_res, name))
+    return not (full == target_res or full.startswith(target_res + os.sep))
+
+
+def basalt_update_download(staging_dir) -> dict:
+    """29.12. (Basalt-Update, Abschnitt 1): das neueste Basalt-Zip herunterladen, Pruefsumme
+    pruefen und sicher in den Staging-Ordner entpacken. Der Ordner muss frisch und leer sein.
+    Bei abweichender Groesse oder Pruefsumme wird nur die selbst angelegte Teildatei geloescht.
+    Es wird nie etwas installiert und nie eine Ausnahme an den Aufrufer weitergereicht.
+    Rueckgabe: {ok, message, version, root} mit root = Ordner mit bin/basalt.exe."""
+    staging = Path(staging_dir)
+
+    def fail(msg: str) -> dict:
+        return {"ok": False, "message": msg, "version": None, "root": None}
+
+    try:
+        if not staging.is_dir():
+            return fail("Der Staging-Ordner existiert nicht.")
+        if any(staging.iterdir()):
+            return fail("Der Staging-Ordner ist nicht leer.")
+        code, body = http_get(f"https://api.github.com/repos/{BASALT_UPDATE_REPO}/releases/latest",
+                              timeout=10, headers={"User-Agent": "locAIdash",
+                                                   "Accept": "application/vnd.github+json"})
+        if code != 200:
+            return fail(f"GitHub hat mit Code {code} geantwortet.")
+        rel = json.loads(body)
+        version = str(rel.get("tag_name") or "").lstrip("vV")
+        if not re.fullmatch(r"\d+(?:\.\d+)*", version):
+            return fail("Die Versionsangabe der Veroeffentlichung ist ungueltig.")
+        asset = next((a for a in (rel.get("assets") or []) if isinstance(a, dict)
+                      and a.get("name") == f"basalt-v{version}-windows-x64.zip"), None)
+        if not asset:
+            return fail(f"Keine Windows-Datei (basalt-v{version}-windows-x64.zip) im Release gefunden.")
+        digest = str(asset.get("digest") or "")
+        if not re.fullmatch(r"sha256:[0-9a-fA-F]{64}", digest):
+            return fail("Der Release-Eintrag hat keine gueltige SHA-256-Pruefsumme (digest).")
+        url = str(asset.get("browser_download_url") or "")
+        if not url.startswith(BASALT_UPDATE_DL_PREFIX):
+            return fail("Die Download-URL kommt nicht von github.com/jesdga95/basalt.")
+        limit = BASALT_UPDATE_MAX_ZIP
+        try:
+            declared = int(asset.get("size"))
+            if declared > 0:
+                limit = min(limit, declared)
+        except (TypeError, ValueError):
+            declared = 0
+        # Download als Strom mit Limit; SHA-256 laeuft mit. Bei jedem Abbruch bleibt von der
+        # Teildatei nichts zurueck (sie wurde vom leeren Ordner aus nur von uns angelegt).
+        zip_path = staging / f"basalt-v{version}-windows-x64.zip"
+        sha, total = hashlib.sha256(), 0
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "locAIdash"})
+            with urllib.request.urlopen(req, timeout=60) as r, open(zip_path, "wb") as f:
+                while True:
+                    chunk = r.read(BASALT_UPDATE_CHUNK)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > limit:
+                        raise ValueError("zu gross")
+                    sha.update(chunk)
+                    f.write(chunk)
+        except Exception:
+            zip_path.unlink(missing_ok=True)
+            return fail("Der Download ist abgebrochen (zu gross, Netzwerkfehler oder Zeitueberschreitung).")
+        if declared and total != declared:
+            zip_path.unlink(missing_ok=True)
+            return fail(f"Dateigroesse passt nicht ({total} von {declared} Byte). Der Download wurde verworfen.")
+        if sha.hexdigest() != digest.split(":", 1)[1].lower():
+            zip_path.unlink(missing_ok=True)
+            return fail("Pruefsumme passt nicht. Der Download wurde verworfen.")
+        # Erst alle Eintraege pruefen, dann etwas entpacken: ein boeser Eintrag lässt alles platzen.
+        target = staging / "extract"
+        try:
+            with zipfile.ZipFile(zip_path) as zf:
+                infos = zf.infolist()
+                if len(infos) > BASALT_UPDATE_MAX_ENTRIES:
+                    return fail("Das Archiv hat zu viele Eintraege.")
+                if sum(i.file_size for i in infos) > BASALT_UPDATE_MAX_UNCOMPRESSED:
+                    return fail("Das Archiv ist nach dem Entpacken zu gross.")
+                target_res = os.path.realpath(str(target))
+                for i in infos:
+                    if (i.external_attr >> 16) & 0o170000 == 0o120000 or _basalt_update_bad_entry(i.filename, target_res):
+                        return fail(f"Der Eintrag {i.filename!r} im Archiv ist nicht erlaubt. Es wurde nichts entpackt.")
+                target.mkdir()
+                for i in infos:
+                    zf.extract(i, target)
+        except zipfile.BadZipFile:
+            return fail("Die Datei ist kein gueltiges Zip-Archiv.")
+        except Exception:
+            return fail("Das Archiv konnte nicht entpackt werden.")
+        # Ein oberster Ordner basalt-v<version>-windows-x64 ist moeglich; root ist der Ordner mit bin/basalt.exe.
+        root = next((p for p in [target, *(q for q in sorted(target.iterdir()) if q.is_dir())]
+                     if (p / "bin" / "basalt.exe").is_file()), None)
+        if not root:
+            return fail("Im Archiv wurde kein bin/basalt.exe gefunden.")
+        return {"ok": True, "message": f"Basalt {version} heruntergeladen und entpackt.",
+                "version": version, "root": str(root)}
+    except Exception as e:
+        return fail(f"Basalt-Update-Download fehlgeschlagen ({type(e).__name__}).")
+
+
+# ---------------------------------------------------------------- Basalt-Update, Abschnitt 2 (29.12.)
+# Einsetzen der aus Abschnitt 1 geladenen Dateien in basalt_root: vorher sichert locAIdash jede
+# ueberschriebene Datei, danach wird der neue Stand geprueft (Version + --help, ohne Modell).
+# Bei jedem Fehler nach dem ersten Schreiben: alles zuruecksetzen, eigene Dateien loeschen und
+# ggf. uv sync erneut laufen lassen. Eigene Dateien (Konfiguration, Modelle, .venv, CUDA,
+# basalt-model.py) werden nie ueberschrieben; unbekannte Dateien (z. B. cublas-DLLs) nie geloescht.
+BASALT_UPDATE_PROTECTED_DIRS = ("models", ".venv", "cuda-libs")
+BASALT_UPDATE_PROTECTED_FILES = ("basalt-model.py", "last-model.txt")
+BASALT_UPDATE_SYNC_TIMEOUT = 1800
+
+
+def _basalt_update_protected(rel: Path) -> bool:
+    """True fuer Dateien, die locAIdash nie ueberschreibt (case-insensitive): Konfiguration,
+    Helfer und alles unter models/, .venv/, cuda-libs/ oder backup-*/. Gilt nur direkt in
+    basalt_root: serve/models/ und docs/models/ gehoeren zum Programm und muessen mit
+    (29.12.: blieben sie alt, brach Basalt 0.12.0 jede Anfrage ab)."""
+    parts = [x.lower() for x in rel.parts]
+    if len(parts) > 1:
+        return parts[0] in BASALT_UPDATE_PROTECTED_DIRS or parts[0].startswith("backup-")
+    name = parts[0]
+    if name in BASALT_UPDATE_PROTECTED_FILES:
+        return True
+    return name.startswith("basalt_config") and name.endswith(".json")
+
+
+def basalt_update_install(new_root, version) -> dict:
+    """29.12. (Basalt-Update, Abschnitt 2): die Dateien aus dem neuen Stand in basalt_root
+    einsetzen. Vor dem ersten Schreiben wird jede ueberschriebene Datei nach
+    backup-v<alt>-<Zeitstempel> gesichert; geaendertes uv.lock loest ein uv sync aus (nur wenn
+    uv vorhanden ist, sonst wird schon vorher abgelehnt). Geprueft wird die neue Version und
+    basalt.exe --help (kein Modell wird geladen). Schlägt danach etwas fehl, werden alle
+    gesicherten Dateien zurueckgestellt und nur diese Lauf neu angelegte Dateien geloescht.
+    Es wird nie eine Ausnahme an den Aufrufer weitergereicht.
+    Rueckgabe: {ok, message, backup, rolled_back}."""
+    root = Path(BASALT_ROOT)
+    bin_basalt = root / "bin" / "basalt.exe"
+
+    def fail(msg: str, backup=None, rolled_back: bool = False) -> dict:
+        return {"ok": False, "message": msg, "backup": str(backup) if backup else None, "rolled_back": rolled_back}
+
+    try:
+        # ---- Pruefungen, bevor irgendetwas geaendert wird
+        if not bin_basalt.is_file():
+            return fail("Basalt wurde nicht in basalt_root gefunden (bin/basalt.exe fehlt). Es wurde nichts geaendert.")
+        if any(str(p.get("Name", "")).lower() == "basalt.exe" and _is_own_basalt(p) for p in processes()):
+            return fail("Basalt läuft – bitte zuerst beenden, dann aktualisieren.")
+        st = strata_model()
+        if st.get("serving") or st.get("app_running"):
+            return fail("Strata läuft – bitte zuerst beenden, dann aktualisieren.")
+        new_root = Path(new_root)
+        try:
+            new_files = {p.relative_to(new_root): p for p in sorted(new_root.rglob("*")) if p.is_file()}
+        except Exception:
+            return fail("Der neue Basalt-Ordner konnte nicht gelesen werden. Es wurde nichts geaendert.")
+        install = {rel: src for rel, src in new_files.items() if not _basalt_update_protected(rel)}
+        if not install:
+            return fail("Im neuen Stand sind keine installierbaren Dateien. Es wurde nichts geaendert.")
+        need_size = sum(src.stat().st_size for src in install.values())
+        try:
+            free = shutil.disk_usage(str(root)).free
+        except OSError:
+            return fail("Der freie Speicher konnte nicht gelesen werden. Es wurde nichts geaendert.")
+        if free < 2 * need_size:
+            return fail(f"Nicht genug Speicher frei ({free // (1024 ** 2)} MB frei, mindestens "
+                        f"{(2 * need_size) // (1024 ** 2)} MB noetig). Es wurde nichts geaendert.")
+        # uv sync ist noetig, wenn sich uv.lock aendert; ohne uv wird schon vorher abgelehnt.
+        uv_needed, uv_path = False, None
+        uv_lock_new, uv_lock_old = new_root / "uv.lock", root / "uv.lock"
+        if uv_lock_new.is_file():
+            try:
+                uv_needed = uv_lock_new.read_bytes() != uv_lock_old.read_bytes()
+            except OSError:
+                uv_needed = True
+            if uv_needed and not (uv_path := shutil.which("uv")):
+                return fail("uv.lock hat sich geaendert, aber uv wurde nicht gefunden. Es wurde nichts geaendert.")
+        # ---- Sicherung aller Dateien, die ueberschrieben werden
+        old_version = _exe_version(bin_basalt) or "unbekannt"
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = root / f"backup-v{old_version}-{stamp}"
+        backed_up: list[tuple[Path, Path]] = []   # (Sicherungsdatei, Zielpfad)
+        added: list[Path] = []                    # Ziele, die es vorher nicht gab
+        try:
+            for rel, src in install.items():
+                target = root / rel
+                if target.exists() and not target.is_file():
+                    shutil.rmtree(backup, ignore_errors=True)
+                    return fail(f"{rel} ist im Zielordner kein Datei-Update moeglich. Es wurde nichts geaendert.")
+                if target.is_file():
+                    bak = backup / rel
+                    bak.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(target, bak)
+                    backed_up.append((bak, target))
+                else:
+                    added.append(target)
+        except Exception:
+            shutil.rmtree(backup, ignore_errors=True)
+            return fail("Die Sicherung konnte nicht angelegt werden. Es wurde nichts geaendert.")
+        uv_synced = False
+
+        def rollback() -> tuple[bool, str]:
+            """Alles Zurueckstellen, das diese Lauf neu angelegt hat loeschen, uv sync wiederholen."""
+            ok, note = True, ""
+            for bak, target in backed_up:
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(bak, target)
+                except Exception:
+                    ok = False
+            for target in added:
+                try:
+                    target.unlink(missing_ok=True)
+                except Exception:
+                    ok = False
+            if uv_synced and uv_path:
+                code, _out = run([uv_path, "sync"], cwd=str(root), timeout=BASALT_UPDATE_SYNC_TIMEOUT)
+                if code != 0:
+                    ok = False
+                    note = "uv sync nach dem Zuruecksetzen schlug fehl."
+            return ok, note
+
+        def abort(msg: str) -> dict:
+            ok, note = rollback()
+            state = "Rueckgaengig gemacht." if ok else "ACHTUNG: Zuruecksetzen unvollstaendig, bitte Sicherung von Hand zurueckkopieren."
+            return fail(" ".join(x for x in (msg, note, state, f"Sicherung: {backup}.") if x),
+                        backup=backup, rolled_back=ok)
+
+        try:
+            # ---- Uebernehmen: nur die Dateien aus dem neuen Stand, nichts loeschen
+            try:
+                for rel, src in install.items():
+                    target = root / rel
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(src, target)
+            except Exception:
+                return abort("Beim Uebernehmen ist ein Fehler aufgetreten (z. B. gesperrte Datei).")
+            # ---- uv sync, wenn sich uv.lock geaendert hat
+            if uv_needed:
+                code, out = run([uv_path, "sync"], cwd=str(root), timeout=BASALT_UPDATE_SYNC_TIMEOUT)
+                uv_synced = True
+                if code != 0:
+                    tail = " ".join(out.strip().splitlines()[-3:])[:300]
+                    return abort(f"uv sync ist fehlgeschlagen (Code {code}). {tail}")
+            # ---- Pruefung: Version passt und basalt.exe --help endet mit 0 (kein Modell)
+            new_ver = _exe_version(bin_basalt)
+            if not new_ver or _ver_gt(new_ver, str(version)) or _ver_gt(str(version), new_ver):
+                return abort(f"Nach dem Update hat die Basalt-Version nicht den erwarteten Stand "
+                             f"({new_ver or 'keine Angabe'} statt {version}).")
+            env = dict(os.environ)
+            key = next((k for k in env if k.upper() == "PATH"), "Path")
+            env[key] = str(BASALT_CUDA) + ";" + env.get(key, "")
+            code, out = run([str(bin_basalt), "--help"], timeout=60, env=env, cwd=str(root))
+            if code != 0:
+                tail = " ".join(out.strip().splitlines()[-3:])[:300]
+                return abort(f"basalt.exe --help endete mit Code {code}. {tail}")
+        except Exception as e:
+            return abort(f"Unerwarteter Fehler beim Update ({type(e).__name__}).")
+        return {"ok": True, "message": f"Basalt {version} installiert. Sicherung: {backup}.",
+                "backup": str(backup), "rolled_back": False}
+    except Exception as e:
+        return fail(f"Basalt-Update-Installation fehlgeschlagen ({type(e).__name__}).")
+
+
+def act_basalt_update() -> dict:
+    """29.12. (Basalt-Update, Abschnitt 3): der komplette Lauf - erst die guensten Ablehnungen
+    (updates.basalt aus, Engines laufen, ein anderes Update laeuft), dann Download in einen frischen
+    Staging-Ordner, Installation mit Sicherung + Pruefung, danach die Versions-Pruefung ohne Force.
+    Der Staging-Ordner wird immer wieder entfernt (nur dieser). Der gemeinsame Update-Zustand wird
+    atomar beanstandet und mit try/finally immer freigegeben."""
+    if not UPDATES_BASALT:
+        # 29.12.: updates.basalt aus - ablehnen, bevor irgendetwas laeuft (kein Antrag, kein Ordner)
+        return {"ok": False, "message": "Basalt-Updates sind in der Konfiguration ausgeschaltet (updates.basalt)."}
+    st = strata_model()
+    if st.get("serving") or st.get("app_running"):
+        return {"ok": False, "message": "Strata läuft – bitte zuerst beenden, dann aktualisieren."}
+    if PORTS["basalt"] in listeners() or "basalt.exe" in [str(p.get("Name", "")).lower() for p in processes()]:
+        return {"ok": False, "message": "Basalt läuft – bitte zuerst beenden, dann aktualisieren."}
+    busy = _update_claim("basalt")
+    if busy:
+        return {"ok": False, "message": busy}
+    staging = None
+    try:
+        _update_step("Download")
+        staging = Path(tempfile.mkdtemp(prefix="locaidash-basalt-update-"))
+        dl = basalt_update_download(staging)
+        if not dl.get("ok"):
+            return dl
+        _update_step("Installation")
+        res = basalt_update_install(dl["root"], dl["version"])
+        if not res.get("ok"):
+            return res
+        _update_step("Prüfung")
+        updates_check()   # ohne Force: respektiert updates.enabled (wie beim Strata-Update)
+        return {"ok": True, "message": res.get("message") or f"Basalt {dl['version']} installiert."}
+    finally:
+        if staging:
+            shutil.rmtree(staging, ignore_errors=True)
+        _update_release()
 
 
 def act_strata_update() -> dict:
@@ -3010,16 +3497,24 @@ def act_strata_update() -> dict:
         return {"ok": False, "message": "Strata läuft – bitte zuerst beenden, dann aktualisieren."}
     # Das Update testet den neuen Engine-Start mit einem Modell: bei vollem VRAM (Basalt laeuft)
     # koennte der Teststart scheitern, deshalb auch hier verweigern.
-    if 8080 in listeners() or "basalt.exe" in [str(p.get("Name", "")).lower() for p in processes()]:
+    if PORTS["basalt"] in listeners() or "basalt.exe" in [str(p.get("Name", "")).lower() for p in processes()]:
         return {"ok": False, "message": "Basalt läuft – bitte zuerst beenden, dann aktualisieren."}
-    code, out = run(["cmd.exe", "/c", str(cmd), "update"], timeout=600)
-    tail = " ".join(out.strip().splitlines()[-5:])[:500]
-    if code != 0:
-        return {"ok": False, "message": f"Strata-Update abgebrochen (Code {code}). {tail}"}
-    # 28.12.: refresh without force - with updates.enabled off no request may be sent; the
-    # plain call re-reads the local versions and clears stale update flags in that case.
-    updates_check()
-    return {"ok": True, "message": "Strata-Update abgeschlossen." + (f" {tail}" if tail else "")}
+    busy = _update_claim("strata")   # 29.12.: nur EIN Update zur Zeit (gemeinsam mit Basalt)
+    if busy:
+        return {"ok": False, "message": busy}
+    try:
+        _update_step("Installation")
+        code, out = run(["cmd.exe", "/c", str(cmd), "update"], timeout=600)
+        tail = " ".join(out.strip().splitlines()[-5:])[:500]
+        if code != 0:
+            return {"ok": False, "message": f"Strata-Update abgebrochen (Code {code}). {tail}"}
+        # 28.12.: refresh without force - with updates.enabled off no request may be sent; the
+        # plain call re-reads the local versions and clears stale update flags in that case.
+        _update_step("Prüfung")
+        updates_check()
+        return {"ok": True, "message": "Strata-Update abgeschlossen." + (f" {tail}" if tail else "")}
+    finally:
+        _update_release()
 
 
 # ---------------------------------------------------------------- speed test
@@ -3512,12 +4007,32 @@ def wait_port(port: int, want_up: bool, timeout: int) -> bool:
     return (port in listeners()) == want_up
 
 
+BASALT_EXTERNAL_MSG = "Basalt läuft außerhalb von locAIdash"
+
+
+def _is_own_basalt(p: dict) -> bool:
+    """True when the process exe lies inside basalt_root. An unreadable path counts as foreign,
+    so locAIdash never stops a process it cannot attribute to its own install."""
+    exe = str(p.get("ExecutablePath") or "")
+    if not exe:
+        return False
+    norm = lambda x: os.path.normcase(os.path.realpath(x))
+    return norm(exe).startswith(norm(str(BASALT_ROOT)).rstrip(os.sep) + os.sep)
+
+
+def basalt_external(procs: list[dict]) -> bool:
+    return any(str(p.get("Name", "")).lower() == "basalt.exe" and not _is_own_basalt(p) for p in procs)
+
+
 def stop_basalt_tree() -> str:
+    """Stop only the basalt.exe processes of basalt_root (e.g. not the one of Basalt Desktop)."""
     procs = processes()
     by_pid = {int(p["ProcessId"]): p for p in procs if p.get("ProcessId") is not None}
-    basalt_pids = {pid for pid, p in by_pid.items() if str(p.get("Name", "")).lower() == "basalt.exe"}
+    basalt_pids = {pid for pid, p in by_pid.items()
+                   if str(p.get("Name", "")).lower() == "basalt.exe" and _is_own_basalt(p)}
+    external = basalt_external(procs)
     if not basalt_pids:
-        return "Basalt laeuft nicht."
+        return f"{BASALT_EXTERNAL_MSG}. Es wurde nichts beendet." if external else "Basalt laeuft nicht."
     # obersten Basalt-Prozess finden (dessen Eltern kein Basalt-Baumteil ist)
     def in_tree(pid):
         seen = 0
@@ -3536,8 +4051,11 @@ def stop_basalt_tree() -> str:
     for r in roots or list(basalt_pids):
         code, out = run(["taskkill.exe", "/PID", str(r), "/T", "/F"], timeout=30)
         msgs.append(f"PID {r}: {'beendet' if code == 0 else 'Fehler ' + str(code)}")
-    wait_port(8080, False, 20)
-    return "Basalt gestoppt (" + ", ".join(msgs) + ")."
+    done = "Basalt gestoppt (" + ", ".join(msgs) + ")."
+    if external:   # the other server may keep the Basalt port, so do not wait for it
+        return f"{done} {BASALT_EXTERNAL_MSG} weiter."
+    wait_port(PORTS["basalt"], False, 20)
+    return done
 
 
 BASALT_LAST_LOG = ["basalt-start.log"]
@@ -3551,7 +4069,7 @@ def start_basalt_server(model_path: str, config_path: str | None = None, extra_f
     env[key] = str(BASALT_CUDA) + ";" + env.get(key, "")
     # Basalt 0.6.x refuses --model together with --config ("--model is not supported when using a config
     # file"): the model comes from the config, whose first entry the model helper has just set.
-    args = [str(BASALT_BIN), "serve", "--host", "127.0.0.1", "--port", "8080"]
+    args = [str(BASALT_BIN), "serve", "--host", "127.0.0.1", "--port", str(PORTS["basalt"])]
     cfg_file = Path(config_path) if config_path else BASALT_CONFIG
     args += ["--config", str(cfg_file)] if cfg_file.exists() else ["--model", model_path]
     for f in (extra_flags or []):
@@ -3568,7 +4086,10 @@ def act_basalt(kind: str, model_file: str | None, config_changes: dict | None = 
     holders = gpu_holders()
     if kind == "stop":
         msg = stop_basalt_tree()
-        return {"ok": True, "message": msg}
+        return {"ok": not msg.startswith(BASALT_EXTERNAL_MSG), "message": msg}
+    busy = _update_busy_message()   # 29.12.: kein Start/Wechsel, solange ein Update laeuft
+    if busy:
+        return {"ok": False, "message": busy}
     if not model_file:
         return {"ok": False, "message": "Kein Modell ausgewaehlt."}
     names = {p.name for p in BASALT_MODELS.glob("*.basalt")}
@@ -3593,19 +4114,20 @@ def act_basalt(kind: str, model_file: str | None, config_changes: dict | None = 
     model_path = sel.get("path")
     if sel.get("already_loaded") and not sel.get("need_start"):
         return {"ok": True, "message": f"Basalt laeuft bereits mit {alias}."}
+    if sel.get("need_switch"):
+        # 29.12. (Topse): kein Wechsel im laufenden Server mehr (404 bei anderer Config-Datei,
+        # Basalt 0.12.0 laedt nach dem Entladen evtl. nichts mehr). Nie selbst stoppen.
+        current = sel.get("loaded")
+        if current:
+            return {"ok": False, "message": f"Basalt laeuft noch mit {current}. Bitte zuerst stoppen, dann {alias} starten."}
+        return {"ok": False, "message": "Basalt laeuft bereits, hat aber kein Modell geladen. Falls es gerade laedt, bitte "
+                                        "warten, sonst zuerst stoppen und dann neu starten."}
     if config_changes:
         # 28.12.: apply only after every check (lock, binary, helper, select) and right before
         # the model really starts/loads - a cancelled or refused start must not change the config
         applied = apply_basalt_config_changes(model_file, config_changes)
         if not applied.get("ok"):
             return applied
-    if sel.get("need_switch") and kind in ("start", "switch"):
-        code, ld, raw = basalt_helper("load", "--alias", alias, timeout=400)
-        if code == 0 and ld.get("ok") is True:
-            return {"ok": True, "message": f"Basalt: Modell gewechselt auf {alias}."}
-        if code == 2:
-            return {"ok": False, "message": ld.get("message") or "Gesperrt durch Strata."}
-        return {"ok": False, "message": ld.get("message") or f"Basalt: Modellwechsel fehlgeschlagen (Code {code})."}
     if ENGINE_EXCLUSIVE and gpu_holders()["strata_holds"]:
         return {"ok": False, "message": "Gesperrt: Strata laeuft inzwischen. Basalt nicht gestartet."}
     vram_before = gpu_used_mib()
@@ -3614,7 +4136,7 @@ def act_basalt(kind: str, model_file: str | None, config_changes: dict | None = 
     deadline = time.time() + 180
     ok = False
     while time.time() < deadline:
-        if 8080 in listeners():
+        if PORTS["basalt"] in listeners():
             ok = True
             break
         rc = proc.poll()
@@ -3627,7 +4149,7 @@ def act_basalt(kind: str, model_file: str | None, config_changes: dict | None = 
             basalt_vram_remember(model_file, vram_before, gpu_used_mib())
             return {"ok": True, "message": f"Basalt gestartet, Modell {alias} geladen (PID {pid})."}
         return {"ok": False, "message": "Basalt: Modell wurde nicht geladen. Der Startversuch wurde beendet."}
-    return {"ok": False, "message": f"Basalt lauscht nach 180 s nicht auf Port 8080 (PID {pid}). Log in {LOG_DIR} pruefen."}
+    return {"ok": False, "message": f"Basalt lauscht nach 180 s nicht auf Port {PORTS['basalt']} (PID {pid}). Log in {LOG_DIR} pruefen."}
 
 
 # ---------------------------------------------------------------- model picker (read-only listing)
@@ -3770,6 +4292,10 @@ def act_basalt_reset(model_file: str) -> dict:
     if not changed:
         return {"ok": False, "message": "Keine urspruenglichen Werte gespeichert."}
     cfg_path, _ = basalt_config_entry(model_file)
+    if cfg_path is None:
+        # 29.12.: die Config mit dem Modell ist weg (umbenannt/ geloescht) - keine AttributeError,
+        # sondern eine normale Fehlermeldung; es wird nichts geschrieben.
+        return {"ok": False, "message": "Die Basalt-Config fuer dieses Modell wurde nicht mehr gefunden. Es wurde nichts geaendert."}
 
     def restore(e):
         for c in changed:
@@ -3786,17 +4312,19 @@ def act_basalt_reset(model_file: str) -> dict:
 
 
 def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
-    """Apply only the three whitelisted levers to one model entry, with a timestamped
+    """Apply only the whitelisted levers to one model entry, with a timestamped
     backup of the config file first. Unknown keys/values are rejected; nothing starts
     if the write fails. Skipped in dry_run."""
     if DRY_RUN:
         return {"ok": True, "dry_run": True, "changed": sorted(changes)}
-    allowed = {"vision": ("off",), "max-context": None, "max-running": None}
+    allowed = {"vision": ("off",), "max-context": None, "max-running": None, "reasoning-effort": None}
     for k, v in changes.items():
         if k not in allowed:
             return {"ok": False, "message": f"Unbekannte Config-Aenderung: {k}"}
         if k == "vision" and v != "off":
             return {"ok": False, "message": "Vision darf nur auf off gesetzt werden."}
+        if k == "reasoning-effort" and v not in basalt_effort_options(model_file):
+            return {"ok": False, "message": "Unbekannte Stufe fuer das Nachdenken."}
         # 28.12.: type(v) is int, not isinstance(v, int) - booleans must not pass as numbers
         if k in ("max-context", "max-running") and type(v) is not int:
             return {"ok": False, "message": f"{k} muss eine ganze Zahl sein."}
@@ -3843,6 +4371,10 @@ def basalt_model_settings(model_file: str) -> list[dict]:
     if mr > 1:
         out.append({"key": "max-running", "current": mr, "to": 1, "apply": True,
                     "effect": "vram_down_parallel"})
+    effort = entry.get("reasoning-effort")
+    out.append({"key": "reasoning-effort", "current": effort or "not_set", "to": None, "apply": True,
+                "options": [v for v in basalt_effort_options(model_file) if v != effort],
+                "default": basalt_effort_default(model_file), "effect": "effort_choice"})
     if entry.get("kv"):
         out.append({"key": "kv", "current": entry.get("kv"), "to": None, "apply": False,
                     "effect": "info_only"})
@@ -7766,6 +8298,9 @@ def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
 
 def act_strata(kind: str, model: str | None = None, opts: dict | None = None) -> dict:
     if kind == "start":
+        busy = _update_busy_message()   # 29.12.: kein Start, solange ein Update laeuft
+        if busy:
+            return {"ok": False, "message": busy}
         if ENGINE_EXCLUSIVE and gpu_holders()["basalt_holds"]:
             return {"ok": False, "message": "Gesperrt: Basalt laeuft. Strata und Basalt duerfen nicht gleichzeitig ein "
                                             "Modell halten (16 GB VRAM). Zuerst Basalt stoppen."}
@@ -7794,9 +8329,35 @@ def act_strata(kind: str, model: str | None = None, opts: dict | None = None) ->
         return {"ok": True, "message": prefix + "; " + note + "."}
     if not STRATA_STOP.is_file():
         return _missing_script("Strata", STRATA_STOP, "strata")
+    # 29.12.: nur melden, was wirklich passiert ist. Der Zustand wird vorher und nachher
+    # selbst abgefragt; die Skriptausgabe erscheint nur noch bei einem Fehler.
+    before = strata_model()
     code, out = ps_file(STRATA_STOP, timeout=200)
+    after = strata_model()
+    end = time.time() + STRATA_STOP_WAIT
+    while _strata_still_up(after) and time.time() < end:
+        time.sleep(1)
+        after = strata_model()
     tail = " ".join(out.strip().splitlines()[-3:])[:400]
-    return {"ok": code == 0, "message": f"Strata-stop ausgefuehrt (Code {code}). {tail}"}
+    if code != 0:
+        return {"ok": False, "message": f"Strata-Stopp fehlgeschlagen (Code {code}). {tail}".strip()}
+    if after.get("model"):
+        return {"ok": False, "message": f"Strata laeuft noch, Modell {after['model']} ist weiter geladen."}
+    if _strata_still_up(after):
+        return {"ok": False, "message": "Strata laeuft noch, der Stopp hat nicht gewirkt."}
+    if before.get("model"):
+        return {"ok": True, "message": f"Strata gestoppt, Modell {before['model']} entladen."}
+    if before.get("serving"):
+        return {"ok": True, "message": "Strata gestoppt, es war kein Modell geladen."}
+    return {"ok": True, "message": "Strata: kein geladenes Modell gefunden, nichts zu stoppen."}
+
+
+STRATA_STOP_WAIT = 20   # seconds to wait for the API to go away after the stop script (tests shorten it)
+
+
+def _strata_still_up(st: dict) -> bool:
+    """True while Strata still holds a model or its API answers without a readable model list."""
+    return bool(st.get("model")) or bool(st.get("serving") and st.get("http") != 200)
 
 
 OWUI_START_TIMEOUT = 180   # seconds the dashboard waits for port 3000 (tests shorten it)
@@ -8480,6 +9041,7 @@ ACTIONS = {
     "strata_start": lambda b: act_strata("start", b.get("model"), b.get("strata_opts") if isinstance(b.get("strata_opts"), dict) else None),
     "strata_stop": lambda b: act_strata("stop"),
     "strata_update": lambda b: act_strata_update(),
+    "basalt_update": lambda b: act_basalt_update(),
     "owui_start": lambda b: act_owui("start"),
     "owui_restart": lambda b: act_owui("restart"),
     "owui_stop": lambda b: act_owui("stop"),
@@ -8650,13 +9212,17 @@ MSG_EN: list[tuple[str, str]] = [
      "Locked: Basalt is running. Strata and Basalt must not hold a model at the same time (16 GB VRAM). Stop Basalt first."),
     (r"Modellauswahl fehlgeschlagen \(Code (-?\d+)\)\.", r"Model selection failed (code \1)."),
     (r"Basalt laeuft bereits mit (.+?)\.", r"Basalt is already running with \1."),
-    (r"Basalt: Modell gewechselt auf (.+?)\.", r"Basalt: switched model to \1."),
+    (r"Unbekannte Stufe fuer das Nachdenken\.", "Unknown thinking level."),
+    (r"Basalt laeuft noch mit (.+?)\. Bitte zuerst stoppen, dann (.+?) starten\.",
+     r"Basalt is still running with \1. Please stop it first, then start \2."),
+    (r"Basalt laeuft bereits, hat aber kein Modell geladen\. Falls es gerade laedt, bitte warten, sonst zuerst stoppen und dann neu starten\.",
+     "Basalt is already running but has no model loaded. If it is still loading, please wait; otherwise stop it first, then start it again."),
     (r"Gesperrt durch Strata\.", "Locked by Strata."),
     (r"Gesperrt: Strata laeuft inzwischen\. Basalt nicht gestartet\.", "Locked: Strata is running now. Basalt was not started."),
     (r"Basalt gestartet, Modell (.+?) geladen \(PID (\d+)\)\.", r"Basalt started, model \1 loaded (PID \2)."),
     (r"Basalt laeuft \(PID (\d+)\), Modell (.+?) wird noch geladen\.", r"Basalt is running (PID \1), model \2 is still loading."),
-    (r"Basalt lauscht nach 180 s nicht auf Port 8080 \(PID (\d+)\)\. Log in (.+?) pruefen\.",
-     r"Basalt is not listening on port 8080 after 180 s (PID \1). Check the log in \2."),
+    (r"Basalt lauscht nach 180 s nicht auf Port (\d+) \(PID (\d+)\)\. Log in (.+?) pruefen\.",
+     r"Basalt is not listening on port \1 after 180 s (PID \2). Check the log in \3."),
     (r"Basalt laeuft nicht\.", "Basalt is not running."),
     (r"Basalt gestoppt \(", "Basalt stopped ("),
     (r"PID (\d+): beendet", r"PID \1: terminated"),
@@ -8667,6 +9233,18 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Open WebUI mit neuem Key neu gestartet", "Open WebUI restarted with the new key"),
     (r"Open WebUI konnte nicht neu gestartet werden", "Open WebUI could not be restarted"),
     (r"OpenCode Phone und Open WebUI liefen nicht, nichts neu gestartet", "OpenCode Phone and Open WebUI were not running, nothing restarted"),
+    # 29.12.: die spezifischen Regeln muessen vor der allgemeinen "Nicht gefunden: "-Regel stehen
+    (r"Basalt: (.+?) braucht voraussichtlich etwa (\d+) MiB VRAM, frei sind (\d+) MiB\. "
+     r"Vorschlaege zur Config vor dem Start\.",
+     r"Basalt: \1 is expected to need about \2 MiB VRAM, \3 MiB free. Config suggestions before the start."),
+    (r"Nicht gefunden: (.+?) \(Pfad 'strata_cmd' in config\.json pruefen\)\.",
+     r"Not found: \1 (check the 'strata_cmd' path in config.json)."),
+    (r"Nicht gefunden: (.+?) \(Pfad 'strata_start' in config\.json pruefen\)\.",
+     r"Not found: \1 (check the 'strata_start' path in config.json)."),
+    (r"Basalt-Updates sind in der Konfiguration ausgeschaltet \(updates\.basalt\)\.",
+     "Basalt updates are switched off in the configuration (updates.basalt)."),
+    (r"Die Basalt-Config fuer dieses Modell wurde nicht mehr gefunden\. Es wurde nichts geaendert\.",
+     "The Basalt config for this model was no longer found. Nothing was changed."),
     (r"Nicht gefunden: ", "Not found: "),
     (r"Strata laeuft bereits mit (.+?)\. OpenCode Phone und Open WebUI bleiben unveraendert\.",
      r"Strata is already running with \1. OpenCode Phone and Open WebUI stay unchanged."),
@@ -8675,11 +9253,60 @@ MSG_EN: list[tuple[str, str]] = [
      "Strata app started, but the API did not answer with a loaded model within 12 minutes. Load a model in the "
      "Strata app, then restart OpenCode Phone and Open WebUI yourself if needed."),
     (r"Strata gestartet, Modell (.+?) geladen", r"Strata started, model \1 loaded"),
-    (r"Strata-stop ausgefuehrt \(Code (-?\d+)\)\.", r"Strata stop script ran (code \1)."),
+    (r"Strata-Stopp fehlgeschlagen \(Code (-?\d+)\)\.", r"Strata stop failed (code \1)."),
+    (r"Strata laeuft noch, Modell (.+?) ist weiter geladen\.", r"Strata is still running, model \1 is still loaded."),
+    (r"Strata laeuft noch, der Stopp hat nicht gewirkt\.", "Strata is still running, the stop had no effect."),
+    (r"Strata gestoppt, Modell (.+?) entladen\.", r"Strata stopped, model \1 unloaded."),
+    (r"Strata gestoppt, es war kein Modell geladen\.", "Strata stopped, no model was loaded."),
+    (r"Strata: kein geladenes Modell gefunden, nichts zu stoppen\.", "Strata: no loaded model found, nothing to stop."),
     (r"Strata läuft – bitte zuerst beenden, dann aktualisieren\.", "Strata is running - please stop it first, then update."),
     (r"Basalt läuft – bitte zuerst beenden, dann aktualisieren\.", "Basalt is running - please stop it first, then update."),
     (r"Strata-Update abgebrochen \(Code (-?\d+)\)\.", r"Strata update aborted (code \1)."),
     (r"Strata-Update abgeschlossen\.", "Strata update finished."),
+    # 29.12. (Basalt-Update, Abschnitt 3): Ablehnung, solange ein Update laeuft; der Schritt
+    # wird als eigenes Wort aus dem Status uebersetzt (Download/Installation sind gleich).
+    (r"(Basalt|Strata)-Update läuft – bitte zuerst abwarten\.", r"\1 update is running - please wait for it to finish."),
+    (r"^Prüfung$", "Check"),
+    # 29.12. (Basalt-Update, Abschnitt 1: laden/pruefen/entpacken)
+    (r"Der Staging-Ordner existiert nicht\.", "The staging folder does not exist."),
+    (r"Der Staging-Ordner ist nicht leer\.", "The staging folder is not empty."),
+    (r"GitHub hat mit Code (\d+) geantwortet\.", r"GitHub answered with code \1."),
+    (r"Die Versionsangabe der Veroeffentlichung ist ungueltig\.", "The release version is invalid."),
+    (r"Keine Windows-Datei \(([^)]+)\) im Release gefunden\.", r"No Windows file (\1) found in the release."),
+    (r"Der Release-Eintrag hat keine gueltige SHA-256-Pruefsumme \(digest\)\.", "The release entry has no valid SHA-256 digest."),
+    (r"Die Download-URL kommt nicht von github\.com/jesdga95/basalt\.", "The download URL does not come from github.com/jesdga95/basalt."),
+    (r"Der Download ist abgebrochen \(zu gross, Netzwerkfehler oder Zeitueberschreitung\)\.", "The download was aborted (too large, network error or timeout)."),
+    (r"Dateigroesse passt nicht \((\d+) von (\d+) Byte\)\. Der Download wurde verworfen\.", r"File size does not match (\1 of \2 bytes). The download was discarded."),
+    (r"Pruefsumme passt nicht\. Der Download wurde verworfen\.", "Checksum does not match. The download was discarded."),
+    (r"Das Archiv hat zu viele Eintraege\.", "The archive has too many entries."),
+    (r"Das Archiv ist nach dem Entpacken zu gross\.", "The archive is too large after extraction."),
+    (r"Der Eintrag (.+?) im Archiv ist nicht erlaubt\. Es wurde nichts entpackt\.", r"Entry \1 in the archive is not allowed. Nothing was extracted."),
+    (r"Die Datei ist kein gueltiges Zip-Archiv\.", "The file is not a valid zip archive."),
+    (r"Das Archiv konnte nicht entpackt werden\.", "The archive could not be extracted."),
+    (r"Im Archiv wurde kein bin/basalt\.exe gefunden\.", "No bin/basalt.exe found in the archive."),
+    (r"Basalt ([\d.]+) heruntergeladen und entpackt\.", r"Basalt \1 downloaded and extracted."),
+    (r"Basalt-Update-Download fehlgeschlagen \(([^)]+)\)\.", r"Basalt update download failed (\1)."),
+    # 29.12. (Basalt-Update, Abschnitt 2: installieren/pruefen/zuruecknehmen)
+    (r"Basalt wurde nicht in basalt_root gefunden \(bin/basalt\.exe fehlt\)\. Es wurde nichts geaendert\.", "Basalt was not found in basalt_root (bin/basalt.exe missing). Nothing was changed."),
+    (r"Der neue Basalt-Ordner konnte nicht gelesen werden\. Es wurde nichts geaendert\.", "The new Basalt folder could not be read. Nothing was changed."),
+    (r"Im neuen Stand sind keine installierbaren Dateien\. Es wurde nichts geaendert\.", "The new version has no installable files. Nothing was changed."),
+    (r"Der freie Speicher konnte nicht gelesen werden\. Es wurde nichts geaendert\.", "The free disk space could not be read. Nothing was changed."),
+    (r"Nicht genug Speicher frei \((\d+) MB frei, mindestens (\d+) MB noetig\)\. Es wurde nichts geaendert\.", r"Not enough free space (\1 MB free, at least \2 MB needed). Nothing was changed."),
+    (r"uv\.lock hat sich geaendert, aber uv wurde nicht gefunden\. Es wurde nichts geaendert\.", "uv.lock changed, but uv was not found. Nothing was changed."),
+    (r"(.+?) ist im Zielordner kein Datei-Update moeglich\. Es wurde nichts geaendert\.", r"\1 cannot be updated as a file in the target folder. Nothing was changed."),
+    (r"Die Sicherung konnte nicht angelegt werden\. Es wurde nichts geaendert\.", "The backup could not be created. Nothing was changed."),
+    (r"uv sync nach dem Zuruecksetzen schlug fehl\.", "uv sync after the rollback failed."),
+    (r"Rueckgaengig gemacht\.", "Rolled back."),
+    (r"ACHTUNG: Zuruecksetzen unvollstaendig, bitte Sicherung von Hand zurueckkopieren\.", "WARNING: rollback incomplete, please copy the backup back by hand."),
+    (r"Beim Uebernehmen ist ein Fehler aufgetreten \(z\. B\. gesperrte Datei\)\.", "An error occurred while copying (e.g. a locked file)."),
+    (r"uv sync ist fehlgeschlagen \(Code (-?\d+)\)\.", r"uv sync failed (code \1)."),
+    (r"Nach dem Update hat die Basalt-Version nicht den erwarteten Stand \((.+?) statt (.+?)\)\.", r"After the update, the Basalt version is not the expected one (\1 instead of \2)."),
+    (r"basalt\.exe --help endete mit Code (-?\d+)\.", r"basalt.exe --help ended with code \1."),
+    (r"Unerwarteter Fehler beim Update \(([^)]+)\)\.", r"Unexpected error during the update (\1)."),
+    (r"Basalt-Update-Installation fehlgeschlagen \(([^)]+)\)\.", r"Basalt update installation failed (\1)."),
+    (r"Basalt ([\d.]+) installiert\.", r"Basalt \1 installed."),
+    # allgemein: Pfad-Angabe der Sicherung (nach den "Gespeichert. Sicherung:"-Eintraegen oben)
+    (r"Sicherung: (.+)\.", r"Backup: \1."),
     (r"Unbekannte Strata-Option: (\S+)", r"Unknown Strata option: \1"),
     (r"Unbekannte Config-Aenderung: (\S+)", r"Unknown config change: \1"),
     (r"Vision darf nur auf off gesetzt werden\.", "Vision can only be set to off."),
@@ -8775,6 +9402,9 @@ MSG_EN: list[tuple[str, str]] = [
     (r"^(.+?): Skript nicht gefunden: (\S+) \(erwartet in (.+?)\)\. Vorlage: templates/(\w+)/ aus dem locAIdash-Ordner dorthin kopieren \(siehe AGENTS\.md\)\.",
      r"\1: script not found: \2 (expected in \3). Template: copy templates/\4/ from the locAIdash folder there (see AGENTS.md)."),
     (r"(\S+) lauscht nach (\d+) s nicht auf Port (\d+)\.", r"\1 is not listening on port \3 after \2 s."),
+    (r"Basalt läuft außerhalb von locAIdash\. Es wurde nichts beendet\.",
+     "Basalt is running outside of locAIdash. Nothing was stopped."),
+    (r"Basalt läuft außerhalb von locAIdash weiter\.", "Basalt outside of locAIdash keeps running."),
     (r"Basalt: basalt\.exe nicht gefunden: (.+?)\. basalt_root in config\.json pruefen \(siehe AGENTS\.md\)\.",
      r"Basalt: basalt.exe not found: \1. Check basalt_root in config.json (see AGENTS.md)."),
     (r"Basalt: Hilfsskript basalt-model\.py nicht gefunden: (.+?)\. Es gehoert nicht zu locAIdash und muss im basalt_root liegen \(siehe AGENTS\.md\)\.",
@@ -9582,6 +10212,8 @@ T = {
         "set_ex_hint": "Aus: Vor dem Laden wird keine andere Engine gestoppt oder entladen; mehrere Engines können gleichzeitig Modelle halten. Die VRAM-Prüfung warnt dann nur. Nur für Rechner mit genug VRAM. Admins können die Sperre auch auf dem Hauptbildschirm und am Phone umschalten.",
         "set_upd_t": "Update-Prüfung", "set_upd_on": "Prüfen, ob neue Versionen verfügbar sind",
         "set_upd_hint": "Beim Start wird GitHub einmal nach neuen Basalt- und Strata-Versionen gefragt. Kommt kein Ergebnis durch (z. B. kein Netz), erscheint nichts. Die Prüfung läuft im Hintergrund und verändert nichts.",
+        "set_upd_basalt": "Basalt-Update anbieten",
+        "set_upd_basalt_hint": "Aus: keine Basalt-Update-Prüfung und kein Basalt-Update-Knopf; die installierte Version bleibt sichtbar. Das verbirgt nur die Update-Funktion – es macht locAIdash nicht kompatibel mit der Basalt-Desktop-App.",
         "pair_on_pc": "Du bist am PC? Öffne {scheme}://127.0.0.1:{port}, dort brauchst du keinen Code.",
         "set_ex_off_c": "Sperre wirklich ausschalten? Mehrere Modelle gleichzeitig können den VRAM überlaufen lassen.",
         "set_hide_t": "Bereiche", "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Die linke Leiste mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
@@ -9632,6 +10264,8 @@ T = {
         "set_ex_hint": "Off: no other engine is stopped or unloaded before a load; several engines can hold models at the same time. The VRAM check then only warns. Only for machines with enough VRAM. Admins can also switch the lock on the home screen and from a phone.",
         "set_upd_t": "Update check", "set_upd_on": "Check whether new versions are available",
         "set_upd_hint": "At start, GitHub is asked once for new Basalt and Strata versions. If no result comes through (e.g. no network), nothing is shown. The check runs in the background and changes nothing.",
+        "set_upd_basalt": "Offer Basalt update",
+        "set_upd_basalt_hint": "Off: no Basalt update check and no Basalt update button; the installed version stays visible. This only hides the update function – it does not make locAIdash compatible with the Basalt desktop app.",
         "pair_on_pc": "You're on the PC? Open {scheme}://127.0.0.1:{port} — you don't need a code there.",
         "set_ex_off_c": "Really switch the lock off? Several models at once can overflow the VRAM.",
         "set_hide_t": "Areas", "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The left rail with model, speed and AI Full Stop, and the messages, always stay visible.",
@@ -9925,7 +10559,9 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             + f'<div class="card"><h2>{t["set_ex_t"]}</h2><label class="chk"><input type="checkbox" id="excl">'
             + f' {t["set_ex_on"]}</label><p>{t["set_ex_hint"]}</p></div>'
             + f'<div class="card"><h2>{t["set_upd_t"]}</h2><label class="chk"><input type="checkbox" id="updChk">'
-            + f' {t["set_upd_on"]}</label><p>{t["set_upd_hint"]}</p></div>'
+            + f' {t["set_upd_on"]}</label><p>{t["set_upd_hint"]}</p>'
+            + f'<label class="chk"><input type="checkbox" id="updBasaltChk">'
+            + f' {t["set_upd_basalt"]}</label><p>{t["set_upd_basalt_hint"]}</p></div>'
             + f'<div class="card"><h2>{t["set_hide_t"]}</h2><p>{t["set_hide_hint"]}</p><div id="hidebox"></div></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
@@ -9940,7 +10576,9 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "try{var j=await post('/api/sources/exclusive',{exclusive:v});msg(j.message,j.ok);if(!j.ok)x.checked=!v;}catch(e){x.checked=!v;msg('error');}});"
               "document.getElementById('updChk').addEventListener('change',async function(){var c=this;"
               "try{var j=await post('/api/updates/toggle',{enabled:c.checked});msg(j.message,j.ok);if(!j.ok)c.checked=!c.checked;}catch(e){c.checked=!c.checked;msg('error');}});"
-              "fetch('/api/updates',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){var c=document.getElementById('updChk');if(c)c.checked=!!j.enabled;}).catch(function(){});"
+              "document.getElementById('updBasaltChk').addEventListener('change',async function(){var c=this;"
+              "try{var j=await post('/api/updates/toggle',{basalt:c.checked});msg(j.message,j.ok);if(!j.ok)c.checked=!c.checked;}catch(e){c.checked=!c.checked;msg('error');}});"
+              "fetch('/api/updates',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){var c=document.getElementById('updChk');if(c)c.checked=!!j.enabled;var b=document.getElementById('updBasaltChk');if(b)b.checked=j.basalt!==false;}).catch(function(){});"
               "var HT=[['steuerung','set_hide_steuerung'],['chat','set_hide_chat'],['history','set_hide_history']];"
               "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
               "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
@@ -12106,7 +12744,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "docs": rag_docs_list()})
         elif path == "/api/status":
             fresh = "fresh=1" in (urlsplit(self.path).query or "")
-            self.send_json(200, status_payload(2.0 if fresh else 8.0))
+            p = status_payload(2.0 if fresh else 8.0)
+            ur = p.get("update_running") or {}
+            if ur.get("step"):   # 29.12.: Schritt ist serverseitig deutsch; Kopie, der Cache bleibt
+                p = dict(p)
+                p["update_running"] = {**ur, "step": tr(ur["step"], lang)}
+            self.send_json(200, p)
         elif path == "/api/logs":
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False})

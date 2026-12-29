@@ -50,7 +50,8 @@
     "odysseus_project": "odysseus"
   },
   "updates": {
-    "enabled": true
+    "enabled": true,
+    "basalt": true
   },
   "vram_warn_mib": 2048,
   "session_hours": 12,

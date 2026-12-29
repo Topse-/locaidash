@@ -58,7 +58,10 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
   Release-Metadaten für Basalt und Strata ab; dort werden keine Chat-, Bibliotheks-,
   Geräte- oder Einstellungsdaten gesendet. Der Strata-Knopf „Aktualisieren" startet
   `strata update` von Strata selbst und lädt die neue Version aus dem Internet herunter;
-  das optionale Strata-Startskript kann außerdem ein fehlendes Modell laden
+  der Basalt-Knopf „Aktualisieren“ lädt das offizielle Windows-Archiv der GitHub-
+  Veröffentlichung herunter (Größe und SHA-256-Prüfsumme werden geprüft) und kann
+  danach `uv sync` laufen lassen, das Python-Pakete von PyPI lädt; das optionale
+  Strata-Startskript kann außerdem ein fehlendes Modell laden
   (`strata launch --yes`). Die Seite selbst lädt keine Schriften, Skripte
   oder Bilder aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI) werden
   nur geöffnet, wenn du sie antippst.
@@ -83,7 +86,7 @@ Das Desktop-Dashboard mit dem Tab *Steuerung*: Engine-Sperre, Modellwahl und
 Dienste. Die linke Spalte (Ringe, aktuelles Modell, laufende Dienste,
 System-Block) bleibt auf jedem Tab sichtbar, ebenso die Meldungsleiste ganz
 unten. AI Full Stop und die Energie-Aktionen sieht nur der Admin; die Sicherung
-sitzt im ⚙-Menü, mit einem optionalen Eintrag (`backup.restore_script`), der dein
+sitzt im ⚙-Menü, mit einem optionalen, experimentellen Eintrag (`backup.restore_script`), der dein
 eigenes Wiederherstellungsskript nur direkt am PC öffnet. Die Oberfläche ist
 zweisprachig, umgeschaltet wird im ⚙-Menü.
 Die Screenshots zeigen die echte Oberfläche auf Englisch mit Beispieldaten, im

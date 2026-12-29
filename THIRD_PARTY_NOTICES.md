@@ -33,7 +33,18 @@ user triggers them:
 3. **Strata update** (Strata card *Update* button, admin only, `strata_update`):
    runs Strata's own `strata update` for Engine and Control, which downloads
    the new version from the internet; refused while Strata or Basalt is running.
-4. **Strata model download** (optional start script `templates/strata/Strata-start.ps1`):
+4. **Basalt update** (Basalt card *Update* button, admin only, `basalt_update`):
+   only when the admin confirms it, reads the latest release metadata from
+   `api.github.com/repos/jesdga95/basalt` and downloads the official Windows
+   x64 release archive from `github.com/jesdga95/basalt` (size and SHA-256
+   checksum are checked) into a fresh staging folder that is removed
+   afterwards. The archive is only unpacked into the user's own Basalt
+   installation (`basalt_root`, with a backup of every overwritten file);
+   locAIdash does not redistribute Basalt. Basalt is MIT licensed (Copyright
+   (c) 2026 Jesús Gulfo). If `uv.lock` changed, the update runs `uv sync`,
+   which may download Python packages from PyPI into the Basalt `.venv`;
+   refused while Basalt or Strata runs or while another update runs.
+5. **Strata model download** (optional start script `templates/strata/Strata-start.ps1`):
    launches Strata with `strata launch --yes`, which lets Strata download a
    missing model from the internet; the dashboard's start button warns about it.
 

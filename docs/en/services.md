@@ -22,6 +22,8 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   models that need their own flags live in separate `basalt_config.<name>.json`
   files, and the Basalt light tells the states apart — “Active” (model loaded),
   “loading …” and “Server running, no model loaded”.
+  Basalt Desktop is not supported yet: locAIdash only stops the Basalt from its
+  own `basalt_root` and otherwise shows that Basalt runs outside of locAIdash.
 - **Strata**: shows the model Strata is currently serving (read-only) and
   starts the Strata app. Without extra setup the model is chosen in the Strata
   app itself. Optionally you can configure a start script (`paths.strata_start`):
@@ -71,9 +73,10 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   suggestion dialog can offer safe configuration changes before the start.
   A model that is already loaded is shown green as *running now*; the estimate
   does not turn it red. A Basalt model that ran here before is also shown green
-  (*ran before*), since Basalt can offload parts to RAM; loaded Basalt model
-  files are remembered locally in `data/basalt-ran.json`. *Ran before* comes
-  from real Strata launch files. With
+  (*ran before*), since Basalt can offload parts to RAM; that is remembered
+  locally in `data/basalt-ran.json`. For Strata models *ran before* means
+  something else: it comes from real Strata launch files (the launch folder,
+  `paths.strata_launch`), not from this local file. With
   the exclusive lock on,
   Strata is marked *Locked* while Basalt is running; estimates above available
   VRAM are marked red as well.
@@ -82,12 +85,43 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Basalt currently holds.
 - **Engine updates**: at startup, with `updates.enabled` (default `true`), the
   dashboard reads the local versions and checks GitHub release metadata for
-  Basalt and Strata. Errors are silent. Basalt offers its release page. Strata
-  offers an update button that runs `strata update` after confirmation and
-  refuses to update while Strata or Basalt is running. It updates Engine and
-  Control; the desktop app is updated separately in the Strata app. The
-  asterisk opens this explanation. Admins can switch the check off on the
-  *Sources* page (`/settings`, switch *Update check*).
+  Basalt and Strata. Errors are silent. Strata offers an update button that
+  runs `strata update` after confirmation and refuses to update while Strata or
+  Basalt is running. It updates Engine and Control; the desktop app is updated
+  separately in the Strata app. The asterisk opens this explanation. When the
+  installed Control version already matches the release but a newer desktop
+  app is available, the row only shows the note *Engine up to date · Desktop app: update
+  to v… in the Strata app* (no button); the Control version is read from
+  `%LOCALAPPDATA%\Strata\components\control` and the newest one from the
+  already-fetched release JSON (no extra request). Admins can
+  switch the check off on the *Sources* page (`/settings`, switch *Update
+  check*); `updates.basalt` (default `true`) switches off only the Basalt
+  part: no GitHub request, no Basalt button, the installed version stays
+  visible. This only hides the update function – it does not make locAIdash
+  compatible with the Basalt desktop app.
+- **Update Basalt (admin only)**: next to the release-page button, the Basalt
+  row offers an *Update* button; after a confirmation the run starts. It
+  downloads the official Windows x64 archive of the latest release from GitHub
+  (`jesdga95/basalt`), checks its size and SHA-256 checksum and extracts it
+  into a fresh staging folder that is removed afterwards. Before anything is
+  copied, locAIdash backs up every overwritten file in `basalt_root` under
+  `backup-v<old>-<time>`; configurations (`basalt_config*.json`), models
+  (`models/`), `basalt-model.py`, `last-model.txt`, `.venv`, `cuda-libs` and
+  `backup-*` folders are never overwritten. If `uv.lock` changed, `uv sync`
+  runs afterwards (it may download Python packages from PyPI; without `uv` the
+  update is refused up front). Finally locAIdash checks the installed version
+  and `basalt.exe --help` (no model is loaded); if anything fails after that,
+  all backed-up files are restored. The update is refused while Basalt or
+  Strata runs or while another update runs, and immediately when
+  `updates.basalt` is switched off in the configuration. *Limits*: the SHA-256 checksum
+  comes from the same GitHub release — a compromised GitHub account would pass
+  the check, because the release signature is not verified. Basalt Desktop is
+  not updated: only locAIdash's own `basalt_root` is updated.
+- **"Update running" display**: while an update started in locAIdash runs, the
+  affected engine row shows "Update running …" with the current step (download,
+  installation, check) instead of the buttons; the start buttons of both
+  engines are disabled while status polling keeps working. Only one update runs
+  at a time. Updates started outside locAIdash are not shown.
 
 ## Services
 

@@ -38,7 +38,22 @@ MODELS_DIR = ROOT / "models"
 CONFIG = ROOT / "basalt_config.json"
 LAST_FILE = ROOT / "last-model.txt"
 OPENCODE_JSONC = Path(os.path.expandvars(r"%USERPROFILE%\.config\opencode\opencode.jsonc"))
-BASE = "http://127.0.0.1:8080"
+def _env_port() -> int:
+    """Basalt server port. locAIdash sets LOCAIDASH_BASALT_PORT (decimal integer
+    1..65535); missing, empty or invalid falls back to 8080, never raises."""
+    raw = str(os.environ.get("LOCAIDASH_BASALT_PORT") or "").strip()
+    if raw.isdigit():
+        try:
+            port = int(raw)
+        except ValueError:      # absurdly long digit string (int conversion limit)
+            port = 0
+        if 1 <= port <= 65535:
+            return port
+    return 8080
+
+
+PORT = _env_port()
+BASE = f"http://127.0.0.1:{PORT}"
 DEFAULT_CTX = 32768
 DEFAULT_OUT = 8192
 # Values a new entry in the config gets when a model file is registered:
@@ -214,7 +229,7 @@ def load_config(path: Path | None = None) -> dict:
             "version": 2,
             "models": [],
             "engine": {"vram-reserve-mib": 700},
-            "server": {"host": "127.0.0.1", "port": 8080},
+            "server": {"host": "127.0.0.1", "port": PORT},
         }
     return json.loads(path.read_text(encoding="utf-8"))
 

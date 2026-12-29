@@ -164,6 +164,8 @@ body.chat-full .foot{display:none}
 .msg-row.ok i{background:var(--green)}
 .msg-row.run i{background:var(--amber);animation:pulse 1.6s ease-in-out infinite}
 .msg-row.err i{background:var(--red)}.msg-row.err span{color:#ff8fa0}
+.msg-row .msg-track{flex:0 1 140px;min-width:48px;height:6px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;align-self:center}
+.msg-row .msg-fill{display:block;height:100%;width:0;border-radius:99px;background:rgba(var(--amber-rgb),.6);transition:width .6s}
 .msg-clear{flex:none;width:40px;color:var(--muted);font-size:15px}
 .msg-clear:hover{color:var(--text)}
 .tabs{display:flex;gap:8px;margin:10px 0 16px;overflow-x:auto;scrollbar-width:none}
@@ -805,10 +807,11 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       <!-- Sperre-Anzeige (16.12.): aus der Uebersicht hierher gezogen; sichtbar nur, solange die Sperre greift -->
       <div class="lock" id="lockBar" hidden><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
       <div class="engine" id="engBasalt">
-        <!-- Update-Hinweis (27.12., klein in der Engine-Zeile): nur sichtbar wenn eine neuere Version vorliegt; Basalt aktualisiert sich nicht selbst -->
-        <div class="engine-h"><h3>Basalt</h3><span class="ver" id="basaltVer"></span><span class="upd-row" id="basaltUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <button class="btn sm" type="button" id="basaltUpdBtn" data-i18n="upd_open">Release-Seite öffnen</button></span><span class="pill" id="pBasalt">–</span></div>
+        <!-- Update-Hinweis (27.12., 29.12.): Knopf installiert das neueste Release (mit Sicherung),
+             die Release-Seite bleibt als Info-Knopf daneben -->
+        <div class="engine-h"><h3>Basalt</h3><span class="ver" id="basaltVer"></span><span class="upd-row" id="basaltUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <button class="btn sm" type="button" id="basaltUpdBtn" data-i18n="upd_open">Release-Seite öffnen</button> <button class="btn sm btn-green" type="button" id="basaltUpdateBtn" data-act="basalt_update" data-confirm="c_upd_basalt" data-i18n="upd_do">Aktualisieren</button> <span id="basaltUpdBusy" hidden></span></span><span class="pill" id="pBasalt">–</span></div>
         <div class="emodel" id="bActive" hidden>–</div>
-        <select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
+        <div id="basaltExt" data-i18n="basalt_ext" hidden>Basalt läuft außerhalb von locAIdash</div><select class="model-sel" id="bmodel" aria-label="Basalt model"></select>
         <div class="settings" id="basaltSettings"></div>
         <div class="rec" id="bRec"></div>
         <div class="btn-row">
@@ -820,7 +823,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       <div class="engine" id="engStrata">
         <!-- Update-Hinweis (27.12.): Knopf fuehrt "strata update" fuer Engine + Control aus.
              Das * erklärt, dass die Desktop-App separat in der Strata-App aktualisiert wird. -->
-        <div class="engine-h"><h3>Strata</h3><span class="ver" id="strataVer"></span><span class="upd-row" id="strataUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <button class="upd-info" type="button" id="strataUpdInfo" data-i18n-title="upd_strata_info_btn" title="Hinweis zur Desktop-App" aria-label="Hinweis zur Desktop-App">*</button> <button class="btn sm btn-green" type="button" id="strataUpdBtn" data-act="strata_update" data-confirm="c_upd_strata" data-i18n="upd_do">Aktualisieren</button> <span id="strataUpdBusy" hidden></span></span><span class="pill" id="pStrata">–</span></div>
+        <div class="engine-h"><h3>Strata</h3><span class="ver" id="strataVer"></span><span class="upd-row" id="strataUpd" hidden><span data-i18n="upd_avail">Update verfügbar</span> <span class="upd-tag" data-upd-tag></span> <span class="hint" id="strataUpdNote" hidden></span> <button class="upd-info" type="button" id="strataUpdInfo" data-i18n-title="upd_strata_info_btn" title="Hinweis zur Desktop-App" aria-label="Hinweis zur Desktop-App">*</button> <button class="btn sm btn-green" type="button" id="strataUpdBtn" data-act="strata_update" data-confirm="c_upd_strata" data-i18n="upd_do">Aktualisieren</button> <span id="strataUpdBusy" hidden></span></span><span class="pill" id="pStrata">–</span></div>
         <div class="emodel" id="sModel">–</div>
         <!-- Modellauswahl fuer Strata: sichtbar nur mit konfiguriertem Startskript (paths.strata_start);
              die Eintraege kommen aus config.json (strata_models), siehe renderStrataSel(). -->
@@ -1371,7 +1374,7 @@ const I18N = {
   
   standby:"Standby",sd_delay:"in 30 s",power_fold:"Standby, Neustart, Herunterfahren",msg_title:"Meldungen",gpu_live:"GPU-Last live",chip_rag_only:"Nur Bibliothek",chip_quellen:"Quellenangabe",msg_clear:"Meldungen leeren",msg_none:"Keine Meldungen",msg_back:"Verbindung wieder da.",reboot:"Neustart",shutdown:"Herunterfahren",logs:"Protokoll",load:"Laden",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
-  no_model:"Kein Modell geladen",server_idle:"Server läuft, kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",
+  no_model:"Kein Modell geladen",server_idle:"Server läuft, kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",basalt_ext:"Basalt läuft außerhalb von locAIdash",
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
   strata_pick_hint:"Modell wählen und Starten klicken",strata_no_models:"Keine Modelle konfiguriert (config.json: strata_models)",
   vram_warn:"Noch {u} von {t} GB belegt. Prüfe, ob ein Prozess hängt, bevor du spielst.",
@@ -1408,7 +1411,7 @@ const I18N = {
   bk_last:"Letzte Sicherung: {a} · {r}",bk_last_a:"Letzte Sicherung: {a}",bk_run:"Zuletzt von hier gestartet: {s} → {r}",bk_nocfg:"Kein Sicherungsskript konfiguriert.",
   bk_clean:"nichts fehlgeschlagen",bk_unknown:"Ergebnis unbekannt",bk_min:" · {m} min",
   bk_old:"Die letzte Sicherung ist {n} Tage alt.",bk_alt:"{n} Tage alt",bk_fails:"Fehler aus dem Protokoll:",
-  bk_pct:"{p} %",bk_prog:"{d} von {t} GB · {l} · seit {m} Min.",bk_prog_nl:"{d} von {t} GB · seit {m} Min.",
+  bk_live:"Sicherung läuft",bk_pct:"{p} %",bk_prog:"{d} von {t} GB · {l} · seit {m} Min.",bk_prog_nl:"{d} von {t} GB · seit {m} Min.",
   bk_done_ok:"Sicherung fertig, ohne Fehler",bk_done_err:"Sicherung fertig: {n} Fehler",
   c_backup:"Sicherung jetzt starten? Das kopiert Konfiguration und Modelle auf das Sicherungslaufwerk und kann lange dauern.",
   bk_dlg_t:"Was soll gesichert werden?",
@@ -1423,13 +1426,15 @@ const I18N = {
   bk_item_config:"Einstellungen und Schlüssel",bk_item_projekte:"Projekte",bk_item_owui:"Open WebUI",bk_item_tools:"Werkzeuge und Verknüpfungen",bk_item_wsl:"WSL komplett",
   bk_new:"neu",bk_sum:"Summe: {s} GB · frei: {f} GB",bk_sum_nf:"Summe: {s} GB",bk_miss:"Nicht dabei: {l}",
   bk_restore_btn:"Aus Sicherung wiederherstellen",bk_res_t:"Aus Sicherung wiederherstellen",
-  bk_res_d:"Das Wiederherstellungsfenster öffnet sich auf diesem PC. Das Skript fragt selbst nach den Teilen, der Bestätigung und dem Passwort.",
+  bk_res_d:"Experimentell: Das echte Wiederherstellen ist noch nicht getestet. Lege vorher eine eigene Kopie deiner Daten an. Das Wiederherstellungsfenster öffnet sich auf diesem PC. Das Skript fragt selbst nach den Teilen, der Bestätigung und dem Passwort.",
   bk_res_c1:"Das Fenster öffnet sich auf dem PC.",bk_res_c2:"Es wird nichts gelöscht – alte Dateien werden zuerst kopiert.",
   bk_res_c3:"Für die Wiederherstellung der Einstellungen: Strata, OpenCode und Basalt schließen und locAIdash stoppen, wenn das Fenster danach fragt.",
   bk_res_c4:"Das Passwort kommt auf einem neuen PC aus dem Passwort-Manager.",bk_res_c5:"Anschließend die Programme starten und prüfen.",
   bk_res_dry:"Probelauf",bk_res_go:"Wiederherstellen",
   dlg_cancel:"Abbrechen",
-  set_t:"Modell-Einstellungen",set_ctx_choice:"Kleiner = weniger VRAM",set_unchanged:"unverändert",set_perm:"Änderungen gelten dauerhaft (Basalt-Datei).",set_once:"Gilt nur für den jeweiligen Start. Deine Wahl wird auf diesem Gerät gemerkt.",set_remembered:"{n} gemerkt",set_measured:"Beim letzten Start belegt: etwa {g} GB VRAM",set_reset:"Ursprüngliche Werte",set_reset_c:"Ursprüngliche Werte für dieses Modell wiederherstellen?",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt läuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
+  set_t:"Modell-Einstellungen",set_ctx_choice:"Kleiner = weniger VRAM",set_unchanged:"unverändert",set_perm:"Änderungen gelten dauerhaft (Basalt-Datei).",set_once:"Gilt nur für den jeweiligen Start. Deine Wahl wird auf diesem Gerät gemerkt.",set_remembered:"{n} gemerkt",set_measured:"Beim letzten Start belegt: etwa {g} GB VRAM",set_reset:"Ursprüngliche Werte",set_reset_c:"Ursprüngliche Werte für dieses Modell wiederherstellen?",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt läuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",upd_engine_app:"Engine aktuell · Desktop-App: v{v} in der Strata-App aktualisieren",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_running:"Update läuft",c_upd_basalt:"Basalt jetzt aktualisieren? Es wird vorher eine Sicherung angelegt. Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
+  "set_reasoning-effort":"Nachdenken",set_effort_choice:"Weniger = schneller, oft ungenauer",set_default:"Standard: {v}",set_default_o:"{v} (Standard)",
+  eff_none:"aus",eff_low:"niedrig",eff_medium:"mittel",eff_high:"hoch",eff_xhigh:"sehr hoch",eff_max:"maximal",
   set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
@@ -1534,7 +1539,7 @@ const I18N = {
   
   standby:"Sleep",sd_delay:"in 30 s",power_fold:"Sleep, restart, shut down",msg_title:"Messages",gpu_live:"GPU load, live",chip_rag_only:"Library only",chip_quellen:"Citations",msg_clear:"Clear messages",msg_none:"No messages",msg_back:"Connection restored.",reboot:"Restart",shutdown:"Shut down",logs:"Logs",load:"Load",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
-  no_model:"No model loaded",server_idle:"Server running, no model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",
+  no_model:"No model loaded",server_idle:"Server running, no model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",basalt_ext:"Basalt is running outside of locAIdash",
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
   strata_pick_hint:"Pick a model and click Start",strata_no_models:"No models configured (config.json: strata_models)",
   vram_warn:"Still {u} of {t} GB in use. Check for a stuck process before gaming.",
@@ -1571,7 +1576,7 @@ const I18N = {
   bk_last:"Last backup: {a} · {r}",bk_last_a:"Last backup: {a}",bk_run:"Last started from here: {s} → {r}",bk_nocfg:"No backup script configured.",
   bk_clean:"nothing failed",bk_unknown:"result unknown",bk_min:" · {m} min",
   bk_old:"The last backup is {n} days old.",bk_alt:"{n} d old",bk_fails:"Errors from the protocol:",
-  bk_pct:"{p} %",bk_prog:"{d} of {t} GB · {l} · {m} min in",bk_prog_nl:"{d} of {t} GB · {m} min in",
+  bk_live:"Backup running",bk_pct:"{p} %",bk_prog:"{d} of {t} GB · {l} · {m} min in",bk_prog_nl:"{d} of {t} GB · {m} min in",
   bk_done_ok:"Backup done, no errors",bk_done_err:"Backup done: {n} errors",
   c_backup:"Start the backup now? It copies configuration and models to the backup drive and can take a long time.",
   bk_dlg_t:"What should be backed up?",
@@ -1586,13 +1591,15 @@ const I18N = {
   bk_item_config:"Settings and keys",bk_item_projekte:"Projects",bk_item_owui:"Open WebUI",bk_item_tools:"Tools and shortcuts",bk_item_wsl:"WSL (complete)",
   bk_new:"new",bk_sum:"Total: {s} GB · free: {f} GB",bk_sum_nf:"Total: {s} GB",bk_miss:"Not included: {l}",
   bk_restore_btn:"Restore from backup",bk_res_t:"Restore from backup",
-  bk_res_d:"The restore window opens on this PC. The script asks for the parts, the confirmation and the password itself.",
+  bk_res_d:"Experimental: a real restore is untested. Keep a separate copy of your data first. The restore window opens on this PC. The script asks for the parts, the confirmation and the password itself.",
   bk_res_c1:"The window opens on the PC.",bk_res_c2:"Nothing is deleted – old files are copied first.",
   bk_res_c3:"To restore settings: close Strata, OpenCode and Basalt and stop locAIdash when the window asks.",
   bk_res_c4:"On a new PC the password comes from the password manager.",bk_res_c5:"Afterwards start the programs and check them.",
   bk_res_dry:"Dry run",bk_res_go:"Restore",
   dlg_cancel:"Cancel",
-  set_t:"Model settings",set_ctx_choice:"Smaller = less VRAM",set_unchanged:"unchanged",set_perm:"Changes are permanent (Basalt file).",set_once:"Applies to that start only. Your choice is remembered on this device.",set_remembered:"{n} remembered",set_measured:"Used at the last start: about {g} GB VRAM",set_reset:"Original values",set_reset_c:"Restore the original values for this model?",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",c_upd_strata:"Update Strata now? This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
+  set_t:"Model settings",set_ctx_choice:"Smaller = less VRAM",set_unchanged:"unchanged",set_perm:"Changes are permanent (Basalt file).",set_once:"Applies to that start only. Your choice is remembered on this device.",set_remembered:"{n} remembered",set_measured:"Used at the last start: about {g} GB VRAM",set_reset:"Original values",set_reset_c:"Restore the original values for this model?",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",upd_engine_app:"Engine up to date · Desktop app: update to v{v} in the Strata app",c_upd_strata:"Update Strata now? This may take a while.",upd_running:"Update running",c_upd_basalt:"Update Basalt now? A backup is made first. This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
+  "set_reasoning-effort":"Thinking",set_effort_choice:"Less = faster, often less accurate",set_default:"default: {v}",set_default_o:"{v} (default)",
+  eff_none:"off",eff_low:"low",eff_medium:"medium",eff_high:"high",eff_xhigh:"very high",eff_max:"maximum",
   set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
   set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
@@ -1728,6 +1735,20 @@ async function api(path, body){
 // ein Zwischenstand und wird von der naechsten Meldung ersetzt; Wiederholungen werden gezaehlt.
 const MSG_MAX = 50;
 let uiMsgs = [];
+// Laufende Sicherung (29.12.): eine feste Zeile ganz oben in der Leiste. Sie wird an Ort und
+// Stelle aktualisiert (kein Neuaufbau, Scrollposition bleibt) und zaehlt nicht als Meldung.
+let msgLive = null;   // null oder {text, pct}
+function msgLiveSet(v){
+  const had = !!msgLive; msgLive = v;
+  if (had !== !!v) msgRender(); else if (v) msgLiveFill($("msgLive"));
+}
+function msgLiveFill(row){
+  row.querySelector("time").textContent = msgTime(new Date());
+  row.querySelector("span").textContent = msgLive.text;
+  row.querySelector(".msg-track").hidden = msgLive.pct == null;
+  row.querySelector(".msg-fill").style.width = (msgLive.pct || 0) + "%";
+}
+function msgTime(d){ return d.toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", {hour: "2-digit", minute: "2-digit"}); }
 function msg(text, ok){
   uiMsgs = uiMsgs.filter(m => m.kind !== "run");
   if (text) {
@@ -1741,11 +1762,19 @@ function msg(text, ok){
 function msgRender(){
   const box = $("msg"); box.textContent = "";
   $("msgClear").hidden = !uiMsgs.length;
-  if (!uiMsgs.length) { box.textContent = t("msg_none"); return; }
+  if (msgLive) {
+    const row = document.createElement("div"); row.className = "msg-row run"; row.id = "msgLive";
+    row.setAttribute("aria-live", "off");   // sonst liest ein Screenreader jeden Zwischenstand vor
+    const track = document.createElement("b"), fill = document.createElement("b");
+    track.className = "msg-track"; fill.className = "msg-fill"; track.appendChild(fill);
+    row.append(document.createElement("time"), document.createElement("i"), document.createElement("span"), track);
+    msgLiveFill(row); box.appendChild(row);
+  }
+  if (!uiMsgs.length) { if (!msgLive) box.textContent = t("msg_none"); return; }
   uiMsgs.forEach(m => {
     const row = document.createElement("div"); row.className = "msg-row " + m.kind;
     const tm = document.createElement("time");
-    tm.textContent = m.at.toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", {hour: "2-digit", minute: "2-digit"});
+    tm.textContent = msgTime(m.at);
     const tx = document.createElement("span"); tx.textContent = m.text + (m.n > 1 ? " (" + m.n + "×)" : "");
     row.append(tm, document.createElement("i"), tx); box.appendChild(row);
   });
@@ -1843,20 +1872,55 @@ function renderS(s){
   $("lockState").textContent = !ex ? t("lock_off") : lk.basalt_holds ? t("basalt_holds") : lk.strata_holds ? t("strata_holds") : t("both_free");
   $("lockBar").hidden = !ex || !(lk.basalt_holds || lk.strata_holds);   // nur, solange die Sperre wirklich greift (26.12.)
   // Basalt/Strata: "Starten" wechselt dort auch das Modell, deshalb nur bei Strata ohne Auswahl ausblenden
+  $("basaltExt").hidden = !b.external;
   setRun("engBasalt", !b.up && !lk.basalt_holds ? "off" : "mid");
   setRun("engStrata", !st.up && !lk.strata_holds ? "off" : st.model && $("smodel").hidden ? "on" : "mid");
-  // Update-Knopf nur wenn keine Engine laeuft (27.12.): sonst Hinweis statt Knopf; der Server sichert dasselbe ab.
-  const uBtn = $("strataUpdBtn"), uBusy = $("strataUpdBusy");
-  if (uBtn && uBusy) {
-    const busy = st.up ? t("upd_busy") : b.up ? t("upd_busy_b") : "";
-    uBusy.textContent = busy;
-    uBtn.hidden = !!busy; uBusy.hidden = !busy;
+  // Update-Knoepfe nur wenn keine Engine laeuft und kein Update laeuft (27.12./29.12.):
+  // sonst Hinweis statt Knopf; der Server sichert dasselbe ab. Laedt gerade ein Update,
+  // zeigt die betroffene Zeile nur "Update laeuft – Schritt" und bleibt sichtbar (auch
+  // ohne Update-Flag); die Knopf der anderen Engine bleibt verborgen (Ablehnung vom Server).
+  const ur = s.update_running || {};
+  const urEng = ur.engine || "";
+  const updHint = st.up ? t("upd_busy") : b.up ? t("upd_busy_b") : "";
+  function updRow(rowId, btnId, busyId, eid) {
+    const row = $(rowId), btn = $(btnId), busy = $(busyId);
+    if (!row || !busy) return;
+    const kids = Array.from(row.children);
+    const info = (((UPD || {}).engines) || {})[eid] || null;
+    const mode = eid === "strata" ? updDecide(info)
+      : (UPD && UPD.basalt === false ? "hide" : (info && info.update ? "control" : "hide"));
+    if (urEng === eid) {
+      row.hidden = false;                       // laufendes Update siegt ueber alles
+      busy.textContent = t("upd_running") + (ur.step ? " – " + ur.step : "");
+      busy.hidden = false;
+      kids.forEach(x => { if (x !== busy) x.hidden = true; });
+    } else if (mode === "app") {
+      // 29.12.: nur Text + * -Knopf; kein Update-Knopf, kein Stopp-Hinweis
+      row.hidden = false;
+      const note = $("strataUpdNote");
+      if (note) { note.textContent = t("upd_engine_app", {v: (info || {}).latest || ""}); }
+      kids.forEach(x => { x.hidden = !(x === note || x.id === "strataUpdInfo"); });
+      if (btn) btn.hidden = true;
+    } else {
+      row.hidden = mode === "hide";
+      kids.forEach(x => { x.hidden = false; });
+      const lbl = row.querySelector("[data-i18n='upd_avail']");
+      if (lbl) lbl.hidden = false;
+      const note = eid === "strata" ? $("strataUpdNote") : null;
+      if (note) note.hidden = true;
+      busy.textContent = updHint;
+      busy.hidden = !updHint;
+      if (btn) btn.hidden = !!updHint || !!urEng;
+    }
   }
+  updRow("strataUpd", "strataUpdBtn", "strataUpdBusy", "strata");
+  updRow("basaltUpd", "basaltUpdateBtn", "basaltUpdBusy", "basalt");
   const exEl = $("exLock");
   if (exEl && document.activeElement !== exEl) exEl.checked = !ex;
-  document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => x.disabled = ex && !!lk.strata_holds);
+  // 29.12.: waehrend eines laufenden Updates starten beide Engines nicht (der Server lehnt ab)
+  document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => x.disabled = !!urEng || (ex && !!lk.strata_holds));
   const sBtn = document.querySelector('#engStrata [data-act="strata_start"]');
-  if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = ex && !!lk.basalt_holds;
+  if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = !!urEng || (ex && !!lk.basalt_holds);
   $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
   const sel = $("bmodel"), cur = sel.value, ms = s.basalt_models || [];
   // Neu bauen, wenn sich die Liste inhaltlich aendert (Datei oder Alias getauscht), nicht nur bei anderer Anzahl.
@@ -2097,6 +2161,8 @@ function renderStrataSel(){
 // strings, numeric strings become numbers - exactly what the four former call sites did.
 function checkedValues(box){ const out = {}; box.querySelectorAll("input:checked, select[data-key]").forEach(i => { const v = i.tagName === "SELECT" ? i.value : i.dataset.to; if (!v) return; const n = Number(v); out[i.dataset.key] = (v === "off" || v === "on" || v.trim() === "" || isNaN(n)) ? v : n; }); return out; }
 function storedOpts(k){ try { return JSON.parse(localStorage.getItem(k)) || {}; } catch(e) { return {}; } }
+// 29.12.: readable names for the thinking levels; every other value is shown as it is
+const setVal = (key, v) => key === "reasoning-effort" && ["none", "low", "medium", "high", "xhigh", "max"].includes(v) ? t("eff_" + v) : v;
 function renderSettings(box, settings, state, modelId, extra){
   extra = extra || {};
   const same = modelId != null && box.dataset.model === String(modelId);
@@ -2130,13 +2196,14 @@ function renderSettings(box, settings, state, modelId, extra){
   (settings || []).forEach(s => {
     const lab = document.createElement("label"); lab.className = "chk";
     const keyName = "set_" + (s.key === "max-context" ? "maxcontext" : s.key);
-    const cur = s.current === "not_set" ? t("set_not_set") : s.current;
+    const cur = (s.current === "not_set" ? t("set_not_set") : setVal(s.key, s.current))
+      + (s.default ? " (" + t("set_default", {v: setVal(s.key, s.default)}) + ")" : "");   // 29.12.: what applies when nothing is set
     const txt = (t(keyName) || s.key) + ": " + cur + (s.to != null ? " → " + s.to : "") + (s.effect ? " · " + (t("set_" + s.effect) || s.effect) : "");
     const kept = keep[s.key], admin = BOOT.role === "admin";
     if (admin && s.apply && s.options) {
       lab.className = "chk";
       const sel = document.createElement("select"); sel.className = "model-sel"; sel.dataset.key = s.key;
-      [""].concat(s.options.map(String)).forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = v || t("set_unchanged"); sel.appendChild(o); });
+      [""].concat(s.options.map(String)).forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = !v ? t("set_unchanged") : v === s.default ? t("set_default_o", {v: setVal(s.key, v)}) : setVal(s.key, v); sel.appendChild(o); });
       if (kept != null && s.options.map(String).includes(String(kept))) sel.value = String(kept);
       sel.addEventListener("change", () => { save(); sel.blur(); });
       const span = document.createElement("span"); span.textContent = (t(keyName) || s.key) + ": " + cur + " · " + t("set_" + s.effect);
@@ -2156,16 +2223,19 @@ function renderSettings(box, settings, state, modelId, extra){
     body.appendChild(lab);
   });
   if (reset.length) {
-    note(reset.map(c => (t("set_" + (c.key === "max-context" ? "maxcontext" : c.key === "max-running" ? "maxrunning" : c.key)) || c.key) + ": " + c.current + " → " + (c.original == null ? t("set_not_set") : c.original)).join(" · "));
-    const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn"; btn.textContent = t("set_reset");
-    btn.addEventListener("click", async () => {
-      if (!confirm(t("set_reset_c"))) return;
-      btn.disabled = true;
-      try { const r = await api("/api/action", {action: "basalt_reset", model: extra.file}); msg(r.message || "", !!r.ok); }
-      catch(e) { msg(t("err_conn"), false); }
-      loadModels();
-    });
-    body.appendChild(btn);
+    note(reset.map(c => (t("set_" + (c.key === "max-context" ? "maxcontext" : c.key === "max-running" ? "maxrunning" : c.key)) || c.key) + ": " + setVal(c.key, c.current) + " → " + (c.original == null ? t("set_not_set") : setVal(c.key, c.original))).join(" · "));
+    // 29.12.: der Reset-Knopf ist nur für Admins (der Server lehnt basalt_reset fuer Familie ab)
+    if (BOOT.role === "admin") {
+      const btn = document.createElement("button"); btn.type = "button"; btn.className = "btn"; btn.textContent = t("set_reset");
+      btn.addEventListener("click", async () => {
+        if (!confirm(t("set_reset_c"))) return;
+        btn.disabled = true;
+        try { const r = await api("/api/action", {action: "basalt_reset", model: extra.file}); msg(r.message || "", !!r.ok); }
+        catch(e) { msg(t("err_conn"), false); }
+        loadModels();
+      });
+      body.appendChild(btn);
+    }
   }
   details.appendChild(body);
   details.addEventListener("toggle", () => { box.dataset.open = details.open ? "1" : "0"; });
@@ -2327,6 +2397,9 @@ function renderBackup(){
     else if (typeof b.last_run.errors === "number") msg(t("bk_done_err", {n: b.last_run.errors}), false);
   }
   bkWasRunning = !!b.running;
+  const lp = b.progress;
+  msgLiveSet(!(b.configured && b.running) ? null : !lp ? {text: t("bk_live"), pct: null}
+    : {text: t("bk_live") + " · " + t("bk_pct", {p: lp.pct}) + " · " + t("bk_prog_nl", {d: bkSize(lp.done), t: bkSize(lp.total), m: lp.minutes}), pct: lp.pct});
   if (!b.configured) return;
   bkHasOptions = !!b.options;
   const pill = $("bkPill"), lines = [];
@@ -2363,12 +2436,12 @@ function renderBackup(){
   }
   $("bkMenuBtn").disabled = !!b.running;
 }
-// One timer for the backup status (28.12.): 60 s as before, but while a backup runs and the
-// card is visible (gear menu open) every 3 s so the progress bar moves. The fast refresh
+// One timer for the backup status (28.12.): 60 s as before, but while a backup runs every 3 s
+// with the card visible (gear menu open), else every 10 s for the message bar line (29.12.). The fast refresh
 // stops when the run finishes. Every tick goes through loadBackup — no parallel timers.
 let bkTimer = null, bkWasRunning = false;
 function bkCardVisible(){ const el = $("bkMenuBtn"); return !!el && !el.hidden && !$("gearMenu").hidden; }
-function bkDelay(){ return (bkData && bkData.running && bkCardVisible() && !document.hidden) ? 3000 : 60000; }
+function bkDelay(){ return (bkData && bkData.running && !document.hidden) ? (bkCardVisible() ? 3000 : 10000) : 60000; }
 function bkArm(){ clearTimeout(bkTimer); bkTimer = setTimeout(bkTick, bkDelay()); }
 async function bkTick(){ if (BOOT.role === "admin" && !document.hidden) await loadBackup(); else bkArm(); }
 async function loadBackup(){ if (BOOT.role !== "admin") return; try { bkData = await api("/api/backup"); renderBackup(); } catch(e) {} bkArm(); }
@@ -2376,19 +2449,40 @@ bkArm();
 // Engine-Updates (27.12.): lokale Version + Update-Hinweis kommen aus /api/updates (Check beim
 // Start, Schalter auf /settings). Strata: Knopf fuehrt "strata update" aus; Basalt: nur Info + Seite.
 let UPD = null;
+// 29.12.: gemeinsame Entscheidung fuer updRow (Status-Zeilen) UND renderUpdates (Strata):
+// "control" = Control-Update verfuegbar (oder Control unbekannt, altes Flag gesetzt) ->
+// klassische Update-Zeile; "app" = Control aktuell, Desktop-App hat ein Update -> nur
+// Hinweis, kein Knopf, kein Stopp-Hinweis; "hide" = Zeile weg. control_update null (unbekannt)
+// faellt auf das klassische info.update zurueck. Basalt nutzt die klassische Regel plus
+// den updates.basalt-Schalter (aus -> Zeile weg, lokale Version bleibt sichtbar).
+function updDecide(info) {
+  if (!info) return "hide";
+  if (info.control_update === true) return "control";
+  if (info.control_update === false) return info.app_update ? "app" : "hide";
+  return info.update ? "control" : "hide";
+}
 function renderUpdates(){
   const e = (UPD && UPD.engines) || {};
   const setVer = (id, v) => { const x = $(id); if (x) x.textContent = v ? "v" + v : ""; };
   setVer("basaltVer", (e.basalt || {}).local);
   setVer("strataVer", (e.strata || {}).local);
-  const setUpd = (rowId, info) => {
+  const setUpd = (rowId, info, mode) => {
     const row = $(rowId); if (!row) return;
-    row.hidden = !(info && info.update);
+    row.hidden = mode === "hide";
     const tag = row.querySelector("[data-upd-tag]");
-    if (tag) tag.textContent = info && info.latest ? "v" + info.latest : "";
+    if (tag) tag.textContent = mode === "app" ? "" : (info && info.latest ? "v" + info.latest : "");
+    const lbl = row.querySelector("[data-i18n='upd_avail']");
+    if (lbl) lbl.hidden = mode === "app";
   };
-  setUpd("basaltUpd", e.basalt);
-  setUpd("strataUpd", e.strata);
+  setUpd("basaltUpd", e.basalt, (UPD && UPD.basalt === false) ? "hide" : (e.basalt && e.basalt.update ? "control" : "hide"));
+  const sMode = updDecide(e.strata);
+  setUpd("strataUpd", e.strata, sMode);
+  const note = $("strataUpdNote");
+  if (note) {
+    note.textContent = sMode === "app" ? t("upd_engine_app", {v: (e.strata || {}).latest || ""}) : "";
+    note.hidden = sMode !== "app";
+  }
+  const sBtn = $("strataUpdBtn"); if (sBtn && sMode === "app") sBtn.hidden = true;
   const bBtn = $("basaltUpdBtn"); if (bBtn) bBtn.dataset.url = (e.basalt || {}).url || "";
 }
 async function loadUpdates(){ try { UPD = await api("/api/updates"); renderUpdates(); } catch(e) {} }

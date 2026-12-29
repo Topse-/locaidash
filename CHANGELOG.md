@@ -6,6 +6,22 @@ versioning: [SemVer](https://semver.org/).
 
 ### Added
 
+- Basalt model settings: a *Thinking* selection (off, low, high, maximum) writes
+  `reasoning-effort` to the model entry, with a backup and *Original values* like
+  the other settings (needs Basalt 0.4.1 or newer). The documented default level is
+  shown for Mistral 5 and Qwen4 (*high*). The choice applies from the next start
+  to requests that name no level themselves. *Off* is not offered for Mistral 5 and
+  Muse Glimmer, because Basalt treats it as *low* there.
+- `updates.basalt` config key (default `true`): switches off only the Basalt
+  part of the update feature. With `false` there is no GitHub request for
+  Basalt, no Basalt update button, and the Basalt update action is refused
+  with a clear message before anything runs, while the installed Basalt
+  version stays visible and Strata is unaffected. The checkbox sits next to
+  *Update check* in the update card on /settings and is saved through
+  `/api/updates/toggle` (`{"basalt": false}`; non-boolean values are
+  rejected); switching it back on triggers a fresh check when
+  `updates.enabled` is on. Note: this only hides the update function — it
+  does **not** make locAIdash compatible with the Basalt desktop app.
 - Per-model settings for Basalt and Strata (collapsible). Shown values come
   from the real launch and install files (Strata) or the saved choices. Missing
   values are marked *not set*; a suggested target value can be applied for the
@@ -27,9 +43,30 @@ versioning: [SemVer](https://semver.org/).
   request per repo, about five seconds per check, silent on any error. An
   *update available* row shows the new tag: Strata gets a button that runs
   `strata update` (admin, with confirmation), Basalt a link to its release
-  page. The check is on by default (`updates.enabled`, default `true`) and can
-  be switched off on /settings (admin). Strata's update is refused while Strata
-  or Basalt is running.
+  page and an update button (below). The check is on by default
+  (`updates.enabled`, default `true`) and can be switched off on /settings
+  (admin). Strata's update is refused while Strata or Basalt is running.
+- Basalt update button (admin, with confirmation): the Basalt row now updates
+  Basalt itself, next to the release-page link. After confirmation locAIdash
+  downloads the official Windows x64 archive of the latest GitHub release
+  (`jesdga95/basalt`), checks its size and SHA-256 checksum and extracts it
+  into a fresh staging folder that is always removed afterwards. Before
+  anything is copied it backs up every overwritten file in `basalt_root` under
+  `backup-v<old>-<time>` and never overwrites configurations
+  (`basalt_config*.json`), `models/`, `basalt-model.py`, `last-model.txt`,
+  `.venv`, `cuda-libs` or `backup-*` folders; if `uv.lock` changed it runs
+  `uv sync` (may download Python packages from PyPI; refused up front without
+  `uv`). It then verifies the installed version and `basalt.exe --help` and
+  restores all backed-up files if anything fails. The update is refused while
+  Basalt or Strata runs or while another update runs. Limits: the checksum
+  comes from the same GitHub release, so a compromised GitHub account would
+  pass it (the release signature is not verified), and Basalt Desktop is not
+  updated.
+- While an update started in locAIdash runs, the affected engine row shows
+  *Update running …* with its step (download, installation, check) instead of
+  the buttons, and the start buttons of both engines are disabled; status
+  polling keeps working. Basalt and Strata share one update state, so only one
+  update runs at a time.
 - A clickable asterisk next to the Strata update notice opens a short explanation:
   the dashboard button updates Engine and Control, while the desktop app is updated
   separately in the Strata app. The dialog works in German and English and closes
@@ -59,14 +96,33 @@ versioning: [SemVer](https://semver.org/).
   (percent, GB done/total, the script's label, elapsed minutes) when the
   script prints `##P|<doneBytes>|<totalBytes>|<label>` lines, and the finished
   run is announced once. Scripts without those lines behave exactly as before.
-- Optional restore entry (`backup.restore_script`, default empty): on the PC itself only
+- **Experimental:** optional restore entry (`backup.restore_script`, default empty). Only the
+  dry run and a restore into a test folder were tried so far; a real restore to the original
+  locations is untested, so keep a separate copy of your data. On the PC itself only
   (admin + 127.0.0.1), the ⚙ menu offers *Restore from backup*, which opens the user's own
   interactive restore script in a new console window (*Dry run* or *Restore*, the latter adds
   `-Echt`); the dashboard never restores by itself.
 
 ### Changed
 
+- Strata update status separates the Control (engine) update from the
+  desktop-app update. The payload adds `control_local`, `control_latest`,
+  `control_update` (true/false/null) and `app_update`. The installed
+  Control version is read from `%LOCALAPPDATA%\Strata\components\control\<version>`
+  (the `active.json` pointer when usable, else the highest valid version
+  folder); the newest Control version comes from the
+  `strata-control-<version>-windows-x86_64.zip` asset of the already-fetched
+  release JSON, so no extra request is made. If Control is up to date but
+  a newer desktop app is available, the row shows only the note *Engine up to date ·
+  Desktop app: update to v… in the Strata app* (info asterisk kept, no
+  update button, no stop-first hint); a running update still takes
+  precedence, and a missing desktop executable no longer hides the Control
+  verdict.
 - Strata start template passes through context, vision, parallel, kv and mtp.
+- Basalt stop only touches the Basalt of locAIdash's own `basalt_root`: a
+  `basalt.exe` from another install (e.g. Basalt Desktop) or one whose executable
+  path cannot be read is never stopped, and the dashboard reports that Basalt
+  runs outside of locAIdash instead.
 - Strata entries are marked red while the exclusive lock (`engine_exclusive`)
   blocks a start.
 - The drive view can be hidden with *Show storage* in the gear menu; the choice
@@ -81,6 +137,31 @@ versioning: [SemVer](https://semver.org/).
 
 ### Fixed
 
+- The configured `ports.basalt` is now used everywhere instead of a fixed
+  8080: service status, start and stop, the running-Basalt checks of both
+  update actions, the start-wait and its message, and the `basalt-model.py`
+  helper (it receives the port from locAIdash via `LOCAIDASH_BASALT_PORT`).
+  If you keep your own copy of `basalt-model.py`, replace it with the new
+  template when your port is not 8080.
+- Starting another Basalt model while Basalt is running is now refused with a
+  message to stop it first. The former in-place switch could fail with
+  *404: model not found* when the models use different config files. Nothing is
+  stopped automatically and no config value is changed.
+- While a backup runs, the message bar at the bottom shows a live line with
+  percent, size, elapsed time and a small bar, so the gear menu no longer has
+  to stay open. The line disappears when the backup finishes.
+- Stopping Strata now reports what actually happened (model unloaded, nothing
+  was loaded, or still running) based on the state before and after the stop,
+  instead of repeating the output of the stop script. A stop that leaves the
+  model loaded is reported as an error.
+- The Basalt VRAM suggestion message and the two *Not found … (check the
+  'strata_cmd'/'strata_start' path in config.json)* messages now have full
+  English translations; the specific rules run before the generic *Not
+  found:* rule, so the config hint no longer stays German.
+- `basalt_reset` returns a normal error instead of raising when the model's
+  config file was renamed or deleted in the meantime; nothing is written.
+- The Basalt *Original values* (reset) button is only rendered for admin
+  devices; family devices were already refused by the server.
 - A model that is already loaded now shows green *running now* in the model
   settings instead of a red *does not fit* based on the VRAM estimate. The
   loaded state also suppresses the red model-list warning.
