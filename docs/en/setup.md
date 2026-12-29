@@ -71,6 +71,7 @@ one:
 | Strata (stop; optional start) | `templates/strata/Strata-stop.ps1`, `templates/strata/Strata-start.ps1` | `paths.tools_dir` for the stop; the optional start script lives at the path set in `paths.strata_start` |
 | Open WebUI | `templates/open-webui/start-owui.ps1`, `stop-owui.ps1` | `paths.owui_dir` |
 | Basalt (model helper) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
+| Backup and restore (optional, restore experimental) | `templates/backup/` (whole folder) | any stable folder; the paths go into `backup.script` and `backup.restore_script` |
 
 Each template folder also has a `*.config.example.json`: copy it to `*.config.json` next to the script only if the
 defaults do not fit. The OpenCode template takes engine and model automatically from the running model (Basalt
@@ -81,6 +82,23 @@ a clear message. Switches for that: `basalt_pickup` and `basalt_helper` (model r
 A button whose script is missing reports it at once and points to `templates/`. If you set up by hand instead of
 with an AI assistant, edit `config.json` yourself (see `config.example.json`); the assistant detects common paths
 first and only asks for the rest.
+
+**Backup and restore template.** `templates/backup/` contains a neutral backup script and an **experimental** restore
+script (Python standard library only, no other programs):
+
+1. Copy the whole folder to a stable place, copy `backup.config.example.json` to `backup.config.json` and enter your
+   folders and the target.
+2. Set `backup.script`, `backup.target_dir` and `backup.selectable: true` in `config.json`, and `backup.restore_script` if
+   you want the restore entry.
+3. Run a backup from the ⚙ menu and read its result.
+4. Before the first real restore: make your own separate copy of your data, then choose the **dry run**. It writes nothing
+   and shows which files are new, changed or identical. A real restore needs the word `RESTORE`, keeps a copy of every
+   file it overwrites under `pre-restore` in the backup target, and never deletes your own files.
+
+The backup is **not encrypted**. Known key and password files are left out by their names and listed in the protocol,
+but chats in databases or access data inside settings files can still be in it, so keep it on a drive you trust. The
+restore was tested with sample data; databases and settings at their original places have not been tried yet. Details:
+[template README](../../templates/backup/README.md).
 
 ## Install with an AI assistant
 

@@ -69,7 +69,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   `data/basalt-vram.json`). For Strata the browser remembers your choice per model
   on that device.
 - **VRAM estimate and fit**: Basalt uses a fixed estimate when configured,
-  otherwise file size plus overhead. Strata uses a configured
+  otherwise file size plus overhead; parts the settings keep off the GPU
+  (the drafter with `spec: 0`, the vision tower with `vision: off`) are
+  subtracted from the file size. Strata uses a configured
   `strata_models[].est_mib` value first; otherwise single-file models (`--model`)
   use the same method, while packs (`--pack`) or unresolved artifacts stay
   neutral without that value. The fit label compares the estimate with available

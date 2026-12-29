@@ -4194,9 +4194,123 @@ def _basalt_start_checked(model_file: str, config_changes: dict | None) -> dict:
 # ---------------------------------------------------------------- model picker (read-only listing)
 
 
+_BASALT_PACK_HDR = struct.Struct("<8sIIQBB6s32s")       # magic, version, n sections, file bytes, part, extra, pad, pack id
+_BASALT_PACK_SEC = struct.Struct("<64sQQ32sB15s")       # name, offset, bytes, sha256, part, padding
+_BASALT_PACK_MAX_META = 64 * 2**20
+_BASALT_PACK_CACHE: dict[tuple[str, int, int], dict] = {}   # (path, mtime_ns, size) -> parts, failures cached too
+_BASALT_PACK_LOCK = threading.Lock()
+
+
+def _basalt_pack_parts(path) -> dict:
+    """Bytes of the .basalt parts that the GPU does not load with certain settings:
+    the drafter tensors ("dflash.*") with spec 0 and the vision tower ("v.*") with
+    vision off. Read-only (header + meta section only), never raises; on any problem
+    it returns zeros, so the estimate falls back to the whole file size."""
+    empty = {"dflash": 0, "vision": 0, "arch": ""}
+    try:
+        size = os.path.getsize(path)
+        key = (str(path), os.stat(path).st_mtime_ns, size)
+    except OSError:
+        return empty
+    with _BASALT_PACK_LOCK:
+        cached = _BASALT_PACK_CACHE.get(key)
+    if cached is not None:
+        return dict(cached)
+    res = empty
+    try:
+        with open(path, "rb") as f:
+            hdr = f.read(64)
+            if len(hdr) < 64:
+                raise ValueError("short header")
+            magic, version, n, _file_bytes, _part, extra_parts, _pad, _pack_id = _BASALT_PACK_HDR.unpack(hdr)
+            if magic != b"BASALTMF" or version not in (2, 3) or extra_parts or n > 511:
+                raise ValueError("bad pack header")
+            table = f.read(128 * n)
+            if len(table) < 128 * n:
+                raise ValueError("short section table")
+            meta = None
+            for i in range(n):
+                name, off, nbytes, _sha, _m_part, _m_pad = _BASALT_PACK_SEC.unpack_from(table, 128 * i)
+                if name.rstrip(b"\0") == b"meta":
+                    meta = (off, nbytes)
+                    break
+            if meta is None:
+                raise ValueError("no meta section")
+            meta_off, meta_len = meta
+            if meta_len > _BASALT_PACK_MAX_META or meta_off < 64 or meta_off + meta_len > size:
+                raise ValueError("meta section outside the file")
+            f.seek(meta_off)
+            raw = f.read(meta_len)
+            if len(raw) < meta_len:
+                raise ValueError("short meta section")
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("meta is not an object")
+        arch = data.get("arch")
+        if arch is not None and not isinstance(arch, str):
+            raise ValueError("bad arch")
+        tensors = data.get("tensors")
+        if not isinstance(tensors, dict):
+            raise ValueError("bad tensors")
+        dflash = vision = 0
+        for tname, tinfo in tensors.items():
+            if not isinstance(tname, str) or not isinstance(tinfo, dict):
+                raise ValueError("bad tensor entry")
+            if "bytes" not in tinfo:
+                continue
+            b = tinfo["bytes"]
+            if isinstance(b, bool) or not isinstance(b, int) or b < 0:
+                raise ValueError("bad tensor size")
+            if tname.startswith("dflash."):
+                dflash += b
+            elif tname.startswith("v."):
+                vision += b
+        if dflash + vision > size:
+            raise ValueError("part sizes larger than the file")
+        res = {"dflash": dflash, "vision": vision, "arch": arch or ""}
+    except Exception:
+        res = empty
+    with _BASALT_PACK_LOCK:
+        for k in [k for k in _BASALT_PACK_CACHE if k[0] == key[0]]:
+            del _BASALT_PACK_CACHE[k]
+        _BASALT_PACK_CACHE[key] = res
+    return dict(res)
+
+
+def _basalt_unused_bytes(name: str) -> int:
+    """Bytes inside name.basalt that the saved config keeps off the GPU: the drafter
+    with spec 0 (a missing spec means the engine default, which loads it) and the
+    vision tower with vision off, or vision dynamic on a glimmer arch (Basalt
+    documents the tower in host RAM for that model only). Without a config entry or
+    without a matching setting the file is not read at all. Never raises."""
+    try:
+        if not name.endswith(".basalt") or "/" in name or "\\" in name:
+            return 0
+        _, entry = basalt_config_entry(name)     # (config file, entry) - not the model file
+        if not isinstance(entry, dict):
+            return 0
+        spec = entry.get("spec")
+        spec_zero = isinstance(spec, int) and not isinstance(spec, bool) and spec == 0
+        vision = entry.get("vision")
+        vision_off = vision == "off"
+        vision_dynamic = vision == "dynamic"
+        if not (spec_zero or vision_off or vision_dynamic):
+            return 0
+        parts = _basalt_pack_parts(BASALT_MODELS / name)
+        total = parts["dflash"] if spec_zero else 0
+        if vision_off or (vision_dynamic and "glimmer" in parts["arch"].lower()):
+            total += parts["vision"]
+        return total
+    except Exception:
+        return 0
+
+
 def vram_estimate(name: str, size_bytes: int) -> tuple[int, str]:
     if name in VRAM_ESTIMATES:
         return VRAM_ESTIMATES[name], "config"
+    if size_bytes > 0 and name.endswith(".basalt") and "/" not in name and "\\" not in name:
+        # parts the settings keep off the GPU (drafter/vision) are not counted (29.12.)
+        size_bytes = max(0, size_bytes - _basalt_unused_bytes(name))
     return int(size_bytes / 2**20) + VRAM_OVERHEAD_MIB, "size"
 
 

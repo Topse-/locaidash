@@ -74,7 +74,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   davor, `data/basalt-vram.json`). Bei Strata merkt sich der Browser deine Wahl pro
   Modell auf diesem Gerät.
 - **VRAM-Schätzung und Passung**: Basalt verwendet eine feste Schätzung, falls
-  konfiguriert, sonst Dateigröße plus Reserve. Bei Strata hat ein konfigurierter Wert
+  konfiguriert, sonst Dateigröße plus Reserve; Teile, die die Einstellungen vom
+  GPU-Laden ausschließen (Drafter mit `spec: 0`, Vision-Turm mit `vision: off`),
+  werden von der Dateigröße abgezogen. Bei Strata hat ein konfigurierter Wert
   `strata_models[].est_mib` Vorrang; sonst verwenden Einzeldateien (`--model`)
   dasselbe Verfahren, während Pakete (`--pack`) oder nicht auflösbare Artefakte ohne
   diesen Wert neutral bleiben. Die Passungsanzeige vergleicht die Schätzung mit dem

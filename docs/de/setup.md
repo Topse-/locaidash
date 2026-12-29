@@ -74,6 +74,7 @@ Ersetzung durch eine Vorlage ist eine Sicherung erforderlich:
 | Strata (Stopp; optionaler Start) | `templates/strata/Strata-stop.ps1`, `templates/strata/Strata-start.ps1` | `paths.tools_dir` für den Stopp; das optionale Startskript liegt unter dem Pfad aus `paths.strata_start` |
 | Open WebUI | `templates/open-webui/start-owui.ps1`, `stop-owui.ps1` | `paths.owui_dir` |
 | Basalt (Modell-Helfer) | `templates/basalt/basalt-model.py` | `paths.basalt_root` |
+| Sicherung und Wiederherstellung (optional, Wiederherstellung experimentell) | `templates/backup/` (ganzer Ordner) | beliebiger fester Ordner; die Pfade kommen in `backup.script` und `backup.restore_script` |
 
 Jeder Vorlagen-Ordner hat auch eine `*.config.example.json`: nur kopieren als `*.config.json` neben dem Skript, wenn
 die Standardwerte nicht passen. Die OpenCode-Vorlage nimmt Engine und Modell automatisch vom laufenden Modell
@@ -84,6 +85,35 @@ ensure-opencode`), analog zu `strata_pickup`.
 Ein Button, dessen Skript fehlt, meldet das sofort und verweist auf `templates/`. Wer ohne KI-Assistent einrichtet,
 bearbeitet `config.json` selbst (siehe `config.example.json`); der Assistent erkennt gängige Pfade zuerst und fragt
 nur den Rest.
+
+**Vorlage für Sicherung und Wiederherstellung.** `templates/backup/` enthält ein neutrales Sicherungsskript und ein
+**experimentelles** Wiederherstellungsskript (nur Python-Standardbibliothek, keine weiteren Programme):
+
+1. Den ganzen Ordner an einen festen Platz kopieren, `backup.config.example.json` als `backup.config.json` kopieren und
+   darin die eigenen Ordner und das Ziel eintragen.
+2. In `config.json` `backup.script`, `backup.target_dir` und `backup.selectable: true` setzen, dazu
+   `backup.restore_script`, wenn der Eintrag zum Wiederherstellen erscheinen soll.
+3. Im ⚙-Menü eine Sicherung starten und das Ergebnis lesen.
+4. Vor dem ersten echten Wiederherstellen eine eigene, getrennte Kopie der Daten anlegen und dann den **Probelauf**
+   wählen. Er schreibt nichts und zeigt, welche Dateien neu, geändert oder gleich sind.
+
+Die Fragen im Fenster sind auf Englisch:
+
+| Frage im Fenster | Antwort |
+| --- | --- |
+| `Which parts? …` | Nummern mit Komma, zum Beispiel `1,3`; `a` für alle; nur Enter beendet, ohne etwas zu tun |
+| `Type RESTORE to continue` | `RESTORE` in Großbuchstaben startet das echte Wiederherstellen, alles andere bricht ab |
+| `Press Enter to check again, or q to stop` | Das genannte Programm schließen und Enter drücken, oder mit `q` abbrechen |
+| `Type "closed" to continue, or q to stop` | Prüfen, dass Open WebUI beendet ist, dann `closed` eintippen |
+
+Vor jedem Überschreiben kommt eine Kopie der vorhandenen Datei in den Ordner `pre-restore` im Sicherungsziel. Eigene
+Dateien werden nie gelöscht.
+
+Die Sicherung ist **nicht verschlüsselt**. Bekannte Schlüssel- und Passwortdateien werden am Namen erkannt, ausgelassen
+und im Protokoll genannt. Chats in Datenbanken oder Zugangsdaten in Einstellungsdateien können trotzdem enthalten sein:
+Bewahre sie auf einem Laufwerk auf, dem du vertraust. Das Wiederherstellen wurde mit Beispieldaten getestet, Datenbanken
+und Einstellungen an ihren echten Orten noch nicht. Einzelheiten: [README der Vorlage](../../templates/backup/README.md)
+(Englisch).
 
 ## Installation mit KI-Assistent
 

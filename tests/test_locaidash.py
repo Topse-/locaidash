@@ -301,6 +301,164 @@ class T(unittest.TestCase):
         L.VRAM_ESTIMATES["b.basalt"] = 9000
         self.assertEqual(L.vram_estimate("b.basalt", 1), (9000, "config"))
 
+    @staticmethod
+    def _basalt_pack(path, tensors=None, arch="llama", *, magic=b"BASALTMF", version=3,
+                     extra_parts=0, n_sections=1, meta_raw=None, meta_len=None):
+        """Minimal fake .basalt pack (header + section table + meta + filler), little endian.
+        The filler makes the file at least as large as the tensor bytes it lists, so the
+        "sum larger than the file" guard passes for valid packs. meta_len may lie about
+        the real meta size to test the guards."""
+        if meta_raw is None:
+            meta_raw = json.dumps({"tensors": tensors or {}, "arch": arch}).encode("utf-8")
+        if meta_len is None:
+            meta_len = len(meta_raw)
+        table_off = 64 + 128 * n_sections
+        listed = sum(t["bytes"] for t in (tensors or {}).values()
+                     if isinstance(t, dict) and isinstance(t.get("bytes"), int))
+        filler = max(16, listed - (table_off + len(meta_raw)))
+        file_size = table_off + len(meta_raw) + filler
+        buf = bytearray(L.struct.pack("<8sIIQBB6s32s", magic, version, n_sections,
+                                      file_size, 0, extra_parts, b"", b""))
+        buf += L.struct.pack("<64sQQ32sB15s", b"meta".ljust(64, b"\0"),
+                             table_off, meta_len, b"", 0, b"")
+        buf += meta_raw
+        buf += b"\0" * filler
+        Path(path).write_bytes(bytes(buf))
+        return len(buf)
+
+    def _basalt_entry_stub(self, path, entry):
+        # like the real function: the first value is the CONFIG file, never the model file
+        self.addCleanup(setattr, L, "basalt_config_entry", L.basalt_config_entry)
+        self.addCleanup(setattr, L, "BASALT_MODELS", L.BASALT_MODELS)
+        self.addCleanup(L._BASALT_PACK_CACHE.clear)
+        L.BASALT_MODELS = Path(path).parent
+        L.basalt_config_entry = lambda m: (TMP / "basalt_config.json", entry)
+
+    def test_vram_estimate_basalt_unused_parts(self):
+        """spec 0 + vision off: drafter and vision tower come off the estimate."""
+        path = TMP / "parts-both.basalt"
+        size = self._basalt_pack(path, tensors={
+            "w": {"bytes": 2**30}, "dflash.d0": {"bytes": 2**20},
+            "v.tower": {"bytes": 3 * 2**20}, "v.norm": {"bytes": 2**20}})
+        self._basalt_entry_stub(path, {"model": "parts-both.basalt", "spec": 0, "vision": "off"})
+        self.assertEqual(L.vram_estimate("parts-both.basalt", size),
+                         ((size - 5 * 2**20) // 2**20 + L.VRAM_OVERHEAD_MIB, "size"))
+        # spec 16 + vision off: only the vision tower comes off, the drafter loads
+        path = TMP / "parts-vision.basalt"
+        size = self._basalt_pack(path, tensors={
+            "w": {"bytes": 2**30}, "dflash.d0": {"bytes": 2**20}, "v.tower": {"bytes": 4 * 2**20}})
+        self._basalt_entry_stub(path, {"model": "parts-vision.basalt", "spec": 16, "vision": "off"})
+        self.assertEqual(L.vram_estimate("parts-vision.basalt", size),
+                         ((size - 4 * 2**20) // 2**20 + L.VRAM_OVERHEAD_MIB, "size"))
+
+    def test_vram_estimate_basalt_missing_settings_no_read(self):
+        """spec and vision missing: engine defaults load everything, the file is not read."""
+        path = TMP / "parts-missing.basalt"
+        size = self._basalt_pack(path, tensors={"dflash.d0": {"bytes": 2**20},
+                                                "v.tower": {"bytes": 2**20}})
+        self._basalt_entry_stub(path, {"model": "parts-missing.basalt"})
+        opens = []
+        real_open = io.open
+
+        def counting(file, *a, **kw):
+            if str(file) == str(path):
+                opens.append(1)
+            return real_open(file, *a, **kw)
+
+        with unittest.mock.patch("builtins.open", counting):
+            est = L.vram_estimate("parts-missing.basalt", size)
+        self.assertEqual(est, (size // 2**20 + L.VRAM_OVERHEAD_MIB, "size"))
+        self.assertEqual(opens, [])
+        # spec false (not the int 0) also counts as missing
+        self._basalt_entry_stub(path, {"spec": False, "vision": None})
+        self.assertEqual(L.vram_estimate("parts-missing.basalt", size), est)
+        self.assertEqual(opens, [])
+
+    def test_vram_estimate_basalt_dynamic_vision_glimmer(self):
+        """vision dynamic: the tower only stays out for a glimmer arch."""
+        for arch, subtracted in (("muse-glimmer", True), ("llama", False)):
+            with self.subTest(arch=arch):
+                name = f"parts-dyn-{arch}.basalt"
+                path = TMP / name
+                size = self._basalt_pack(path, tensors={"v.tower": {"bytes": 2**20}}, arch=arch)
+                self._basalt_entry_stub(path, {"model": name, "vision": "dynamic"})
+                est = L.vram_estimate(name, size)
+                self.assertEqual(est[0], (size - (2**20 if subtracted else 0)) // 2**20
+                                 + L.VRAM_OVERHEAD_MIB)
+
+    def test_vram_estimate_basalt_broken_packs(self):
+        """Every broken/unreadable pack gives the old whole-size value, no exception."""
+        cases = {
+            "wrong-magic": dict(magic=b"XXXXMF"),
+            "extra-parts": dict(extra_parts=1),
+            "too-many-sections": dict(n_sections=512),
+            "no-meta": dict(n_sections=0),
+            "huge-meta": dict(meta_raw=b"{}", meta_len=65 * 2**20),
+            "bad-json": dict(meta_raw=b"{not json"),
+            "tensors-not-dict": dict(meta_raw=json.dumps({"tensors": []}).encode()),
+            "bytes-not-int": dict(tensors={"dflash.a": {"bytes": "x"}}),
+            "bytes-bool": dict(tensors={"dflash.a": {"bytes": True}}),
+            "bytes-negative": dict(tensors={"dflash.a": {"bytes": -5}}),
+            "entry-not-dict": dict(tensors={"dflash.a": 5}),
+            "sum-too-large": dict(meta_raw=json.dumps(
+                {"tensors": {"dflash.a": {"bytes": 2**40}}, "arch": "llama"}).encode()),
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(case=name):
+                path = TMP / f"broken-{name}.basalt"
+                size = self._basalt_pack(path, arch="llama", **kwargs)
+                self._basalt_entry_stub(path, {"model": path.name, "spec": 0, "vision": "off"})
+                self.assertEqual(L.vram_estimate(path.name, size),
+                                 (size // 2**20 + L.VRAM_OVERHEAD_MIB, "size"))
+        # truncated file: header promised more bytes than are there
+        path = TMP / "broken-truncated.basalt"
+        size = self._basalt_pack(path, tensors={"dflash.a": {"bytes": 2**20}})
+        Path(path).write_bytes(Path(path).read_bytes()[:100])
+        self._basalt_entry_stub(path, {"model": "broken-truncated", "spec": 0, "vision": "off"})
+        self.assertEqual(L.vram_estimate("broken-truncated.basalt", size),
+                         (size // 2**20 + L.VRAM_OVERHEAD_MIB, "size"))
+        # missing file
+        self._basalt_entry_stub(TMP / "broken-gone.basalt", {"spec": 0, "vision": "off"})
+        self.assertEqual(L.vram_estimate("broken-gone.basalt", 2**30),
+                         (1024 + L.VRAM_OVERHEAD_MIB, "size"))
+
+    def test_vram_estimate_basalt_config_wins_and_other_names(self):
+        self._basalt_entry_stub(TMP / "x.basalt", {"spec": 0, "vision": "off"})
+        self.addCleanup(L.VRAM_ESTIMATES.pop, "cfg.basalt", None)
+        L.VRAM_ESTIMATES["cfg.basalt"] = 9000
+        self.assertEqual(L.vram_estimate("cfg.basalt", 2**30), (9000, "config"))
+        # not a plain .basalt name: unchanged, even with a config entry that would subtract
+        self.assertEqual(L.vram_estimate("m.gguf", 2**30),
+                         (1024 + L.VRAM_OVERHEAD_MIB, "size"))
+        self.assertEqual(L.vram_estimate("dir/m.basalt", 2**30),
+                         (1024 + L.VRAM_OVERHEAD_MIB, "size"))
+
+    def test_vram_estimate_basalt_pack_cache(self):
+        """The pack file is read once per (path, mtime, size) and again after a change."""
+        path = TMP / "cache-parts.basalt"
+        size1 = self._basalt_pack(path, tensors={"dflash.d0": {"bytes": 2**20},
+                                                 "v.t": {"bytes": 2**20}})
+        self._basalt_entry_stub(path, {"spec": 0, "vision": "off"})
+        opens = []
+        real_open = io.open
+
+        def counting(file, *a, **kw):
+            if str(file) == str(path):
+                opens.append(1)
+            return real_open(file, *a, **kw)
+
+        with unittest.mock.patch("builtins.open", counting):
+            est1 = L.vram_estimate("cache-parts.basalt", size1)
+            est2 = L.vram_estimate("cache-parts.basalt", size1)
+        self.assertEqual(est1, est2)
+        self.assertEqual(len(opens), 1)
+        size2 = self._basalt_pack(path, tensors={"dflash.d0": {"bytes": 4 * 2**20}})
+        with unittest.mock.patch("builtins.open", counting):
+            est3 = L.vram_estimate("cache-parts.basalt", size2)
+        self.assertEqual(len(opens), 2)   # changed file -> read again
+        self.assertEqual(est3[0], (size2 - 4 * 2**20) // 2**20 + L.VRAM_OVERHEAD_MIB)
+
+
     def test_history(self):
         L.HIST.clear()
         row = L.hist_sample()

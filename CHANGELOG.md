@@ -107,9 +107,19 @@ versioning: [SemVer](https://semver.org/).
   (percent, GB done/total, the script's label, elapsed minutes) when the
   script prints `##P|<doneBytes>|<totalBytes>|<label>` lines, and the finished
   run is announced once. Scripts without those lines behave exactly as before.
-- **Experimental:** optional restore entry (`backup.restore_script`, default empty). Only the
-  dry run and a restore into a test folder were tried so far; a real restore to the original
-  locations is untested, so keep a separate copy of your data. On the PC itself only
+- Neutral backup template (`templates/backup/`, Python standard library only): backs up settings,
+  tools, the Open WebUI data folder, single projects and models into a dated folder, with part
+  selection and progress in the dashboard. Databases are copied through SQLite's backup function
+  and checked. A missing source, a locked file or a failed copy is reported as an error. The
+  backup is **not encrypted**; known key and password files are left out by name and listed in
+  the protocol.
+- **Experimental:** restore script in the same template. The dry run writes nothing. A real run
+  needs the typed word `RESTORE`, verifies every stored file first, keeps a copy of each file it
+  overwrites under `pre-restore`, never deletes the user's own files and never stops a program.
+  Make your own copy of your data and start with the dry run.
+- **Experimental:** optional restore entry (`backup.restore_script`, default empty). A real restore
+  to the original place was tried with tool scripts only; databases and settings are untested
+  there, so keep a separate copy of your data. On the PC itself only
   (admin + 127.0.0.1), the ⚙ menu offers *Restore from backup*, which opens the user's own
   interactive restore script in a new console window (*Dry run* or *Restore*, the latter adds
   `-Echt`); the dashboard never restores by itself.
@@ -157,6 +167,10 @@ versioning: [SemVer](https://semver.org/).
 
 ### Fixed
 
+- The Basalt VRAM estimate no longer counts the drafter with `spec: 0`
+  and the vision part with `vision: off`, so models that fit are no
+  longer marked as not fitting; models that offload parts to RAM are
+  still estimated too high.
 - The configured `ports.basalt` is now used everywhere instead of a fixed
   8080: service status, start and stop, the running-Basalt checks of both
   update actions, the start-wait and its message, and the `basalt-model.py`

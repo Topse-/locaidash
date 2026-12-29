@@ -1,0 +1,12 @@
+{
+  "target_dir": "",
+  "python_exe": "",
+  "config_paths": [],
+  "tools_paths": [],
+  "owui_data_dir": "",
+  "projects_dir": "",
+  "basalt_models_dir": "",
+  "strata_models_dir": "",
+  "exclude_dirs": ["node_modules", ".venv", "venv", "__pycache__", ".cache"],
+  "exclude_files": []
+}
