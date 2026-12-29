@@ -4682,9 +4682,13 @@ def _strata_launch_file_values(entry: dict) -> dict:
     found = {}
     for path, j in _strata_json_newest(STRATA_LAUNCH, "*.json",
                                        accept=lambda p: not p.name.endswith(".choices.json")):
-        if _strata_norm(j.get("family")) != fam:
-            continue
         mn = _strata_norm(j.get("model_name"))
+        file_fam = _strata_norm(j.get("family"))
+        if file_fam:
+            if file_fam != fam:
+                continue
+        elif mn != fam + "-" + mod and not (fam == "qwen" and mn.startswith("qwen3.8-")):
+            continue    # Qwen files name no family: only the full model name counts (29.12.)
         if not (mn.endswith("-" + mod) or mn == mod or _strata_norm(j.get("model")) == mod):
             continue
         args = j.get("args") or []

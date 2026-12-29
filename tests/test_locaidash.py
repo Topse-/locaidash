@@ -811,6 +811,29 @@ class T(unittest.TestCase):
         finally:
             L.STRATA_LAUNCH, L.STRATA_LOG_DIR = old_l, old_i
 
+    def test_strata_launch_file_without_family(self):
+        """Strata writes no "family" into the launch file of Qwen4: the full model name decides."""
+        ld = TMP / "strata-launch-nofam"
+        ld.mkdir(exist_ok=True)
+        self.addCleanup(setattr, L, "STRATA_LAUNCH", L.STRATA_LAUNCH)
+        L.STRATA_LAUNCH = ld
+
+        def put(**j):
+            (ld / "a.json").write_text(json.dumps({"args": ["--kv", "int8", "x"], "effort": "low", **j}), encoding="utf-8")
+
+        q4 = {"family": "qwen4-35b-a3b", "model": "UD-Q6_K_XL"}
+        put(model_name="qwen4-35b-a3b-ud-q6_k_xl")
+        self.assertEqual(L._strata_launch_file_values(q4), {"kv": "int8", "effort": "low"})
+        self.assertEqual(L._strata_launch_file_values({"family": "glimmer", "model": "UD-Q6_K_XL"}), {})
+        self.assertEqual(L._strata_launch_file_values({"family": "qwen", "model": "UD-Q6_K_XL"}), {})
+        put(model_name="qwen3.8-flash-next-iq3_s")
+        self.assertTrue(L._strata_launch_file_values({"family": "qwen", "model": "IQ3_S"}))
+        self.assertEqual(L._strata_launch_file_values({"family": "qwen4-35b-a3b", "model": "IQ3_S"}), {})
+        put(model_name="ud-q6_k_xl")                       # only the size: too vague without a family
+        self.assertEqual(L._strata_launch_file_values(q4), {})
+        put(model_name="qwen4-35b-a3b-ud-q6_k_xl", family="glimmer")   # a named family still decides
+        self.assertEqual(L._strata_launch_file_values(q4), {})
+
     def test_strata_effort_settings_entry(self):
         # 29.12.: supported families get the Thinking entry last (default high, one-time
         # flag); unsupported families get nothing; without a start script it stays info-only.

@@ -167,6 +167,8 @@ versioning: [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Strata models whose launch file names no family (Qwen4) are recognised as
+  *ran before* again, and their settings show the values of the last start.
 - Model settings: the selection lists for Basalt name the value that stays, for
   example *unchanged (low)*. For Strata the last used context and thinking level
   stay selectable and the empty entry is called *no preference*; before, a
