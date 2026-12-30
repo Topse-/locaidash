@@ -2,10 +2,10 @@
 
 This project contains no third-party source code, icons or CDN assets. One
 third-party font is bundled, see *Jost* below.
-Checked before the first release (2026-12-05), re-checked 2026-12-26: `ui/index.html` has no external
+Checked before the first release (2026-12-05), re-checked 2026-12-30: `ui/index.html` has no external
 script, stylesheet, font, image or URL references (it only calls its own server
 with relative paths), and `locaidash.py` imports only Python standard-library
-modules (`__future__`, `array`, `base64`, `concurrent.futures`, `ctypes`,
+modules (`__future__`, `array`, `base64`, `concurrent.futures`, `contextlib`, `ctypes`,
 `datetime`, `hashlib`, `hmac`, `html`, `html.parser`, `http`, `io`, `ipaddress`,
 `json`, `os`, `pathlib`, `queue`, `re`, `secrets`, `shutil`, `socket`, `sqlite3`,
 `ssl`, `struct`, `subprocess`, `sys`, `tempfile`, `threading`, `time`, `urllib`,

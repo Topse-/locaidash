@@ -4,6 +4,8 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-30
+
 ### Added
 
 - Engine start visibility: while a Basalt or Strata start runs, the engine
@@ -31,8 +33,9 @@ versioning: [SemVer](https://semver.org/).
   *Update check* in the update card on /settings and is saved through
   `/api/updates/toggle` (`{"basalt": false}`; non-boolean values are
   rejected); switching it back on triggers a fresh check when
-  `updates.enabled` is on. Note: this only hides the update function — it
-  does **not** make locAIdash compatible with the Basalt desktop app.
+  `updates.enabled` is on. Basalt Desktop is not supported; its users should
+  switch this off. Note: this only hides the update function — it does **not**
+  make locAIdash compatible with the Basalt desktop app.
 - Per-model settings for Basalt and Strata (collapsible). Shown values come
   from the real launch and install files (Strata) or the saved choices. Missing
   values are marked *not set*; a suggested target value can be applied for the

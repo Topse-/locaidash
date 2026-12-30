@@ -9,6 +9,16 @@
 > Engine-Typen (Ollama, llama.cpp / llama-swap, LM Studio, OpenAI-kompatibel),
 > eigene Status-Kacheln, die lokale Bibliothek (RAG) und die abschaltbare Sperre
 > „nur eine Engine" sind **experimentell und noch nicht ausreichend getestet**.
+>
+> **Basalt Desktop wird nicht unterstützt.** Wenn du es nutzt, schalte auf der
+> Seite *Quellen* den Punkt *Basalt-Update anbieten* aus (`updates.basalt`). Das
+> verbirgt nur die Update-Funktion und macht locAIdash nicht mit Basalt Desktop
+> kompatibel.
+>
+> **Das Wiederherstellen aus einer Sicherung ist experimentell.** Lege vorher
+> eine eigene, getrennte Kopie deiner Daten an, beginne mit dem Probelauf und
+> nutze es nur direkt am PC. Datenbanken und Einstellungen an ihren echten Orten
+> sind nicht getestet. Siehe [Einrichtung](docs/de/setup.md#umfang-wsl-modul-und-skript-vorlagen).
 
 <p align="center">
   <a href="https://ko-fi.com/topse"><img src="docs/badges/kofi-banner.svg" alt="Spendiere Topse einen Kaffee auf Ko-fi" width="223"></a>
