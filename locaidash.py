@@ -3158,6 +3158,8 @@ def updates_check(force: bool = False) -> None:
 
 def _updates_check_engine(eid: str, local) -> None:
     repo = UPDATES_REPOS.get(eid)
+    with UPDATES_LOCK:
+        start = dict(_UPDATES["engines"].get(eid) or {})   # Stand vor der Anfrage (A17)
     info = {"local": local, "latest": None, "update": False, "url": None}
     if eid == "strata":
         # 29.12.: Control is checked separately from the desktop app (asset in the same release
@@ -3193,8 +3195,16 @@ def _updates_check_engine(eid: str, local) -> None:
             info["latest"] = prev.get("latest")
             if eid == "strata":
                 info["control_latest"] = prev.get("control_latest")
-        _updates_recompute(info)
     with UPDATES_LOCK:
+        # 30.12. (A17): kam die Antwort erst nach dem join-Timeout, kann updates_refresh_local
+        # inzwischen neuere lokale Werte gelesen haben. Was sich seit dem Start geaendert hat,
+        # bleibt stehen; die Urteile werden im selben Lock daraus berechnet.
+        now = _UPDATES["engines"].get(eid) or {}
+        for key in ("local", "control_local"):
+            if key in info and now.get(key) != start.get(key):
+                info[key] = now.get(key)
+        if repo:
+            _updates_recompute(info)
         _UPDATES["engines"][eid] = info
 
 

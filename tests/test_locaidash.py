@@ -11786,6 +11786,33 @@ class UpdatesRefreshLocal(unittest.TestCase):
         self.assertEqual(pay["local"], "1.0")
         self.assertEqual(L._UPDATES_SIG["basalt"], (0, 1))
 
+    def test_late_answer_does_not_overwrite_refreshed_local(self):
+        """Verspaetete GitHub-Antwort nach updates_refresh_local: neuere lokale Werte
+        und die Urteile muessen erhalten bleiben, ohne echte Wartezeit."""
+        self._seed()
+        L._UPDATES_SIG["strata"] = L._updates_sig(self.bin_s)
+
+        def slow_http(*a, **k):
+            self.bin_s.write_bytes(b"s" * 33)
+            L._exe_version = lambda p: "9.9"
+            L._strata_control_local = lambda: "9.9"
+            L.updates_refresh_local()
+            return (200, json.dumps({"tag_name": "v0.1.90", "assets": [
+                {"name": "strata-control-0.1.97-windows-x86_64.zip"}]}))
+
+        L.http_get = slow_http
+        L._exe_version = lambda p: "1.0"
+        L._strata_control_local = lambda: "1.0"
+        L._updates_check_engine("strata", "1.0")
+        info = L._UPDATES["engines"]["strata"]
+        self.assertEqual(info["local"], "9.9")
+        self.assertEqual(info["control_local"], "9.9")
+        self.assertEqual(info["latest"], "0.1.90")
+        self.assertEqual(info["control_latest"], "0.1.97")
+        self.assertFalse(info["update"])
+        self.assertFalse(info["app_update"])
+        self.assertFalse(info["control_update"])
+
     def test_updates_daily_due(self):
         """Faellig-Regeln: aus -> False; laeuft ein Update -> False; nie gestellt -> True;
         unter 24 h -> False; ueber 24 h -> True; Uhr zurueckgestellt -> True."""

@@ -21,10 +21,16 @@ versioning: [SemVer](https://semver.org/).
   are selection lists too, and the value of the last start is marked
   "last".
 
+- Model settings: selection lists have the same width, and the line for
+  changed Basalt values now names the original ones ("Originally: ...").
+
 ### Fixed
 
 - The two Strata update guard tests no longer need an installed Strata on
   the PC: they use an empty dummy strata.cmd like the refresh test does.
+
+- Engine update check: a late answer from GitHub no longer replaces a
+  newer local version that was read in the meantime.
 
 ## [0.30.0] - 2026-12-30
 
