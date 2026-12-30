@@ -1445,15 +1445,17 @@ const I18N = {
   set_t:"Modell-Einstellungen",set_ctx_choice:"Kleiner = weniger VRAM",set_unchanged:"unverändert",set_unchanged_v:"unverändert ({v})",set_nopref:"keine Vorgabe",set_perm:"Änderungen gelten dauerhaft (Basalt-Datei).",set_once:"Gilt nur für den jeweiligen Start. Deine Wahl wird auf diesem Gerät gemerkt.",set_remembered:"{n} gemerkt",set_measured:"Beim letzten Start belegt: etwa {g} GB VRAM",set_reset:"Ursprüngliche Werte",set_reset_c:"Ursprüngliche Werte für dieses Modell wiederherstellen?",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt läuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",upd_engine_app:"Engine aktuell · Desktop-App: v{v} in der Strata-App aktualisieren",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_running:"Update läuft",c_upd_basalt:"Basalt jetzt aktualisieren? Es wird vorher eine Sicherung angelegt. Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
   "set_reasoning-effort":"Nachdenken",set_effort_choice:"Weniger = schneller, oft ungenauer",set_default:"Standard: {v}",set_default_o:"{v} (Standard)",
   eff_none:"aus",eff_off:"aus",eff_low:"niedrig",eff_medium:"mittel",eff_high:"hoch",eff_xhigh:"sehr hoch",eff_max:"maximal",
-  set_vision:"Vision",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
+  set_vision:"Bilder lesen",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
-  set_vram_down_no_images:"Weniger VRAM, keine Bilder",set_vram_down_ctx:"Weniger VRAM, kleinerer Kontext",
-  set_ctx_up_vram_up:"Größerer Kontext, mehr VRAM",set_vram_down_parallel:"Weniger VRAM, weniger Parallelität",
-  set_kv_half_vram:"KV-Kachel halb so groß, weniger VRAM",set_vram_down_slower:"Weniger VRAM, langsamer",
+  set_images_choice_basalt:"Ein braucht beim Lesen kurz VRAM",set_images_choice:"Aus = weniger VRAM",
+  set_no_images:"Dieses Modell kann keine Bilder lesen",set_parallel_choice:"Weniger = weniger VRAM",
+  set_kv_choice:"q4_0 = halb so großer KV-Speicher",set_mtp_choice:"Aus = weniger VRAM, langsamer",
+  set_vram_down_parallel:"Weniger VRAM, weniger Parallelität",
+  set_last:"zuletzt {v}",set_val_off:"aus",set_val_on:"ein",set_val_cpu:"ein (CPU)",set_val_gpu:"ein (GPU)",set_val_gpun:"ein (GPU {n})",
   set_info_only:"Nur zur Info, wird nicht geändert",
   cfg_t:"Vorschlag vor dem Start",cfg_skip:"Ohne Änderung starten",cfg_apply:"Anwenden und starten",
   cfg_note:"Schätzung: ≈ {e} GB VRAM · frei {f} GB. Die Änderung gilt erst beim nächsten Start und wird mit Sicherung geschrieben.",
-  cfg_vision:"Vision: {from} → off",cfg_ctx:"Kontext: {from} → 32768",cfg_maxrunning:"max-running: {from} → 1",
+  cfg_vision:"Bilder lesen: {from} → aus",cfg_ctx:"Kontext: {from} → 32768",cfg_maxrunning:"max-running: {from} → 1",
   pick_t:"Modell wählen",pick_start:"Ausgewähltes Modell starten",est:"≈ {e} GB VRAM (Schätzung) · frei {f} von {t} GB",
   est_after:" · nach Stopp von {o}: ≈ {a} GB frei",est_over:" · passt evtl. nicht komplett in den VRAM",
   c_unload:"{o} hält gerade ein Modell. {o} zuerst stoppen und dann {e} starten?",c_model:"{m} mit {e} starten?",
@@ -1612,15 +1614,17 @@ const I18N = {
   set_t:"Model settings",set_ctx_choice:"Smaller = less VRAM",set_unchanged:"unchanged",set_unchanged_v:"unchanged ({v})",set_nopref:"no preference",set_perm:"Changes are permanent (Basalt file).",set_once:"Applies to that start only. Your choice is remembered on this device.",set_remembered:"{n} remembered",set_measured:"Used at the last start: about {g} GB VRAM",set_reset:"Original values",set_reset_c:"Restore the original values for this model?",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",upd_engine_app:"Engine up to date · Desktop app: update to v{v} in the Strata app",c_upd_strata:"Update Strata now? This may take a while.",upd_running:"Update running",c_upd_basalt:"Update Basalt now? A backup is made first. This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
   "set_reasoning-effort":"Thinking",set_effort_choice:"Less = faster, often less accurate",set_default:"default: {v}",set_default_o:"{v} (default)",
   eff_none:"off",eff_off:"off",eff_low:"low",eff_medium:"medium",eff_high:"high",eff_xhigh:"very high",eff_max:"maximum",
-  set_vision:"Vision",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
+  set_vision:"Read images",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
-  set_vram_down_no_images:"Less VRAM, no images",set_vram_down_ctx:"Less VRAM, smaller context",
-  set_ctx_up_vram_up:"Larger context, more VRAM",set_vram_down_parallel:"Less VRAM, less parallelism",
-  set_kv_half_vram:"Half-size KV cache, less VRAM",set_vram_down_slower:"Less VRAM, slower",
+  set_images_choice_basalt:"On briefly needs VRAM while reading",set_images_choice:"Off = less VRAM",
+  set_no_images:"This model cannot read images",set_parallel_choice:"Fewer = less VRAM",
+  set_kv_choice:"q4_0 = half-size KV cache",set_mtp_choice:"Off = less VRAM, slower",
+  set_vram_down_parallel:"Less VRAM, less parallelism",
+  set_last:"last {v}",set_val_off:"off",set_val_on:"on",set_val_cpu:"on (CPU)",set_val_gpu:"on (GPU)",set_val_gpun:"on (GPU {n})",
   set_info_only:"Info only, not changed",
   cfg_t:"Suggestion before start",cfg_skip:"Start without changes",cfg_apply:"Apply and start",
   cfg_note:"Estimate: ≈ {e} GB VRAM · free {f} GB. The change applies at the next start and is written with a backup.",
-  cfg_vision:"Vision: {from} → off",cfg_ctx:"Context: {from} → 32768",cfg_maxrunning:"max-running: {from} → 1",
+  cfg_vision:"Read images: {from} → off",cfg_ctx:"Context: {from} → 32768",cfg_maxrunning:"max-running: {from} → 1",
   pick_t:"Choose model",pick_start:"Start selected model",est:"≈ {e} GB VRAM (estimate) · free {f} of {t} GB",
   est_after:" · after stopping {o}: ≈ {a} GB free",est_over:" · may not fit completely into VRAM",
   c_unload:"{o} is holding a model. Stop {o} first and then start {e}?",c_model:"Start {m} with {e}?",
@@ -2281,7 +2285,21 @@ function renderStrataSel(){
 function checkedValues(box){ const out = {}; box.querySelectorAll("input:checked, select[data-key]").forEach(i => { const v = i.tagName === "SELECT" ? i.value : i.dataset.to; if (!v) return; const n = Number(v); out[i.dataset.key] = (v === "off" || v === "on" || v.trim() === "" || isNaN(n)) ? v : n; }); return out; }
 function storedOpts(k){ try { return JSON.parse(localStorage.getItem(k)) || {}; } catch(e) { return {}; } }
 // 29.12.: readable names for the thinking levels; every other value is shown as it is
-const setVal = (key, v) => key === "reasoning-effort" && ["none", "off", "low", "medium", "high", "xhigh", "max"].includes(v) ? t("eff_" + v) : v;
+// 30.12.: vision/mtp values too: "off" -> "aus"/"off", "on"/"dynamic" -> "ein"/"on",
+// vision "cpu"/"gpu"/GPU number -> "ein (CPU)"/"ein (GPU)"/"ein (GPU n)"
+const setVal = (key, v) => {
+  if (key === "reasoning-effort" && ["none", "off", "low", "medium", "high", "xhigh", "max"].includes(v)) return t("eff_" + v);
+  if (key === "vision" || key === "mtp") {
+    if (v === "off") return t("set_val_off");
+    if (v === "on" || v === "dynamic") return t("set_val_on");
+    if (key === "vision") {
+      if (v === "cpu") return t("set_val_cpu");
+      if (v === "gpu") return t("set_val_gpu");
+      if (typeof v === "number") return t("set_val_gpun", {n: v});
+    }
+  }
+  return v;
+};
 function renderSettings(box, settings, state, modelId, extra){
   extra = extra || {};
   const same = modelId != null && box.dataset.model === String(modelId);
@@ -2315,7 +2333,9 @@ function renderSettings(box, settings, state, modelId, extra){
   (settings || []).forEach(s => {
     const lab = document.createElement("label"); lab.className = "chk";
     const keyName = "set_" + (s.key === "max-context" ? "maxcontext" : s.key);
-    const cur = (s.current === "not_set" ? t("set_not_set") : setVal(s.key, s.current))
+    const cur = (s.current === "not_set" ? t("set_not_set")
+        : s.last ? t("set_last", {v: setVal(s.key, s.current)})   // 30.12.: a launch value reads "last: off"
+        : setVal(s.key, s.current))
       + (s.default ? " (" + t("set_default", {v: setVal(s.key, s.default)}) + ")" : "");   // 29.12.: what applies when nothing is set
     const txt = (t(keyName) || s.key) + ": " + cur + (s.to != null ? " → " + s.to : "") + (s.effect ? " · " + (t("set_" + s.effect) || s.effect) : "");
     const kept = keep[s.key], admin = BOOT.role === "admin";
@@ -2819,7 +2839,7 @@ function cfgDlgAsk(r){
     (s.suggestions || []).forEach(x => {
       const lab = document.createElement("label"); lab.className = "dlg-row";
       const inp = document.createElement("input"); inp.type = "checkbox"; inp.checked = true; inp.dataset.key = x.key; inp.dataset.to = x.to;
-      const span = document.createElement("span"); span.className = "dlg-txt"; span.textContent = t(keys[x.key] || x.key, {from: x.from});
+      const span = document.createElement("span"); span.className = "dlg-txt"; span.textContent = t(keys[x.key] || x.key, {from: x.key === "vision" ? setVal("vision", x.from) : x.from});
       lab.append(inp, span); rows.appendChild(lab);
     });
     const dlg = $("cfgDlg"); dlg.hidden = false;

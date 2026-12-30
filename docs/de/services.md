@@ -79,8 +79,11 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 
 - **Modellspezifische Einstellungen**: der einklappbare Bereich *Modell-Einstellungen*
   in der Modellauswahl zeigt die Werte für den nächsten Start. Basalt verwendet die
-  gespeicherte Modellkonfiguration; angehakte Werte werden vor dem Start in diese
-  Konfiguration gespeichert und dabei eine Sicherung mit Zeitstempel angelegt. Strata
+  gespeicherte Modellkonfiguration; gewählte Werte werden vor dem Start in diese
+  Konfiguration gespeichert und dabei eine Sicherung mit Zeitstempel angelegt.
+  **Bilder lesen** lässt sich bei beiden ein- und ausschalten; Basalt bietet „ein“ nur
+  an, wenn die Modelldatei den Bildteil enthält. Bei Strata steht vor dem Wert des
+  letzten Starts „zuletzt“. Strata
   verwendet die neueste echte Startdatei, danach die konfigurierte Installationsdatei
   und gespeicherte Auswahlen; fehlende Werte werden als „nicht gesetzt" angezeigt und
   können durch einen vorgeschlagenen Zielwert für den nächsten Start ersetzt werden.

@@ -74,8 +74,11 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 
 - **Per-model settings**: the collapsible *Model settings* area in the model
   picker shows the values for the next start. Basalt uses its saved model
-  configuration; checked values are saved to that configuration before the
-  start, with a timestamped backup. Strata uses the newest real launch file,
+  configuration; selected values are saved to that configuration before the
+  start, with a timestamped backup. **Read images** can be
+  switched on and off for both; Basalt offers "on" only when the model file
+  contains the image part. On the Strata card, the value of the last start is
+  marked "last". Strata uses the newest real launch file,
   then the configured install file and saved choices; missing values are shown
   as *not set* and can be replaced by a suggested target value for the next
   start. The start template forwards `Context`, `Vision`, `Parallel`, `Kv`,

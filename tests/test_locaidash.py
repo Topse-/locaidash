@@ -80,7 +80,9 @@ class T(unittest.TestCase):
         self.assertEqual(L.tr("Strata-Update abgeschlossen.", "en"), "Strata update finished.")
         # apply_basalt_config_changes
         self.assertEqual(L.tr("Unbekannte Config-Aenderung: kv", "en"), "Unknown config change: kv")
-        self.assertEqual(L.tr("Vision darf nur auf off gesetzt werden.", "en"), "Vision can only be set to off.")
+        self.assertEqual(L.tr("Vision darf nur auf off oder dynamic gesetzt werden.", "en"), "Vision can only be set to off or dynamic.")
+        self.assertEqual(L.tr("Vision dynamic braucht eine Modelldatei mit Bild-Teil.", "en"),
+                         "Vision dynamic needs a model file with an image part.")
         self.assertEqual(L.tr("max-context muss eine ganze Zahl sein.", "en"), "max-context must be a whole number.")
         self.assertEqual(L.tr("max-running muss eine ganze Zahl sein.", "en"), "max-running must be a whole number.")
         self.assertEqual(L.tr("max-context ausserhalb 1024..262144.", "en"), "max-context outside 1024..262144.")
@@ -351,6 +353,20 @@ class T(unittest.TestCase):
         self.assertEqual(L.vram_estimate("parts-vision.basalt", size),
                          ((size - 4 * 2**20) // 2**20 + L.VRAM_OVERHEAD_MIB, "size"))
 
+    def test_basalt_vision_in_its_own_section(self):
+        """Qwen4 packs have no "v." tensors and no arch: the tower is the section vision/mmproj."""
+        path = TMP / "own-section.basalt"
+        self._basalt_entry_stub(path, {"model": path.name, "vision": "off"})
+        meta = b'{"tensors": {}}'
+        off = 64 + 2 * 128
+        sec = lambda name, at, n: L.struct.pack("<64sQQ32sB15s", name, at, n, b"", 0, b"")
+        path.write_bytes(L.struct.pack("<8sIIQBB6s32s", b"BASALTMF", 2, 2, 0, 0, 0, b"", b"")
+                         + sec(b"meta", off, len(meta)) + sec(b"vision/mmproj", off + len(meta), 500)
+                         + meta + b"\0" * 500)
+        self.assertEqual(L._basalt_pack_parts(path)["vision"], 500)
+        row = L.basalt_model_settings(path.name)[0]
+        self.assertEqual((row["key"], row["options"]), ("vision", ["dynamic"]))
+
     def test_vram_estimate_basalt_missing_settings_no_read(self):
         """spec and vision missing: engine defaults load everything, the file is not read."""
         path = TMP / "parts-missing.basalt"
@@ -457,6 +473,122 @@ class T(unittest.TestCase):
             est3 = L.vram_estimate("cache-parts.basalt", size2)
         self.assertEqual(len(opens), 2)   # changed file -> read again
         self.assertEqual(est3[0], (size2 - 4 * 2**20) // 2**20 + L.VRAM_OVERHEAD_MIB)
+
+    def test_basalt_vision_settings_rows(self):
+        """30.12.: Basalt vision is always a selection list as the first row; the model file
+        decides the choices (image part / none / unreadable). The config value may be a
+        string or a GPU number - 0 is a number and means ON."""
+        def rows(name, entry, tensors=None, arch="llama", broken=False):
+            path = TMP / name
+            if broken:
+                self._basalt_pack(path, magic=b"XXXXMF")
+            else:
+                self._basalt_pack(path, tensors=tensors, arch=arch)
+            self._basalt_entry_stub(path, entry)
+            return L.basalt_model_settings(name)[0]
+        imgs = {"w": {"bytes": 2**30}, "v.tower": {"bytes": 2**20}}
+        nolo = {"w": {"bytes": 2**30}}
+        # image part present: "dynamic" stays an option
+        r = rows("vis-off.basalt", {"model": "vis-off.basalt", "vision": "off"}, tensors=imgs)
+        self.assertEqual((r["current"], r["options"], r["apply"], r["effect"], r["to"]),
+                         ("off", ["dynamic"], True, "images_choice_basalt", None))
+        r = rows("vis-dyn.basalt", {"model": "vis-dyn.basalt", "vision": "dynamic"}, tensors=imgs)
+        self.assertEqual((r["current"], r["options"]), ("dynamic", ["off"]))
+        r = rows("vis-miss.basalt", {"model": "vis-miss.basalt"}, tensors=imgs)
+        self.assertEqual((r["current"], r["options"], r["default"], r["apply"]),
+                         ("not_set", ["dynamic", "off"], "off", True))
+        r = rows("vis-gpu0.basalt", {"model": "vis-gpu0.basalt", "vision": 0}, tensors=imgs)
+        self.assertEqual((r["current"], r["options"], r["apply"]), (0, ["dynamic", "off"], True))
+        r = rows("vis-cpu.basalt", {"model": "vis-cpu.basalt", "vision": "cpu"}, tensors=imgs)
+        self.assertEqual((r["current"], r["options"]), ("cpu", ["dynamic", "off"]))
+        # no image part: never "dynamic"
+        r = rows("vis-none.basalt", {"model": "vis-none.basalt", "vision": "off"}, tensors=nolo)
+        self.assertEqual((r["current"], r["apply"], r["effect"], r["to"]), ("off", False, "no_images", None))
+        r = rows("vis-none2.basalt", {"model": "vis-none2.basalt"}, tensors=nolo)
+        self.assertEqual((r["current"], r["apply"], r["effect"]), ("off", False, "no_images"))
+        r = rows("vis-none-on.basalt", {"model": "vis-none-on.basalt", "vision": "dynamic"}, tensors=nolo)
+        self.assertEqual((r["current"], r["options"], r["apply"], r["effect"]),
+                         ("dynamic", ["off"], True, "images_choice_basalt"))
+        # unreadable file: info only, unless it is on (then only "off")
+        r = rows("vis-broken.basalt", {"model": "vis-broken.basalt"}, broken=True)
+        self.assertEqual((r["current"], r["apply"], r["effect"]), ("not_set", False, "info_only"))
+        r = rows("vis-broken-on.basalt", {"model": "vis-broken-on.basalt", "vision": "dynamic"}, broken=True)
+        self.assertEqual((r["current"], r["options"], r["apply"], r["effect"]),
+                         ("dynamic", ["off"], True, "images_choice_basalt"))
+        # not a plain .basalt name -> unknown, never raises
+        self._basalt_entry_stub(TMP / "vis-dir.basalt", {"model": "vis-dir.basalt"})
+        r = L.basalt_model_settings("dir/vis-dir.basalt")[0]
+        self.assertEqual((r["current"], r["apply"], r["effect"]), ("not_set", False, "info_only"))
+
+    def test_basalt_vision_apply_dynamic(self):
+        """30.12.: "dynamic" is written only where the model file has the image part;
+        refused otherwise, before anything is written. "off" stays accepted."""
+        cfg = TMP / "basalt_config_vision.json"
+        cfg.write_text(json.dumps({"models": [{"model": "models/vv.basalt", "alias": "V"},
+                                              {"model": "models/plainvv.basalt", "alias": "P"}]}), encoding="utf-8")
+        self._basalt_pack(TMP / "vv.basalt", tensors={"w": {"bytes": 2**30}, "v.tower": {"bytes": 2**20}})
+        self._basalt_pack(TMP / "plainvv.basalt", tensors={"w": {"bytes": 2**30}})
+        saved = (L.basalt_config_files, L.DRY_RUN, L.BASALT_ORIG_FILE, L.BASALT_MODELS)
+        self.addCleanup(lambda: (setattr(L, "basalt_config_files", saved[0]),
+                                 setattr(L, "DRY_RUN", saved[1]), setattr(L, "BASALT_ORIG_FILE", saved[2]),
+                                 setattr(L, "BASALT_MODELS", saved[3])))
+        L.basalt_config_files = lambda: [cfg]
+        L.DRY_RUN = False
+        L.BASALT_MODELS = TMP
+        L.BASALT_ORIG_FILE = TMP / "basalt-original-vision.json"
+        ent = lambda name: next(m for m in json.loads(cfg.read_text(encoding="utf-8"))["models"]
+                                if m["model"].endswith(name))
+        # refused without the image part: nothing written, no backup
+        r = L.apply_basalt_config_changes("plainvv.basalt", {"vision": "dynamic"})
+        self.assertFalse(r["ok"])
+        self.assertEqual(L.tr(r["message"], "en"), "Vision dynamic needs a model file with an image part.")
+        self.assertNotIn("vision", ent("plainvv.basalt"))
+        self.assertFalse(any(p.name.startswith("basalt_config_vision.json.bak-") for p in TMP.iterdir()))
+        # other values stay refused
+        for bad in ("cpu", "gpu", 1, True, "", None):
+            self.assertFalse(L.apply_basalt_config_changes("vv.basalt", {"vision": bad})["ok"], bad)
+        self.assertNotIn("vision", ent("vv.basalt"))
+        # accepted with the image part, written with a backup
+        self.assertTrue(L.apply_basalt_config_changes("vv.basalt", {"vision": "dynamic"})["ok"])
+        self.assertEqual(ent("vv.basalt")["vision"], "dynamic")
+        self.assertTrue(any(p.name.startswith("basalt_config_vision.json.bak-") for p in TMP.iterdir()))
+        # "off" is accepted everywhere, even without the image part
+        self.assertTrue(L.apply_basalt_config_changes("plainvv.basalt", {"vision": "off"})["ok"])
+        self.assertEqual(ent("plainvv.basalt")["vision"], "off")
+
+    def test_strata_settings_rows(self):
+        """30.12.: vision/parallel/kv/mtp are selection lists; the last used value stays in
+        the list, "last" marks launch values; every option passes the start-script whitelist."""
+        entry = {"id": "x", "family": "qwen", "model": "q2_0"}
+        out = {s["key"]: s for s in L.strata_model_settings(entry, launch={})}
+        self.assertEqual(out["vision"]["options"], ["on", "off"])
+        self.assertEqual(out["parallel"]["options"], [1, 2, 3, 4])
+        self.assertEqual(out["kv"]["options"], ["int8", "q4_0"])
+        self.assertEqual(out["mtp"]["options"], ["on", "off"])
+        for k in ("vision", "parallel", "kv", "mtp"):
+            self.assertTrue(out[k]["apply"] and out[k]["to"] is None)
+            self.assertEqual(out[k]["current"], "not_set")
+            self.assertFalse(out[k]["last"])
+        # launch values: shown as current, "last" true; unknown values are shown but not offered
+        vals = {"vision": "gpu", "parallel": 3, "kv": "fp16", "mtp": "on", "context": "65536"}
+        out = {s["key"]: s for s in L.strata_model_settings(entry, launch=vals)}
+        self.assertEqual((out["vision"]["current"], out["vision"]["last"]), ("gpu", True))
+        self.assertNotIn("gpu", out["vision"]["options"])
+        self.assertEqual((out["parallel"]["current"], out["parallel"]["last"]), (3, True))
+        self.assertIn(3, out["parallel"]["options"])
+        self.assertEqual((out["kv"]["current"], out["kv"]["last"]), ("fp16", True))
+        self.assertNotIn("fp16", out["kv"]["options"])
+        self.assertEqual((out["mtp"]["current"], out["mtp"]["last"]), ("on", True))
+        self.assertTrue(out["context"]["last"])
+        # every offered value is accepted by the start-script whitelist (not "unknown option")
+        saved = L.STRATA_START
+        self.addCleanup(lambda: setattr(L, "STRATA_START", saved))
+        L.STRATA_START = TMP / "strata-fehlt.cmd"
+        for k, s in out.items():
+            for v in list(s.get("options") or []) + ([s["to"]] if s.get("to") is not None else []):
+                r = L._strata_start_script("x", {k: v})
+                self.assertNotIn("Unbekannte Strata-Option", r["message"], f"{k}={v}")
+                self.assertIn("Nicht gefunden", r["message"])   # whitelist passed, file missing
 
 
     def test_history(self):
@@ -601,9 +733,13 @@ class T(unittest.TestCase):
             self.assertEqual(vals["vision"], "cpu")
             got = {x["key"]: x for x in L.strata_model_settings({"id": "u", "family": "nemochonk", "model": "Ultra"}, vals)}
             self.assertEqual(got["context"]["current"], "128k")
-            self.assertEqual(got["parallel"]["apply"], False)
-            self.assertEqual(got["kv"]["apply"], False)  # 'auto' is shown, not guessed
-            self.assertEqual(got["mtp"]["apply"], False)
+            # 30.12.: every row is a selection list (apply True); the launch values carry "last"
+            self.assertTrue(all(got[k]["apply"] and got[k]["last"] for k in ("vision", "parallel", "kv", "mtp")))
+            self.assertEqual((got["parallel"]["current"], got["parallel"]["options"]), (1, [1, 2, 3, 4]))
+            self.assertEqual(got["kv"]["current"], "auto")        # 'auto' is shown, not guessed
+            self.assertNotIn("auto", got["kv"]["options"])
+            self.assertEqual((got["vision"]["current"], got["vision"]["options"]), ("cpu", ["on", "off"]))
+            self.assertEqual(got["mtp"]["current"], "off")
         finally:
             L.STRATA_LAUNCH = old
 
@@ -1709,6 +1845,30 @@ console.log("ok");
         self.assertIn("while (list.firstChild) list.removeChild(list.firstChild)", html)
         self.assertNotIn('bkSelList").innerHTML', html)
         self.assertIn(".bk-sel-list{max-height:40vh;overflow-y:auto}", html)
+
+    def test_vision_select_texts_ui(self):
+        """30.12.: image reading and the Strata rows are selection lists; every new string
+        lives in BOTH dictionaries, the old checkbox-effect strings are gone, and the
+        readable values ("last: off", "on (GPU n)") are wired into renderSettings and the
+        config dialog."""
+        html = (Path(__file__).resolve().parents[1] / "ui" / "index.html").read_text(encoding="utf-8")
+        for k in ("set_vision", "set_images_choice_basalt", "set_images_choice", "set_no_images",
+                  "set_parallel_choice", "set_kv_choice", "set_mtp_choice", "set_last",
+                  "set_val_off", "set_val_on", "set_val_cpu", "set_val_gpu", "set_val_gpun",
+                  "cfg_vision"):
+            self.assertEqual(html.count(k + ":"), 2, k)
+        # the German row reads "Bilder lesen" with real umlauts, the English "Read images"
+        self.assertIn('set_vision:"Bilder lesen"', html)
+        self.assertIn('set_vision:"Read images"', html)
+        # the old checkbox-effect strings are no longer needed anywhere
+        for k in ("set_vram_down_no_images", "set_kv_half_vram", "set_vram_down_slower",
+                  "set_vram_down_ctx", "set_ctx_up_vram_up"):
+            self.assertNotIn(k, html, k)
+        # "last" values run through setVal; vision/mtp map off/on/dynamic/cpu/gpu/number
+        self.assertIn('s.last ? t("set_last", {v: setVal(s.key, s.current)})', html)
+        self.assertIn('if (typeof v === "number") return t("set_val_gpun", {n: v});', html)
+        # the config dialog shows the readable old value: "Bilder lesen: ein (GPU) → aus"
+        self.assertIn('{from: x.key === "vision" ? setVal("vision", x.from) : x.from}', html)
 
     def test_backup_projekt_group_ui(self):
         """28.12.: the script lists one "projekt:<folder>" item per project (group "projekte").

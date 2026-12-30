@@ -4362,12 +4362,14 @@ def _basalt_pack_parts(path) -> dict:
             table = f.read(128 * n)
             if len(table) < 128 * n:
                 raise ValueError("short section table")
-            meta = None
+            meta, mmproj = None, 0
             for i in range(n):
                 name, off, nbytes, _sha, _m_part, _m_pad = _BASALT_PACK_SEC.unpack_from(table, 128 * i)
-                if name.rstrip(b"\0") == b"meta":
+                name = name.rstrip(b"\0")
+                if name == b"meta" and meta is None:
                     meta = (off, nbytes)
-                    break
+                elif name == b"vision/mmproj":      # some packs (Qwen4) keep the tower in its own section
+                    mmproj = nbytes
             if meta is None:
                 raise ValueError("no meta section")
             meta_off, meta_len = meta
@@ -4399,6 +4401,7 @@ def _basalt_pack_parts(path) -> dict:
                 dflash += b
             elif tname.startswith("v."):
                 vision += b
+        vision = vision or mmproj
         if dflash + vision > size:
             raise ValueError("part sizes larger than the file")
         res = {"dflash": dflash, "vision": vision, "arch": arch or ""}
@@ -4437,6 +4440,22 @@ def _basalt_unused_bytes(name: str) -> int:
         return total
     except Exception:
         return 0
+
+
+def _basalt_vision_parts(model_file: str) -> str:
+    """Does the model file carry the vision tower? "images" (v.* bytes present), "none"
+    (readable pack, arch known, no v.* bytes) or "unknown" (unreadable file, not a plain
+    *.basalt name). Same name rule as _basalt_unused_bytes; never raises."""
+    try:
+        name = str(model_file)
+        if not name.endswith(".basalt") or "/" in name or "\\" in name:
+            return "unknown"
+        parts = _basalt_pack_parts(BASALT_MODELS / name)
+        if parts["vision"] > 0:
+            return "images"
+        return "none" if parts["arch"] else "unknown"
+    except Exception:
+        return "unknown"
 
 
 def vram_estimate(name: str, size_bytes: int) -> tuple[int, str]:
@@ -4604,12 +4623,15 @@ def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
     if the write fails. Skipped in dry_run."""
     if DRY_RUN:
         return {"ok": True, "dry_run": True, "changed": sorted(changes)}
-    allowed = {"vision": ("off",), "max-context": None, "max-running": None, "reasoning-effort": None}
+    allowed = {"vision": ("off", "dynamic"), "max-context": None, "max-running": None, "reasoning-effort": None}
     for k, v in changes.items():
         if k not in allowed:
             return {"ok": False, "message": f"Unbekannte Config-Aenderung: {k}"}
-        if k == "vision" and v != "off":
-            return {"ok": False, "message": "Vision darf nur auf off gesetzt werden."}
+        if k == "vision" and v not in ("off", "dynamic"):
+            return {"ok": False, "message": "Vision darf nur auf off oder dynamic gesetzt werden."}
+        # 30.12.: dynamic only where the file carries the image part - refused before any write
+        if k == "vision" and v == "dynamic" and _basalt_vision_parts(model_file) != "images":
+            return {"ok": False, "message": "Vision dynamic braucht eine Modelldatei mit Bild-Teil."}
         if k == "reasoning-effort" and v not in basalt_effort_options(model_file):
             return {"ok": False, "message": "Unbekannte Stufe fuer das Nachdenken."}
         # 28.12.: type(v) is int, not isinstance(v, int) - booleans must not pass as numbers
@@ -4641,9 +4663,29 @@ def basalt_model_settings(model_file: str) -> list[dict]:
     if not entry:
         return []
     out = []
-    if entry.get("vision") not in (None, "off"):
-        out.append({"key": "vision", "current": entry.get("vision"), "to": "off", "apply": True,
-                    "effect": "vram_down_no_images"})
+    # 30.12.: vision is always a selection list (never a hidden checkbox): the model file
+    # decides which choices are safe ("images" = the file carries the image part; an
+    # unreadable file or a file without it never offers "dynamic"). The value may be a
+    # string ("dynamic"/"cpu"/"off") or a GPU number - 0 is a number and means ON.
+    parts = _basalt_vision_parts(model_file)
+    vision = entry.get("vision")
+    if parts == "images":
+        row = {"key": "vision", "current": "not_set" if vision is None else vision,
+               "to": None, "apply": True,
+               "options": [v for v in ("dynamic", "off") if v != vision],
+               "effect": "images_choice_basalt"}
+        if vision is None:
+            row["default"] = "off"          # Basalt's default when the key is missing
+        out.append(row)
+    elif not (vision is None or vision == "off"):   # on: only "off" is safe, never "dynamic"
+        out.append({"key": "vision", "current": vision, "to": None, "apply": True,
+                    "options": ["off"], "effect": "images_choice_basalt"})
+    elif parts == "none":
+        out.append({"key": "vision", "current": "off", "to": None, "apply": False,
+                    "effect": "no_images"})
+    else:                                        # unreadable file: info only
+        out.append({"key": "vision", "current": "not_set" if vision is None else vision,
+                    "to": None, "apply": False, "effect": "info_only"})
     try:
         ctx = int(entry.get("max-context") or 0)
     except (TypeError, ValueError):
@@ -4915,55 +4957,30 @@ def strata_model_settings(entry: dict, launch: dict | None = None) -> list[dict]
     choices = ["32k", "64k", "128k"]
     out.append({"key": "context", "current": ctx_label or "not_set",
                 "to": next(v for v in choices if v != ctx_label), "apply": True,
-                "options": choices, "effect": "ctx_choice"})
+                "options": choices, "last": bool(launch.get("context")), "effect": "ctx_choice"})
+    # 30.12.: vision/parallel/kv/mtp are always selection lists like reasoning-effort.
+    # "last": True marks a current value that came from the launch values (not the
+    # configured context), so the UI can show it as "last: off".
     vision = launch.get("vision") or ""
-    if vision and vision not in ("off",):
-        out.append({"key": "vision", "current": vision, "to": "off", "apply": True,
-                    "effect": "vram_down_no_images"})
-    elif vision:
-        out.append({"key": "vision", "current": vision, "to": None, "apply": False,
-                    "effect": "info_only"})
-    else:
-        out.append({"key": "vision", "current": "not_set", "to": "off", "apply": True,
-                    "effect": "vram_down_no_images"})
+    out.append({"key": "vision", "current": vision or "not_set", "to": None, "apply": True,
+                "options": ["on", "off"], "last": bool(vision), "effect": "images_choice"})
     try:
         par = int(launch.get("parallel") or 0)
     except (TypeError, ValueError):
         par = 0
-    if par > 1:
-        out.append({"key": "parallel", "current": par, "to": 1, "apply": True,
-                    "effect": "vram_down_parallel"})
-    elif par == 1:
-        out.append({"key": "parallel", "current": 1, "to": None, "apply": False,
-                    "effect": "info_only"})
-    else:
-        out.append({"key": "parallel", "current": "not_set", "to": 1, "apply": True,
-                    "effect": "vram_down_parallel"})
+    out.append({"key": "parallel", "current": par if par > 0 else "not_set", "to": None, "apply": True,
+                "options": [1, 2, 3, 4], "last": par > 0, "effect": "parallel_choice"})
     kv = str(launch.get("kv") or "").lower()
-    if kv in ("int8", "fp16"):
-        out.append({"key": "kv", "current": kv, "to": "q4_0", "apply": True,
-                    "effect": "kv_half_vram"})
-    elif kv:
-        out.append({"key": "kv", "current": kv, "to": None, "apply": False,
-                    "effect": "info_only"})
-    else:
-        out.append({"key": "kv", "current": "not_set", "to": "q4_0", "apply": True,
-                    "effect": "kv_half_vram"})
+    out.append({"key": "kv", "current": kv or "not_set", "to": None, "apply": True,
+                "options": ["int8", "q4_0"], "last": bool(kv), "effect": "kv_choice"})
     mtp = launch.get("mtp") or ""
-    if mtp == "on":
-        out.append({"key": "mtp", "current": "on", "to": "off", "apply": True,
-                    "effect": "vram_down_slower"})
-    elif mtp == "off":
-        out.append({"key": "mtp", "current": "off", "to": None, "apply": False,
-                    "effect": "info_only"})
-    else:
-        out.append({"key": "mtp", "current": "not_set", "to": "off", "apply": True,
-                    "effect": "vram_down_slower"})
+    out.append({"key": "mtp", "current": mtp or "not_set", "to": None, "apply": True,
+                "options": ["on", "off"], "last": bool(mtp), "effect": "mtp_choice"})
     options = strata_effort_options(entry)    # 29.12.: last, and only for families that support it
     if options:
         effort = launch.get("effort") or ""
         out.append({"key": "reasoning-effort", "current": effort or "not_set", "to": None, "apply": True,
-                    "options": list(options), "default": "high",
+                    "options": list(options), "default": "high", "last": bool(effort),
                     "effect": "effort_choice"})
     return out
 
@@ -9674,7 +9691,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Nachdenken fuer dieses Modell nicht unterstuetzt: diese Strata-Familie kennt keine Stufe '(.+?)'\.",
      r"Thinking is not supported for this model: this Strata family has no level '\1'."),
     (r"Unbekannte Config-Aenderung: (\S+)", r"Unknown config change: \1"),
-    (r"Vision darf nur auf off gesetzt werden\.", "Vision can only be set to off."),
+    (r"Vision darf nur auf off oder dynamic gesetzt werden\.", "Vision can only be set to off or dynamic."),
+    (r"Vision dynamic braucht eine Modelldatei mit Bild-Teil\.", "Vision dynamic needs a model file with an image part."),
     (r"(max-context|max-running) muss eine ganze Zahl sein\.", r"\1 must be a whole number."),
     (r"max-context ausserhalb 1024\.\.262144\.", "max-context outside 1024..262144."),
     (r"Keine urspruenglichen Werte gespeichert\.", "No original values saved."),

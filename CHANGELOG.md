@@ -15,6 +15,12 @@ versioning: [SemVer](https://semver.org/).
   start button shows "Running", is disabled, and a hint line below the
   buttons explains to stop it first. Otherwise nothing changes.
 
+- Model settings: "Read images" is always shown and can be switched on
+  and off for Basalt and Strata. Basalt offers "on" only when the model
+  file contains the image part. Parallel, KV and MTP on the Strata card
+  are selection lists too, and the value of the last start is marked
+  "last".
+
 ### Fixed
 
 - The two Strata update guard tests no longer need an installed Strata on
