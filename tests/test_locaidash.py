@@ -1918,11 +1918,16 @@ console.log("ok");
         self.assertFalse(cfg["updates"]["enabled"])
 
     def test_strata_update_guard_when_running(self):
-        """27.12.: while Strata runs, the update is refused with a message and no cmd is started."""
-        saved = (L.strata_model, L.run)
+        """27.12.: while Strata runs, the update is refused with a message and no cmd is started.
+        30.12.: dummy strata.cmd wie bei test_strata_update_refresh_without_force, damit der Test
+        nicht von einer installierten Strata auf dem PC haengt."""
+        dummy = TMP / "strata.cmd"
+        dummy.write_text("", encoding="utf-8")
+        saved = (L._x, L.strata_model, L.run)
         def restore():
-            L.strata_model, L.run = saved
+            L._x, L.strata_model, L.run = saved
         self.addCleanup(restore)
+        L._x = lambda p: dummy
         L.strata_model = lambda: {"serving": True, "app_running": True, "model": None}
         L.run = lambda *a, **k: (_ for _ in ()).throw(AssertionError("cmd must not run"))
         r = L.act_strata_update()
@@ -1931,11 +1936,15 @@ console.log("ok");
 
     def test_strata_update_guard_when_basalt_running(self):
         """27.12.: while Basalt runs, the Strata update is refused too (the update test-starts
-        a model; with Basalt holding VRAM that test start can fail)."""
-        saved = (L.strata_model, L.listeners, L.processes, L.run)
+        a model; with Basalt holding VRAM that test start can fail). 30.12.: dummy strata.cmd,
+        damit der Test nicht von einer installierten Strata auf dem PC haengt."""
+        dummy = TMP / "strata.cmd"
+        dummy.write_text("", encoding="utf-8")
+        saved = (L._x, L.strata_model, L.listeners, L.processes, L.run)
         def restore():
-            L.strata_model, L.listeners, L.processes, L.run = saved
+            L._x, L.strata_model, L.listeners, L.processes, L.run = saved
         self.addCleanup(restore)
+        L._x = lambda p: dummy
         L.strata_model = lambda: {"serving": False, "app_running": False, "model": None}
         L.listeners = lambda: {8080}
         L.processes = lambda: []
@@ -4242,6 +4251,33 @@ class StrataStart(unittest.TestCase):
         p = L.models_payload()
         self.assertFalse(p["strata"]["start_script"])
 
+    def test_models_payload_marks_only_the_running_model(self):
+        """30.12.: "loaded" marks exactly the entry whose model Strata serves (http 200 with
+        a served name); without http 200 no entry is loaded. strata_model is stubbed,
+        nothing runs and no real Strata files are read."""
+        L.STRATA_START = self.script
+        saved_sm = L.strata_model
+        self.addCleanup(setattr, L, "strata_model", saved_sm)
+        served = {"serving": True, "app_running": True, "http": 200, "model": "fam1-q4"}
+        L.strata_model = lambda: served
+        p = L.models_payload()
+        self.assertEqual({m["id"]: m["loaded"] for m in p["strata"]["models"]},
+                         {"m1": True, "m2": False})
+        served["http"] = 503                              # not 200 -> nothing is marked
+        p = L.models_payload()
+        self.assertFalse(any(m["loaded"] for m in p["strata"]["models"]))
+
+    def test_running_state_texts_and_hints_exist_once(self):
+        """30.12.: both new keys are in both i18n dictionaries, the two hint lines exist,
+        and the disabled rules live only in startBtns() (one place)."""
+        html = (self.ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+        for k in ("btn_running", "run_hint"):
+            self.assertEqual(html.count(k + ":"), 2, k)
+        self.assertIn('id="bRunHint" hidden', html)
+        self.assertIn('id="sRunHint" hidden', html)
+        self.assertEqual(html.count(".disabled = eng ? true :"), 2)   # both inside startBtns()
+        self.assertIn("function startBtns(){", html)
+
     def test_strata_start_stays_a_family_model_action(self):
         self.assertIn("strata_start", L.FAMILY_MODEL_ACTIONS)
         self.assertFalse(L.role_allows("family", "strata_start"))      # off by default
@@ -4274,15 +4310,59 @@ class StrataStart(unittest.TestCase):
         self.assertIn('if (btn.dataset.smodel) { body.model = $("smodel").value;', html)
         self.assertIn("body.strata_opts", html)
         self.assertIn("btn.dataset.noModels", html)
-        # 29.12.: zusaetzlich das Update-Gate (urEng) - beide Engines starten waehrend
-        # eines laufenden Updates nicht
-        self.assertIn("if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = !!urEng || (ex && !!lk.basalt_holds);", html)
+        # 30.12.: disabled-Regeln liegen jetzt in startBtns() (eine Stelle), inklusive
+        # Update-Gate (urEng) und der neuen Regel "das gewaehlte Modell laeuft selbst"
+        self.assertIn("function startBtns(){", html)
+        self.assertIn("if (!sBtn.dataset.noModels) sBtn.disabled = eng ? true : (!!urEng || (ex && !!lk.basalt_holds) || runS);", html)
         for k in ("strata_pick_hint", "strata_no_models"):
             self.assertIn(k + ":", html)          # both i18n dictionaries carry the key
             self.assertEqual(html.count(k + ":"), 2)
         self.assertIn("Ein fehlendes Modell wird ggf. heruntergeladen.", html)
         self.assertIn("A missing model may be downloaded.", html)
         self.assertIn('t("strata_in_app")', html)   # the no-script fallback text stays
+
+
+class StrataRunningId(unittest.TestCase):
+    """strata_running_id() (30.12.): liefert nur eineindeutig den Eintrag, dessen Modell
+    Strata gerade ausliefert - sonst None (nie raten). Die Regeln folgen
+    _strata_launch_file_values. Reine Funktion: keine Dateien, keine Prozesse."""
+
+    ENTRIES = [
+        {"id": "q4k", "family": "qwen4-35b-a3b", "model": "UD-Q6_K_XL"},
+        {"id": "fl", "family": "qwen", "model": "IQ3_S"},
+        {"id": "oth", "family": "gemma", "model": "IT"},
+    ]
+
+    def test_family_model_id_and_case_variants_match(self):
+        e = self.ENTRIES
+        self.assertEqual(L.strata_running_id("qwen4-35b-a3b-ud-q6_k_xl", e), "q4k")
+        self.assertEqual(L.strata_running_id("QWEN4-35B-A3B-UD-Q6-K-XL", e), "q4k")
+        self.assertEqual(L.strata_running_id("qwen3.8-flash-next-iq3_s", e), "fl")
+        self.assertEqual(L.strata_running_id("q4k", e), "q4k")          # id direct
+        self.assertEqual(L.strata_running_id(" My_Id ", e + [{"id": "My_Id", "family": "x", "model": "y"}]),
+                         "My_Id")                                        # id normalised
+
+    def test_underscore_dash_and_suffix_variants(self):
+        e = self.ENTRIES
+        self.assertEqual(L.strata_running_id("qwen4-35b-a3b-ud_q6_k_xl", e), "q4k")
+        self.assertEqual(L.strata_running_id("qwen4_35b_a3b-ud-q6-k-xl", e), "q4k")
+        self.assertEqual(L.strata_running_id("qwen3.8-flash-next-iq3-s", e), "fl")
+
+    def test_no_match_and_two_matches_are_none(self):
+        self.assertIsNone(L.strata_running_id("llama-3-8b", self.ENTRIES))
+        self.assertIsNone(L.strata_running_id("q4k", []))
+        two = [{"id": "a", "family": "qwen", "model": "IQ3_S"},
+               {"id": "b", "family": "QWEN", "model": "iq3_s"}]         # same name twice
+        self.assertIsNone(L.strata_running_id("qwen-iq3-s", two))
+
+    def test_empty_or_incomplete_never_matches_and_never_raises(self):
+        e = self.ENTRIES
+        self.assertIsNone(L.strata_running_id("", e))
+        self.assertIsNone(L.strata_running_id(None, e))
+        self.assertIsNone(L.strata_running_id("q4k", None))
+        bad = [{"id": "x"}, {"family": "qwen"}, {"id": "y", "family": "", "model": "IQ3_S"}]
+        self.assertIsNone(L.strata_running_id("qwen-iq3-s", bad))
+        self.assertIsNone(L.strata_running_id("x", bad))
 
 class EngineStartVisibility(unittest.TestCase):
     """29.12. (Engine-Start-Sichtbarkeit): der Serverzustand um den echten Engine-Start.
@@ -11385,6 +11465,295 @@ class UpdatesControlSplit(unittest.TestCase):
         # Reset-Knopf steht unter einem Admin-Gate (direkt vor dem basalt_reset-Aufruf)
         i = html.index('action: "basalt_reset"')
         self.assertIn('BOOT.role === "admin"', html[max(0, i - 900):i])
+
+
+class UpdatesRefreshLocal(unittest.TestCase):
+    """30.12. (A14): lokale Auffrischung ohne Netz (updates_refresh_local, updates_daily_due,
+    updates_loop) und der Fehler-Weg in _updates_check_engine (bekannter latest bleibt).
+    Komplett offline: http_get, _exe_version, _strata_control_local und die Programmpfade sind
+    gesetzt; die Signaturen nutzen echte Temp-Dateien mit verschiedenen Groessen (kein Timing)."""
+
+    def setUp(self):
+        for name in ("http_get", "_exe_version", "_strata_control_local", "BASALT_BIN",
+                     "STRATA_DESKTOP", "UPDATES_ENABLED", "UPDATES_BASALT", "_updates_last_request",
+                     "updates_check", "updates_daily_due", "time"):
+            self.addCleanup(setattr, L, name, getattr(L, name))
+        saved_engines = json.loads(json.dumps(L._UPDATES["engines"]))   # tief, wie in UpdatesControlSplit
+        saved_checked = L._UPDATES["checked_at"]
+        saved_sig = dict(L._UPDATES_SIG)
+
+        def restore():
+            L._UPDATES["engines"].clear()
+            L._UPDATES["engines"].update(saved_engines)
+            L._UPDATES["checked_at"] = saved_checked
+            L._UPDATES_SIG.clear()
+            L._UPDATES_SIG.update(saved_sig)
+        self.addCleanup(restore)
+        self.bin_b = TMP / "upd-refresh-basalt.exe"
+        self.bin_s = TMP / "upd-refresh-strata.exe"
+        self.bin_b.write_bytes(b"b" * 11)
+        self.bin_s.write_bytes(b"s" * 22)
+        L.BASALT_BIN = self.bin_b
+        L.STRATA_DESKTOP = self.bin_s
+        L._updates_last_request = None
+
+    def _seed(self):
+        """Beide Engines mit frischem Stand: lokal 1.0, latest 9.9, also Update-Hinweis."""
+        L._UPDATES["engines"]["basalt"] = {"local": "1.0", "latest": "9.9", "update": True, "url": None}
+        L._UPDATES["engines"]["strata"] = {"local": "1.0", "latest": "9.9", "update": True,
+                                           "control_local": "1.0", "control_latest": "9.9",
+                                           "control_update": True, "app_update": True, "url": None}
+
+    def test_refresh_picks_up_changed_program_file(self):
+        """Aendert sich die Programmdatei aussen dran: die lokale Version wird neu gelesen und
+        der Hinweis rechnet sich aus dem gespeicherten latest neu - ohne jedes http_get."""
+        self._seed()
+        calls = []
+        L.http_get = lambda *a, **k: calls.append(a)
+        L._exe_version = lambda p: "9.9"
+        L._strata_control_local = lambda: "9.9"
+        L._UPDATES_SIG["basalt"] = (0, 1)   # bewusst ungleich der echten Datei
+        L._UPDATES_SIG["strata"] = (0, 1)
+        L.updates_refresh_local()
+        self.assertEqual(calls, [])                              # keine einzelne Anfrage
+        pay = L.updates_payload()["engines"]
+        self.assertEqual(pay["basalt"]["local"], "9.9")
+        self.assertFalse(pay["basalt"]["update"])               # latest 9.9 == lokal 9.9
+        self.assertEqual(pay["strata"]["local"], "9.9")
+        self.assertFalse(pay["strata"]["update"])
+        self.assertFalse(pay["strata"]["app_update"])
+        self.assertEqual(L._UPDATES_SIG["basalt"], L._updates_sig(self.bin_b))
+        self.assertEqual(L._UPDATES_SIG["strata"], L._updates_sig(self.bin_s))
+
+    def test_refresh_skips_unchanged_file(self):
+        """Unveraenderte Signatur: _exe_version wird nicht erneut aufgerufen."""
+        self._seed()
+        reads = []
+        L._exe_version = lambda p: reads.append(p) or "9.9"
+        L._strata_control_local = lambda: "1.0"
+        L._UPDATES_SIG["basalt"] = L._updates_sig(self.bin_b)
+        L._UPDATES_SIG["strata"] = L._updates_sig(self.bin_s)
+        L.updates_refresh_local()
+        self.assertEqual(reads, [])
+        pay = L.updates_payload()["engines"]
+        self.assertEqual(pay["basalt"]["local"], "1.0")
+        self.assertTrue(pay["basalt"]["update"])               # 9.9 > 1.0: Hinweis bleibt
+
+    def test_refresh_unreadable_version_keeps_old(self):
+        """Datei da, Version nicht lesbar (wird ersetzt): alter Stand bleibt, Signatur wird
+        nicht uebernommen, das naechste Mal wird erneut gelesen."""
+        self._seed()
+        reads = []
+
+        def fake_exe(p):
+            reads.append(p)
+            return None if len(reads) == 1 else "9.8"
+        L._exe_version = fake_exe
+        L._strata_control_local = lambda: "1.0"
+        L._UPDATES_SIG["basalt"] = (0, 999)
+        L._UPDATES_SIG["strata"] = L._updates_sig(self.bin_s)   # strata unveraendert
+        L.updates_refresh_local()
+        pay = L.updates_payload()["engines"]
+        self.assertEqual(pay["basalt"]["local"], "1.0")
+        self.assertEqual(L._UPDATES_SIG["basalt"], (0, 999))
+        L.updates_refresh_local()                               # zweiter Versuch: jetzt lesbar
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(L.updates_payload()["engines"]["basalt"]["local"], "9.8")
+        self.assertNotEqual(L._UPDATES_SIG["basalt"], (0, 999))
+
+    def test_refresh_control_change_alone(self):
+        """Control kann sich ohne die Desktop-Exe aendern: control_update wird neu berechnet,
+        die Programmdateien bleiben unangetastet (keine neue Version gelesen)."""
+        L._UPDATES["engines"]["strata"] = {"local": "1.0", "latest": "2.0", "update": True,
+                                           "control_local": "9.9", "control_latest": "9.9",
+                                           "control_update": False, "app_update": False, "url": None}
+        reads = []
+        L._exe_version = lambda p: reads.append(p) or "1.0"
+        L._strata_control_local = lambda: "1.0"
+        L._UPDATES_SIG["basalt"] = L._updates_sig(self.bin_b)
+        L._UPDATES_SIG["strata"] = L._updates_sig(self.bin_s)
+        L.updates_refresh_local()
+        self.assertEqual(reads, [])
+        pay = L.updates_payload()["engines"]["strata"]
+        self.assertEqual(pay["control_local"], "1.0")
+        self.assertTrue(pay["control_update"])                 # 9.9 > 1.0
+        self.assertTrue(pay["update"])                         # latest 2.0 > lokal 1.0 bleibt
+
+    def test_refresh_no_hint_when_switches_off(self):
+        """Ausgeschaltet darf kein Hinweis zurueckkommen: updates.enabled aus leert latest und
+        control_latest, updates.basalt aus leert nur Basalt - auch nach der Auffrischung."""
+        self._seed()
+        calls = []
+        L.http_get = lambda *a, **k: calls.append(a)
+        L._exe_version = lambda p: "9.9"
+        L._strata_control_local = lambda: "9.9"
+        L._UPDATES_SIG["basalt"] = (0, 1)
+        L._UPDATES_SIG["strata"] = (0, 1)
+        L.UPDATES_ENABLED = False
+        L.updates_check()                                      # Ausschalten leert die Flags
+        L.updates_refresh_local()
+        pay = L.updates_payload()["engines"]
+        self.assertEqual(calls, [])
+        self.assertFalse(pay["basalt"]["update"])
+        self.assertFalse(pay["strata"]["update"])
+        self.assertIsNone(pay["strata"]["control_update"])
+        # nur Basalt aus: Strata-Hinweis bleibt, der Basalt-Hinweis kommt nicht zurueck
+        L.UPDATES_ENABLED = True
+        L.UPDATES_BASALT = False
+        L._UPDATES["engines"]["basalt"] = {"local": "1.0", "latest": None, "update": False, "url": None}
+        L._UPDATES["engines"]["strata"] = {"local": "1.0", "latest": "9.9", "update": True,
+                                           "control_local": "9.9", "control_latest": "9.9",
+                                           "control_update": False, "app_update": True, "url": None}
+        L._UPDATES_SIG["basalt"] = (0, 1)
+        L.updates_refresh_local()
+        pay = L.updates_payload()["engines"]
+        self.assertFalse(pay["basalt"]["update"])
+        self.assertTrue(pay["strata"]["update"])
+
+    def test_refresh_does_nothing_while_update_running(self):
+        """Solange ein Engine-Update laeuft, passiert bei der Auffrischung nichts."""
+        self._seed()
+        L._exe_version = lambda p: "9.9"
+        L._strata_control_local = lambda: "9.9"
+        L._UPDATES_SIG["basalt"] = (0, 1)
+        L._UPDATES_SIG["strata"] = (0, 1)
+        self.assertIsNone(L._update_claim("basalt"))
+        try:
+            L.updates_refresh_local()
+        finally:
+            L._update_release()
+        pay = L.updates_payload()["engines"]["basalt"]
+        self.assertEqual(pay["local"], "1.0")
+        self.assertEqual(L._UPDATES_SIG["basalt"], (0, 1))
+
+    def test_updates_daily_due(self):
+        """Faellig-Regeln: aus -> False; laeuft ein Update -> False; nie gestellt -> True;
+        unter 24 h -> False; ueber 24 h -> True; Uhr zurueckgestellt -> True."""
+        L.UPDATES_ENABLED = True
+        L._updates_last_request = None
+        self.assertTrue(L.updates_daily_due(now=1000.0))
+        L._updates_last_request = 1000.0
+        self.assertFalse(L.updates_daily_due(now=1000.0 + 23 * 3600))
+        self.assertTrue(L.updates_daily_due(now=1000.0 + 24 * 3600))
+        self.assertTrue(L.updates_daily_due(now=900.0))          # Uhr zurueckgestellt
+        L.UPDATES_ENABLED = False
+        L._updates_last_request = 1.0
+        self.assertFalse(L.updates_daily_due(now=99999.0))
+        L.UPDATES_ENABLED = True
+        self.assertIsNone(L._update_claim("strata"))
+        try:
+            self.assertFalse(L.updates_daily_due(now=99999.0))
+        finally:
+            L._update_release()
+
+    def test_failed_later_request_keeps_known_latest(self):
+        """Ein fehlgeschlagener spaeterer Request (Code != 200, kaputtes JSON) laesst den
+        bekannten latest/control_latest-Stand nicht verschwinden: der Hinweis bleibt."""
+        L._exe_version = lambda p: "1.0"
+        L._strata_control_local = lambda: "1.0"
+        L.UPDATES_ENABLED = True
+        L.http_get = lambda *a, **k: (200, '{"tag_name": "v2.0", "assets": '
+                                       '[{"name": "strata-control-2.0-windows-x86_64.zip"}]}')
+        L.updates_check(force=True)
+        pay = L.updates_payload()["engines"]
+        self.assertEqual(pay["basalt"]["latest"], "2.0")
+        self.assertTrue(pay["basalt"]["update"])
+        self.assertEqual(pay["strata"]["control_latest"], "2.0")
+        self.assertTrue(pay["strata"]["control_update"])
+        L.http_get = lambda *a, **k: (500, "")
+        L.updates_check(force=True)
+        pay = L.updates_payload()["engines"]
+        self.assertEqual(pay["basalt"]["latest"], "2.0")          # bekannter Stand bleibt
+        self.assertTrue(pay["basalt"]["update"])
+        self.assertEqual(pay["strata"]["control_latest"], "2.0")
+        self.assertTrue(pay["strata"]["control_update"])
+        L.http_get = lambda *a, **k: (200, "kaputt")              # kaputtes JSON zaehlt auch
+        L.updates_check(force=True)
+        pay = L.updates_payload()["engines"]
+        self.assertEqual(pay["basalt"]["latest"], "2.0")
+        self.assertTrue(pay["basalt"]["update"])
+
+    def test_updates_loop_checks_only_when_due(self):
+        """updates_loop: genau EINE Pruefung beim Start; danach wird nur bei faelliger
+        taeglicher Anfrage (updates_daily_due) erneut geprueft (ohne Force). Ein Fehler in
+        der ersten Pruefung, in updates_daily_due() oder in einer spaeteren Pruefung
+        beendet die Schleife nicht und lost keine zusaetzlichen Pruefungen aus."""
+        def run(n_sleeps, daily, first_raises=False, check_raises_at=None):
+            sleeps, checks = [], []
+
+            class _Stop(BaseException):
+                pass
+
+            def fake_sleep(s):
+                sleeps.append(s)
+                if len(sleeps) >= n_sleeps:
+                    raise _Stop()
+
+            def fake_check(force=False):
+                checks.append(force)
+                if first_raises and len(checks) == 1:
+                    raise RuntimeError("boom")
+                if check_raises_at is not None and len(checks) == check_raises_at:
+                    raise RuntimeError("boom")
+            L.time = SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=fake_sleep)
+            L.updates_check = fake_check
+            L.updates_daily_due = daily
+            try:
+                L.updates_loop()
+            except _Stop:
+                pass
+            return sleeps, checks
+
+        # 5 Aufwachen, nie faellig -> insgesamt genau eine Pruefung (nur der Start-Check)
+        sleeps, checks = run(5, lambda: False)
+        self.assertEqual(sleeps, [600] * 5)
+        self.assertEqual(checks, [False])
+        # faellig bei genau einem Aufwachen -> insgesamt zwei Pruefungen
+        seq = iter([False, False, True, False])
+        sleeps, checks = run(4, lambda: next(seq, False))
+        self.assertEqual(sleeps, [600] * 4)
+        self.assertEqual(checks, [False, False])
+        # erste Pruefung wirft, danach nie faellig -> genau eine Pruefung, Schleife laeuft weiter
+        sleeps, checks = run(2, lambda: False, first_raises=True)
+        self.assertEqual(sleeps, [600, 600])
+        self.assertEqual(checks, [False])
+        # updates_daily_due wirft bei einem Aufwachen -> ueberlebt, keine zusaetzliche Pruefung
+        state = {"n": 0}
+
+        def daily_boom():
+            state["n"] += 1
+            if state["n"] == 2:
+                raise RuntimeError("boom")
+            return False
+        sleeps, checks = run(4, daily_boom)
+        self.assertEqual(sleeps, [600] * 4)
+        self.assertEqual(checks, [False])
+        # eine faelligkeitsbasierte Pruefung wirft -> Schleife ueberlebt, kein dritter Check
+        seq2 = iter([True, False])
+        sleeps, checks = run(3, lambda: next(seq2, False), check_raises_at=2)
+        self.assertEqual(sleeps, [600] * 3)
+        self.assertEqual(checks, [False, False])
+
+    def test_check_does_not_store_sig_when_version_unreadable(self):
+        """Datei da, Version gerade nicht lesbar (sie wird ersetzt): updates_check speichert
+        die Signatur nicht; updates_refresh_local liest beim naechsten Mal erneut."""
+        self._seed()
+        L._UPDATES_SIG["basalt"] = (0, 7)
+        L._UPDATES_SIG["strata"] = (0, 7)
+        calls = []
+        L.http_get = lambda *a, **k: calls.append(a)
+        L.UPDATES_ENABLED = False
+        L._exe_version = lambda p: None              # Datei existiert, Version unlesbar
+        L._strata_control_local = lambda: "1.0"
+        L.updates_check()
+        self.assertEqual(calls, [])
+        self.assertEqual(L._UPDATES_SIG["basalt"], (0, 7))       # Signatur NICHT gespeichert
+        self.assertEqual(L._UPDATES_SIG["strata"], (0, 7))
+        self.assertEqual(L.updates_payload()["engines"]["basalt"]["local"], "1.0")   # alter Stand
+        L._exe_version = lambda p: "9.9"              # jetzt lesbar
+        L.updates_refresh_local()
+        self.assertEqual(L.updates_payload()["engines"]["basalt"]["local"], "9.9")
+        self.assertNotEqual(L._UPDATES_SIG["basalt"], (0, 7))
 
 
 if __name__ == "__main__":

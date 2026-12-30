@@ -4,6 +4,22 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Engine update check: GitHub release metadata is now requested at startup
+  and then about once a day while locAIdash runs. A version changed
+  outside of locAIdash (for example in the Strata desktop app) shows up
+  by itself within about a minute, without a request to GitHub.
+
+- Engine cards: while the selected model is the one running, its green
+  start button shows "Running", is disabled, and a hint line below the
+  buttons explains to stop it first. Otherwise nothing changes.
+
+### Fixed
+
+- The two Strata update guard tests no longer need an installed Strata on
+  the PC: they use an empty dummy strata.cmd like the refresh test does.
+
 ## [0.30.0] - 2026-12-30
 
 ### Added

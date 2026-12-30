@@ -20,7 +20,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `tls.extra_san` | Zusätzliche DNS-Namen für das Zertifikat, zum Beispiel `my-pc` |
 | `pair_host` | Hostname im Kopplungs-QR-Code (Standard: erster nicht-lokaler Eintrag in `allowed_hosts`) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (beide standardmäßig `false`) |
-| `updates.enabled` | `true` (Standard) prüft beim Start Release-Metadaten für Basalt und Strata bei GitHub; `false` schaltet die Prüfung aus |
+| `updates.enabled` | `true` (Standard) prüft beim Start und danach etwa einmal täglich Release-Metadaten für Basalt und Strata bei GitHub; `false` schaltet die Prüfung aus |
 | `updates.basalt` | `true` (Standard) bietet Basalt-Updates an (Prüfung + Knopf); `false` schaltet nur den Basalt-Teil ab, Strata bleibt. Verbirgt nur die Update-Funktion – es macht locAIdash **nicht** kompatibel mit der Basalt-Desktop-App |
 | `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken |
 | `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |

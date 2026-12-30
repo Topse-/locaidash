@@ -62,8 +62,9 @@ and desktop, with a dark UI, in German and English.
   clearly marked features: the chat's web search may download the full text of its hits,
   and the library's *Fetch link* button loads one page whose address you type (see
   [Chat](docs/en/chat.md) and [Library](docs/en/library.md)). With `updates.enabled`
-  (default `true`), a startup check also retrieves release metadata from GitHub for
-  Basalt and Strata; it sends no chat, library, device or settings data there. The Strata *Update*
+  (default `true`), a check also retrieves release metadata from GitHub for Basalt
+  and Strata: at startup and then about once a day while locAIdash runs; it sends
+  no chat, library, device or settings data there. The Strata *Update*
   button runs Strata's own `strata update`, which downloads the new version from the internet; the
   Basalt *Update* button downloads the official Windows archive from the GitHub release (size and
   SHA-256 checksum are checked) and may then run `uv sync`, which downloads Python packages from

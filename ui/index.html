@@ -174,6 +174,7 @@ body.chat-full .foot{display:none}
 .tab.on{background:var(--inner);border-color:var(--line);color:var(--text)}
 .pane{display:flex;flex-direction:column;gap:10px}
 .sec-h{display:flex;align-items:baseline;gap:8px;font-size:17px;font-weight:500;color:var(--text);margin-bottom:12px}
+.run-hint{margin-top:8px;font-size:12px;color:var(--muted)}
 .sec-h .hint{font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
 /* 19.12. (2.): SYSTEM-Block einklappbar (Topse) — Klick auf den Kopf,
    Pfeil zeigt die Richtung, Zustand pro Geraet (aib_sys_fold). */
@@ -821,6 +822,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
           <button class="btn btn-green" type="button" data-act="basalt_start" data-model="1" data-i18n="start">Starten</button>
           <button class="btn btn-red" type="button" data-act="basalt_stop" data-confirm="c_basalt_stop" data-i18n="stop">Stoppen</button>
         </div>
+        <div class="run-hint" id="bRunHint" hidden data-i18n="run_hint">Dieses Modell läuft. Für andere Einstellungen oder ein anderes Modell zuerst stoppen.</div>
       </div>
       <div id="engList" class="eng-list"></div>
       <div class="engine" id="engStrata">
@@ -838,6 +840,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
           <button class="btn btn-green" type="button" data-act="strata_start" data-confirm="c_strata_start" data-smodel="1" data-i18n="start">Starten</button>
           <button class="btn btn-red" type="button" data-act="strata_stop" data-confirm="c_strata_stop" data-i18n="stop">Stoppen</button>
         </div>
+        <div class="run-hint" id="sRunHint" hidden data-i18n="run_hint">Dieses Modell läuft. Für andere Einstellungen oder ein anderes Modell zuerst stoppen.</div>
       </div>
     </div>
     <div class="card">
@@ -1374,6 +1377,7 @@ const I18N = {
   gpu_load:"GPU-Last",cpu_load:"CPU-Last",temp:"Temperatur",power:"Aufnahme",speed:"Speed-Test",
   stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre:",
   lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
+  btn_running:"Läuft",run_hint:"Dieses Modell läuft. Für andere Einstellungen oder ein anderes Modell zuerst stoppen.",
   services:"Dienste",proj:"Projekt",system:"System",confirm_needed:"Bestätigung nötig",sys_fold:"System-Block ein-/ausklappen",
   dash_started:"Zuletzt gestartet",dash_running:"läuft seit",dash_days:"{d} T {h} Std {m} Min",dash_hm:"{h} Std {m} Min",
   
@@ -1540,6 +1544,7 @@ const I18N = {
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",speed:"Speed test",
   stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
   lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
+  btn_running:"Running",run_hint:"This model is running. Stop it first to use other settings or another model.",
   services:"Services",proj:"Project",system:"System",confirm_needed:"Confirmation required",sys_fold:"Collapse or expand the system block",
   dash_started:"Last started",dash_running:"running for",dash_days:"{d} d {h} h {m} min",dash_hm:"{h} h {m} min",
   
@@ -1724,6 +1729,7 @@ function applyI18n(){
   $("langBtn").textContent = lang === "de" ? "English" : "Deutsch";
   msgRender();
   if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist(); if (bkSelItems && !$("bkSel").hidden) bkSelRender(); if (chatInited && !chatCtrl) chatRenderLog();
+  startBtns();   // 30.12.: Knopf-Text sofort in der neuen Sprache (startBtns verlaesst sich auf leere lastS/mdl)
 }
 function setLang(l){
   lang = l; try { localStorage.setItem("aib_lang", l); } catch(e) {}
@@ -1853,6 +1859,38 @@ function curStart(){
   }
   return startLocal;
 }
+// 30.12.: die zwei Start-Knoepfe an einer Stelle: Text ("Starten" / "Läuft"), disabled und
+// die Hinweisleisten. Disabled nach den alten Regeln (solange ein Start gezeigt wird (eng),
+// waehrend ein Update laeuft, wenn die Sperre die andere Engine haelt; Strata ohne Modelle
+// bleibt aus) plus: das gewaehlte Modell laeuft selbst. Laeuft es, muss es zuerst gestoppt
+// werden; mit jedem anderen Modell oder ohne laufendes Modell gilt wieder "Starten".
+function startBtns(){
+  const s = lastS || {}, sv = s.services || {}, b = sv.basalt || {}, st = sv.strata || {};
+  const lk = s.lock || {}, ex = !lastS || lastS.exclusive !== false, urEng = (s.update_running || {}).engine || "";
+  const cs = curStart();
+  let eng = cs ? cs.engine : "";
+  if ((eng === "basalt" && b.loaded) || (eng === "strata" && st.model)) eng = "";   // gleiche Rueckregel wie renderStart
+  const bsel = $("bmodel"), ssel = $("smodel"), stM = (mdl || {}).strata || {};
+  // Basalt: das gemeldete Modell (Datei oder Alias, wie renderS) ist das in #bmodel gewaehlte
+  const bmo = (s.basalt_models || []).find(x => x.file === b.model || x.alias === b.model);
+  const runB = !!b.loaded && !!b.model && !!bsel && (bmo ? bmo.file : b.model) === bsel.value;
+  // Strata: Startskript konfiguriert, Status und Auswahl gleich aktuell (st.model ===
+  // stM.current, sonst ist mdl aelter als der Status) und der gewaehlte Eintrag laedt
+  const runS = !!stM.start_script && !!st.model && st.model === stM.current && !!ssel
+               && (stM.models || []).some(x => x.id === ssel.value && x.loaded === true);
+  document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => {
+    x.disabled = eng ? true : (!!urEng || (ex && !!lk.strata_holds) || runB);
+    x.textContent = runB ? t("btn_running") : t("start");
+  });
+  const sBtn = document.querySelector('#engStrata [data-act="strata_start"]');
+  if (sBtn) {
+    if (!sBtn.dataset.noModels) sBtn.disabled = eng ? true : (!!urEng || (ex && !!lk.basalt_holds) || runS);
+    sBtn.textContent = runS ? t("btn_running") : t("start");
+  }
+  const bh = $("bRunHint"), sh = $("sRunHint");
+  if (bh) bh.hidden = !runB;
+  if (sh) sh.hidden = !runS;
+}
 function startEngFor(act, body){
   if (act === "basalt_start") return {engine: "basalt", model: (body && body.model) || ""};
   if (act === "strata_start") return {engine: "strata", model: (body && body.model) || ""};
@@ -1904,10 +1942,8 @@ function renderStart(){
     $("lockState").textContent = eng === "strata" ? t("strata_starting_holds") : t("basalt_starting_holds");
     $("lockBar").hidden = false;
   }
-  // Start-Knoepfe: solange gestartet wird, alles aus; danach gelten wieder die alten Regeln
-  document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => x.disabled = eng ? true : (!!ur.engine || (ex && !!lk.strata_holds)));
-  const sBtn = document.querySelector('#engStrata [data-act="strata_start"]');
-  if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = eng ? true : (!!ur.engine || (ex && !!lk.basalt_holds));
+  // Start-Knoepfe: Text und disabled kommen aus startBtns() (eine Stelle fuer alle Regeln)
+  startBtns();
   const pk = $("pickBtn");
   if (pk) { if (eng) pk.disabled = true; else if (!pickRunning) pk.disabled = false; }
   // Modell-Kopfzeile: waehrend des Starts ohne geladenes Modell "startet … <Name>" statt "Kein Modell geladen"
@@ -2001,10 +2037,6 @@ function renderS(s){
   updRow("basaltUpd", "basaltUpdateBtn", "basaltUpdBusy", "basalt");
   const exEl = $("exLock");
   if (exEl && document.activeElement !== exEl) exEl.checked = !ex;
-  // 29.12.: waehrend eines laufenden Updates starten beide Engines nicht (der Server lehnt ab)
-  document.querySelectorAll('#engBasalt [data-act="basalt_start"]').forEach(x => x.disabled = !!urEng || (ex && !!lk.strata_holds));
-  const sBtn = document.querySelector('#engStrata [data-act="strata_start"]');
-  if (sBtn && !sBtn.dataset.noModels) sBtn.disabled = !!urEng || (ex && !!lk.basalt_holds);
   $("hEngines").textContent = b.up ? "Basalt " + t("active").toLowerCase() : st.up ? "Strata " + t("active").toLowerCase() : t("off");
   const sel = $("bmodel"), cur = sel.value, ms = s.basalt_models || [];
   // Neu bauen, wenn sich die Liste inhaltlich aendert (Datei oder Alias getauscht), nicht nur bei anderer Anzahl.
@@ -2017,6 +2049,7 @@ function renderS(s){
   // Geladenes Modell einmal vorwaehlen (28.12.): nur beim Wechsel, eine eigene Wahl bleibt danach stehen.
   const run = b.loaded && bmo ? bmo.file : "";
   if (run !== (sel.dataset.run || "")) { sel.dataset.run = run; if (run) sel.value = run; }
+  startBtns();   // 30.12.: Knopf-Text und disabled nach dem Neuaufbau/Vorwaehlen der Liste
   if (typeof renderBasaltSettings === "function") renderBasaltSettings();
   // services
   const svc = [["dOwui","tOwui",sv.owui],["dSx","tSx",sv.searxng],["dOc","tOc",sv.opencode]];
@@ -2241,6 +2274,7 @@ function renderStrataSel(){
   }
   sel.title = st.start_script && !ms.length ? t("strata_no_models") : "";
   renderStrataSettings();
+  startBtns();   // 30.12.: Knopf-Text und disabled nach dem Neuaufbau der Liste
 }
 // 28.12.: one collector for all "apply" checkbox boxes. "off"/"on" and plain strings stay
 // strings, numeric strings become numbers - exactly what the four former call sites did.
@@ -2409,8 +2443,8 @@ function renderEst(){
 }
 async function loadModels(holdKey){ try { mdl = await api("/api/models"); renderPicker(); if (typeof chatVisionUpdate === "function" && chatInited) chatVisionUpdate(); if (holdKey !== undefined) mdlHoldKey = holdKey; } catch(e) {} }
 $("pickSel").addEventListener("change", () => { mdlUserPick = $("pickSel").value; renderEst(); });
-$("smodel").addEventListener("change", () => renderStrataSettings());
-$("bmodel").addEventListener("change", () => renderBasaltSettings());
+$("smodel").addEventListener("change", () => { renderStrataSettings(); startBtns(); });
+$("bmodel").addEventListener("change", () => { renderBasaltSettings(); startBtns(); });
 $("pickBtn").addEventListener("click", async () => {
   const it = pickItems().find(x => x.key === $("pickSel").value); if (!it) return;
   if (!confirm(t("c_model", {m: it.label, e: it.ename}) + (mdl.exclusive === false && $("pickEst").classList.contains("bad") ? "\n\n" + t("c_vram_warn") : ""))) return;
@@ -2770,6 +2804,9 @@ async function pollS(force){
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { pollM(); pollS(); chatBgWake(); } });
 setInterval(pollM, 2500); setInterval(pollS, 10000);
+// 30.12.: die Update-Zeile haengt an renderS (sie entscheidet, solange ein Update oder eine Engine laeuft);
+// daher /api/updates im 60-Sekunden-Takt nur bei sichtbarer Seite laden und danach renderS(lastS).
+setInterval(async () => { if (document.hidden) return; await loadUpdates(); if (lastS) renderS(lastS); }, 60000);
 
 // Config-Vorschlag (27.12.): Dialog mit Haken; loest mit {config_decided:1} (+ config_apply)
 // oder null (Abbruch) auf.
@@ -2806,7 +2843,7 @@ async function actRun(act, body, btn){
     msg(r.message || JSON.stringify(r), r.ok);
   }
   catch(e) { msg(t("err_conn"), false); }
-  finally { btn.disabled = false; pollM(); pollS(true); loadUpdates(); if (act === "backup") loadBackup(); }
+  finally { btn.disabled = false; startBtns(); pollM(); pollS(true); loadUpdates(); if (act === "backup") loadBackup(); }   // 30.12.: startBtns sperrt den Knopf sofort wieder, wenn das gewaehlte Modell laeuft
 }
 function actBody(btn){
   const body = {action: btn.dataset.act};

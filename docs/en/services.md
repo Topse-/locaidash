@@ -19,7 +19,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   starts while the exclusive lock is on. With the lock off, Basalt and Strata
   may run at the same time. Starting another Basalt model while Basalt is
   running is refused with a message to stop it first; nothing is stopped
-  automatically and no config value is changed.
+  automatically and no config value is changed. While the selected model
+  runs, the start button shows "Running" and stays disabled, and a hint
+  line below explains to stop it first.
 - **Basalt**: start / stop; choose another model through the model picker. Supports Basalt 0.7 (new in 0.4.0):
   models that need their own flags live in separate `basalt_config.<name>.json`
   files, and the Basalt light tells the states apart — “Active” (model loaded),
@@ -117,9 +119,11 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 - **Recommendation**: the picker suggests the largest Basalt model whose
   estimate fits, optionally with its last measured tok/s, and names the model
   Basalt currently holds.
-- **Engine updates**: at startup, with `updates.enabled` (default `true`), the
+- **Engine updates**: with `updates.enabled` (default `true`), the
   dashboard reads the local versions and checks GitHub release metadata for
-  Basalt and Strata. Errors are silent. Strata offers an update button that
+  Basalt and Strata at startup and then about once a day. A version changed
+  outside of locAIdash shows up by itself within about a minute, without a
+  request to GitHub. Errors are silent. Strata offers an update button that
   runs `strata update` after confirmation and refuses to update while Strata or
   Basalt is running. It updates Engine and Control; the desktop app is updated
   separately in the Strata app. The asterisk opens this explanation. When the

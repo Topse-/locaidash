@@ -20,7 +20,7 @@ See `config.example.json` for a complete template. Important keys:
 | `tls.extra_san` | Extra DNS names for the certificate, for example `my-pc` |
 | `pair_host` | Host name used in the pairing QR code (default: first non-local `allowed_hosts` entry) |
 | `roles` | `family_can_start_models`, `family_can_speedtest` (both `false` by default) |
-| `updates.enabled` | `true` (default) checks GitHub release metadata for Basalt and Strata at startup; `false` disables the check |
+| `updates.enabled` | `true` (default) checks GitHub release metadata for Basalt and Strata at startup and then about once a day; `false` disables the check |
 | `updates.basalt` | `true` (default) offers Basalt updates (check + button); `false` switches off only the Basalt part, Strata stays. This only hides the update function – it does **not** make locAIdash compatible with the Basalt desktop app |
 | `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs |
 | `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |

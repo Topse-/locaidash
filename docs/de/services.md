@@ -20,7 +20,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Sperre aus, dürfen Basalt und Strata gleichzeitig laufen. Läuft Basalt schon,
   lehnt locAIdash den Start eines anderen Basalt-Modells ab und bittet dich, es
   zuerst zu stoppen. Nichts wird automatisch gestoppt und kein
-  Konfigurationswert geändert.
+  Konfigurationswert geändert. Läuft das gewählte Modell, zeigt der
+  Startknopf „Läuft“ und ist gesperrt, und eine Hinweisleiste darunter
+  erklärt, es zuerst zu stoppen.
 - **Basalt**: Start / Stopp; ein anderes Modell wählst du über die Modellauswahl. Unterstützt Basalt 0.7 (neu in
   0.4.0): Modelle mit eigenen Flaggen liegen in separaten
   `basalt_config.<name>.json`-Dateien, und die Basalt-Ampel unterscheidet die
@@ -124,9 +126,12 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
 - **Empfehlung**: die Modellauswahl schlägt das größte Basalt-Modell vor, dessen
   Schätzung passt, optional mit der zuletzt gemessenen tok/s-Zahl, und nennt das
   Modell, das Basalt gerade hält.
-- **Engine-Updates**: Beim Start liest das Dashboard mit `updates.enabled`
-  (Standard `true`) die lokalen Versionen und prüft Release-Metadaten für Basalt
-  und Strata bei GitHub. Fehler bleiben still. Strata bietet einen Update-Knopf,
+- **Engine-Updates**: Mit `updates.enabled` (Standard `true`) liest das Dashboard
+  die lokalen Versionen und prüft beim Start und danach etwa einmal täglich
+  Release-Metadaten für Basalt und Strata bei GitHub. Eine Version, die außerhalb
+  von locAIdash geändert wurde (zum Beispiel in der Strata-Desktop-App), zeigt
+  sich innerhalb von etwa einer Minute von selbst, ohne Anfrage bei GitHub.
+  Fehler bleiben still. Strata bietet einen Update-Knopf,
   der nach Bestätigung `strata update` ausführt und das Update verweigert, solange
   Strata oder Basalt läuft. Er aktualisiert Engine und Control; die Desktop-App
   aktualisierst du separat in der Strata-App. Das Sternchen öffnet diese

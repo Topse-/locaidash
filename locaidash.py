@@ -483,7 +483,8 @@ CFG_ODYSSEUS_PROJECT = str((CFG.get("wsl") or {}).get("odysseus_project", "odyss
 WSL_ENABLED = (CFG.get("wsl") or {}).get("enabled", False) is True
 # Engine update check (27.12.): on by default; the settings page (/settings, admin) can switch it off
 # via "updates": {"enabled": false}. When on, a background thread compares the local Basalt/Strata
-# version with the latest GitHub release once per start (see updates_check below).
+# version with the latest GitHub release at start and then about once a day while locAIdash
+# runs (see updates_check / updates_loop below).
 UPDATES_ENABLED = (CFG.get("updates") or {}).get("enabled", True) is not False
 # 29.12.: updates.basalt - only literal false switches the Basalt update function off (no GitHub
 # request for Basalt, no hint/button; the local version stays visible). For users who update
@@ -2881,6 +2882,15 @@ def status_invalidate() -> None:
 UPDATES_REPOS = {"basalt": "jesdga95/basalt", "strata": "Niko1221/Strata"}
 UPDATES_LOCK = threading.Lock()
 _UPDATES: dict = {"checked_at": None, "engines": {}}   # engine id -> {local, latest, update, url}
+# 30.12. (A14): UPDATES_CHECK_LOCK laeuft waehrend einer ganzen Pruefung (updates_check haelt
+# bis zum Ende); updates_refresh_local nimmt sie nur versuchsweise und tut dann nichts, damit
+# nichts mitten in eine Pruefung hinein schreibt. UPDATES_LOCK bleibt fuer kurze Datenzugriffe.
+# _UPDATES_SIG merkt pro Engine (mtime_ns, size) der Programmdatei;
+# _updates_last_request ist die Zeit (time.time()) des letzten wirklich gestellten Requests.
+UPDATES_CHECK_LOCK = threading.Lock()
+_UPDATES_SIG: dict = {"basalt": None, "strata": None}
+_updates_last_request: float | None = None
+UPDATES_INTERVAL_S = 24 * 3600   # taegliche GitHub-Anfrage; die Schleife wacht alle 600 s (updates_loop)
 
 # 29.12. (Basalt-Update, Abschnitt 3): gemeinsamer Zustand "Update laeuft" fuer Basalt und
 # Strata. Es laeuft immer nur EIN Update (atomarer Antrag); solange eins laeuft, wird kein
@@ -3063,10 +3073,36 @@ def _strata_control_latest(rel) -> str | None:
     return best
 
 
+def _updates_sig(path):
+    """30.12. (A14): (mtime_ns, size) einer Programmdatei als Signatur fuer den lokalen
+    Aenderungsschutz; None wenn die Datei fehlt. Günstig, nur zum Vergleichen."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size)
+
+
+def _updates_recompute(info: dict) -> None:
+    """30.12. (A14): die Urteile einer Engine aus den bereits gespeicherten Werten neu
+    berechnen - dieselben Regeln wie eine frische Pruefung: update (bei Strata zusaetzlich
+    app_update) aus 'latest' gegen 'local', control_update aus 'control_latest' gegen
+    'control_local' (None, solange eine Seite unbekannt). Ohne 'latest' gibt es keinen
+    Update-Hinweis."""
+    newer = bool(info.get("latest") and info.get("local") and _ver_gt(info["latest"], info["local"]))
+    info["update"] = newer
+    if "app_update" in info:
+        info["app_update"] = newer
+    if "control_latest" in info:
+        cl, ctl = info["control_latest"], info.get("control_local")
+        info["control_update"] = (None if cl is None or ctl is None else _ver_gt(cl, ctl))
+
+
 def _updates_clear_flags(engine: str | None = None) -> None:
     """28.12.: no check ran (or the check is off): drop stale 'update available' results so
     the banner does not keep showing an old verdict. 29.12.: engine limits it to one engine
-    (updates.basalt off clears only the Basalt verdict)."""
+    (updates.basalt off clears only the Basalt verdict). 30.12.: auch control_latest wird
+    geleert, damit eine spaetere lokale Auffrischung keinen Hinweis zurueckbringt."""
     with UPDATES_LOCK:
         for eid, info in _UPDATES["engines"].items():
             if engine is not None and eid != engine:
@@ -3076,34 +3112,48 @@ def _updates_clear_flags(engine: str | None = None) -> None:
             if eid == "strata":
                 # 29.12.: auch das Control-/App-Fazit ist ein alter Hinweis und muss weg, sonst
                 # bleibt nach dem Abschalten eine Zeile stehen. control_local darf bleiben.
+                info["control_latest"] = None
                 info["control_update"] = None
                 info["app_update"] = False
 
 
 def updates_check(force: bool = False) -> None:
     """Read the local versions; if enabled (or force), also compare with GitHub in background threads.
-    Runs detached at start and after the toggle; never raises. When disabled (and not forced) no
-    request is sent and stale update flags are cleared (28.12.). 29.12.: updates.basalt off skips
-    the Basalt request (the local version is still read, the stale Basalt verdict is cleared)."""
-    local = {"basalt": _exe_version(BASALT_BIN), "strata": _exe_version(STRATA_DESKTOP)}
-    with UPDATES_LOCK:
-        for eid, v in local.items():
-            _UPDATES["engines"].setdefault(eid, {})["local"] = v
-        _UPDATES["checked_at"] = now_str()
-    if not (UPDATES_ENABLED or force):
-        _updates_clear_flags()
-        return
-    if not UPDATES_BASALT:
+    Runs detached at start, after the toggle and about once a day from updates_loop; never raises.
+    When disabled (and not forced) no request is sent and stale update flags are cleared (28.12.).
+    29.12.: updates.basalt off skips the Basalt request (the local version is still read, the
+    stale Basalt verdict is cleared). 30.12.: the whole run holds UPDATES_CHECK_LOCK and records
+    the file signatures BEFORE reading the versions; the request time is remembered whatever the
+    result is (updates_daily_due)."""
+    global _updates_last_request
+    with UPDATES_CHECK_LOCK:
+        sig = {"basalt": _updates_sig(BASALT_BIN), "strata": _updates_sig(STRATA_DESKTOP)}
+        local = {"basalt": _exe_version(BASALT_BIN), "strata": _exe_version(STRATA_DESKTOP)}
         with UPDATES_LOCK:
-            _UPDATES["engines"]["basalt"] = {"local": local["basalt"], "latest": None,
-                                             "update": False, "url": None}
-    eids = [eid for eid in UPDATES_REPOS if eid != "basalt" or UPDATES_BASALT]
-    threads = [threading.Thread(target=_updates_check_engine, args=(eid, local.get(eid)), daemon=True)
-               for eid in eids]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join(timeout=8)
+            for eid in ("basalt", "strata"):
+                if local[eid] is None and sig[eid] is not None:
+                    # 30.12.: Datei da, Version gerade nicht lesbar (sie wird ersetzt): Signatur
+                    # und alter Stand bleiben, updates_refresh_local versucht es erneut
+                    local[eid] = (_UPDATES["engines"].get(eid) or {}).get("local")
+                    continue
+                _UPDATES_SIG[eid] = sig[eid]
+                _UPDATES["engines"].setdefault(eid, {})["local"] = local[eid]
+            _UPDATES["checked_at"] = now_str()
+        if not (UPDATES_ENABLED or force):
+            _updates_clear_flags()
+            return
+        if not UPDATES_BASALT:
+            with UPDATES_LOCK:
+                _UPDATES["engines"]["basalt"] = {"local": local["basalt"], "latest": None,
+                                                 "update": False, "url": None}
+        eids = [eid for eid in UPDATES_REPOS if eid != "basalt" or UPDATES_BASALT]
+        threads = [threading.Thread(target=_updates_check_engine, args=(eid, local.get(eid)), daemon=True)
+                   for eid in eids]
+        _updates_last_request = time.time()   # egal wie das Ergebnis ausfaellt
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=8)
 
 
 def _updates_check_engine(eid: str, local) -> None:
@@ -3120,6 +3170,7 @@ def _updates_check_engine(eid: str, local) -> None:
         info["url"] = f"https://github.com/{repo}/releases"
         code, body = http_get(f"https://api.github.com/repos/{repo}/releases/latest", timeout=5,
                               headers={"User-Agent": "locAIdash", "Accept": "application/vnd.github+json"})
+        ok = False
         if code == 200:
             try:
                 rel = json.loads(body)
@@ -3128,16 +3179,21 @@ def _updates_check_engine(eid: str, local) -> None:
             if not isinstance(rel, dict):
                 rel = {}
             tag = str(rel.get("tag_name") or "")
-            if eid == "strata":
-                info["control_latest"] = _strata_control_latest(rel)
-                cl = info["control_local"]
-                info["control_update"] = (None if cl is None or info["control_latest"] is None
-                                          else _ver_gt(info["control_latest"], cl))
-                info["app_update"] = bool(tag and local and _ver_gt(tag, local))
             if tag:
+                ok = True
                 info["latest"] = tag.lstrip("vV")
-                if local:
-                    info["update"] = _ver_gt(tag, local)
+                if eid == "strata":
+                    info["control_latest"] = _strata_control_latest(rel)
+        if not ok:
+            # 30.12.: die Anfrage ist fehlgeschlagen (einmal offline, kaputtes JSON, kein Tag):
+            # die sonst bekannten letzten Versionen behalten, damit ein vorhandener Hinweis
+            # nicht wegen eines einmaligen Fehlers verschwindet.
+            with UPDATES_LOCK:
+                prev = dict(_UPDATES["engines"].get(eid) or {})
+            info["latest"] = prev.get("latest")
+            if eid == "strata":
+                info["control_latest"] = prev.get("control_latest")
+        _updates_recompute(info)
     with UPDATES_LOCK:
         _UPDATES["engines"][eid] = info
 
@@ -3147,6 +3203,84 @@ def updates_payload() -> dict:
         return {"enabled": UPDATES_ENABLED, "basalt": UPDATES_BASALT,
                 "checked_at": _UPDATES["checked_at"],
                 "engines": {k: dict(v) for k, v in _UPDATES["engines"].items()}}
+
+
+def updates_refresh_local() -> None:
+    """30.12. (A14): lokale Auffrischung OHNE Netzwerk-Request. GET /api/updates ruft sie
+    vor dem Senden des Payloads auf: Aendert sich die Signatur (mtime_ns, size) einer
+    Programmdatei - zum Beispiel ein Update ausserhalb von locAIdash in der Strata-Desktop-
+    App -, wird die Version mit _exe_version neu gelesen. Ist die Datei zwar da, die Version
+    aber nicht lesbar (sie wird gerade ersetzt), bleiben die alten Werte stehen und die
+    Signatur wird nicht uebernommen, damit das naechste Mal erneut probiert wird. Bei Strata
+    wird zusaetzlich immer _strata_control_local() neu gelesen (Control kann sich ohne die
+    Desktop-Exe aendern). Danach werden die Urteile aus den gespeicherten
+    'latest'/'control_latest' neu berechnet (_updates_recompute). Laeuft ein Engine-Update
+    oder eine Pruefung, kommt sofort zurueck; wirft nie."""
+    try:
+        if update_running()["engine"]:
+            return
+        if not UPDATES_CHECK_LOCK.acquire(blocking=False):
+            return
+        try:
+            for eid in ("basalt", "strata"):
+                path = BASALT_BIN if eid == "basalt" else STRATA_DESKTOP
+                sig = _updates_sig(path)
+                changed = False
+                with UPDATES_LOCK:
+                    old_sig = _UPDATES_SIG.get(eid)
+                if sig != old_sig:
+                    ver = _exe_version(path)
+                    if sig is not None and ver is None:
+                        pass   # Datei wird ersetzt: alten Stand behalten, Signatur nicht uebernehmen
+                    else:
+                        with UPDATES_LOCK:
+                            _UPDATES["engines"].setdefault(eid, {})["local"] = ver
+                            _UPDATES_SIG[eid] = sig
+                        changed = True
+                if eid == "strata":
+                    ctl = _strata_control_local()
+                    with UPDATES_LOCK:
+                        _UPDATES["engines"].setdefault(eid, {})["control_local"] = ctl
+                    changed = True
+                if changed:
+                    with UPDATES_LOCK:
+                        _updates_recompute(_UPDATES["engines"][eid])
+        finally:
+            UPDATES_CHECK_LOCK.release()
+    except Exception:
+        pass
+
+
+def updates_daily_due(now: float | None = None) -> bool:
+    """30.12. (A14): ist die taegliche GitHub-Anfrage faellig? False wenn updates.enabled aus
+    ist oder ein Engine-Update laeuft; True wenn noch nie eine Anfrage gestellt wurde, wenn
+    mindestens 24 Stunden vergangen sind oder wenn die Uhr zurueckgestellt wurde."""
+    if not UPDATES_ENABLED:
+        return False
+    if update_running()["engine"]:
+        return False
+    now = time.time() if now is None else now
+    last = _updates_last_request
+    return last is None or now - last >= UPDATES_INTERVAL_S or now < last
+
+
+def updates_loop() -> None:
+    """30.12. (A14): laeuft als Daemon-Thread (main): genau EINE Pruefung beim Start, dann
+    fuer immer alle 600 Sekunden aufwachen und nur pruefen, wenn der taegliche Request
+    faellig ist (updates_daily_due) - ohne Force. Ein Fehler in der ersten Pruefung, in
+    updates_daily_due() oder in einer spaeteren Pruefung beendet die Schleife nicht und
+    loest keine zusaetzlichen Pruefungen aus."""
+    try:
+        updates_check()
+    except Exception:
+        pass
+    while True:
+        try:
+            time.sleep(600)
+            if updates_daily_due():
+                updates_check()
+        except Exception:
+            pass
 
 
 def updates_toggle(body: dict, who: str = "") -> dict:
@@ -4542,6 +4676,28 @@ def _strata_norm(s) -> str:
     return str(s or "").strip().lower().replace("_", "-")
 
 
+def strata_running_id(served, entries) -> str | None:
+    """The id of the entry whose model Strata serves right now, or None when zero or several
+    entries match (never guess). Served names come from the API (for example
+    "qwen4-35b-a3b-ud-q6_k_xl"); the match rules mirror _strata_launch_file_values: the full
+    name, the family-less "qwen" prefix, or the normalised entry id. An empty served name or
+    an entry without family/model never matches and never raises."""
+    sv = _strata_norm(served)
+    if not sv:
+        return None
+    hit = None
+    for e in entries or []:
+        fam, mod = _strata_norm(e.get("family")), _strata_norm(e.get("model"))
+        if not fam or not mod:
+            continue                        # incomplete entry: never match, never raise
+        if (sv == fam + "-" + mod or sv == _strata_norm(e.get("id"))
+                or (fam == "qwen" and sv.startswith("qwen3.8-") and sv.endswith("-" + mod))):
+            if hit is not None:
+                return None                 # several matches: no safe answer
+            hit = e.get("id")
+    return hit
+
+
 # 29.12.: thinking level for one Strata start (strata launch --effort, default high). Per the
 # help text only these families offer a choice; low and xhigh work only where the template
 # supports them, other families (e.g. qwen / Qwen3.8) get no entry at all.
@@ -4903,8 +5059,13 @@ def models_payload() -> dict:
     free_mib = (total - used) if g.get("ok") and total is not None and used is not None else None
     engines = engines_models()
     available_mib = available_vram_mib(free_mib, holders, per, engines)
+    st_list = strata_models_all()   # 30.12.: one list for the entries and the running match
+    # "loaded" marks the one entry whose model Strata serves right now: the served name is
+    # matched against family/model/id; several or no matches stay unloaded (never guess).
+    served = st.get("model") if st.get("http") == 200 else None
+    loaded_id = strata_running_id(served, st_list) if served else None
     st_models = []
-    for m in strata_models_all():
+    for m in st_list:
         # "ran before" stays tied to real launch files; shown values may also come
         # from the configured model file (Strata\install) or the saved choices.
         # One launch-dir scan per model: the file values feed both ran_before and the
@@ -4912,6 +5073,7 @@ def models_payload() -> dict:
         lfv = _strata_launch_file_values(m)
         est, est_src = _strata_model_est(m)
         st_models.append({"id": m["id"], "label": m["label"], "context": m.get("context", ""),
+                          "loaded": m["id"] == loaded_id,
                           "ran_before": bool(lfv),
                           "est_mib": est, "est_source": est_src,
                           "settings": strata_settings_for(m, _strata_launch_values(m, lfv))})
@@ -12906,6 +13068,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/models":
             self.send_json(200, models_payload())
         elif path == "/api/updates":
+            updates_refresh_local()   # 30.12.: lokale Aenderung aussen dran zuerst einlesen
             self.send_json(200, updates_payload())
         elif path == "/api/speedhistory":
             self.send_json(200, {"items": speed_history()})
@@ -13668,8 +13831,9 @@ def main() -> None:
     log_action(f"locAIdash gestartet auf {BIND}:{PORT} ({SCHEME})")
     if SEARXNG_AUTOSTART and not DRY_RUN:
         threading.Thread(target=_searxng_autostart, name="searxng-autostart", daemon=True).start()
-    # Engine update check (27.12.): read local versions + (if enabled) compare with GitHub, detached.
-    threading.Thread(target=updates_check, name="updates-check", daemon=True).start()
+    # Engine update check (27.12., 30.12.): read local versions + (if enabled) compare with GitHub,
+    # detached; updates_loop repeats the request about once a day while locAIdash runs.
+    threading.Thread(target=updates_loop, name="updates-check", daemon=True).start()
     srv.serve_forever()
 
 

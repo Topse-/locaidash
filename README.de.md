@@ -64,8 +64,9 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
   gekennzeichnete Funktionen beschränkt: Die Websuche des Chats darf die Volltexte ihrer
   Treffer laden, und der Knopf „Link laden" in der Bibliothek lädt eine Seite, deren Adresse
   du eingibst (siehe [Chat](docs/de/chat.md) und [Bibliothek](docs/de/library.md)). Bei
-  `updates.enabled` (Standard `true`) fragt eine Startprüfung außerdem bei GitHub
-  Release-Metadaten für Basalt und Strata ab; dort werden keine Chat-, Bibliotheks-,
+  `updates.enabled` (Standard `true`) fragt eine Prüfung außerdem bei GitHub
+  Release-Metadaten für Basalt und Strata ab: beim Start und danach etwa einmal
+  täglich, solange locAIdash läuft; dort werden keine Chat-, Bibliotheks-,
   Geräte- oder Einstellungsdaten gesendet. Der Strata-Knopf „Aktualisieren" startet
   `strata update` von Strata selbst und lädt die neue Version aus dem Internet herunter;
   der Basalt-Knopf „Aktualisieren“ lädt das offizielle Windows-Archiv der GitHub-
