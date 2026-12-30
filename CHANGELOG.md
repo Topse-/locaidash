@@ -20,7 +20,7 @@ versioning: [SemVer](https://semver.org/).
   Muse Glimmer, because Basalt treats it as *low* there.
 - Strata model settings: the same *Thinking* selection (off, low, high, very high)
   for the model families that support it (Qwen4, Hy4, NemoChonk, Muse Glimmer).
-  It applies to that start only and is passed to the start script as `--effort`;
+  It applies to that start only and is passed to the start script as `-Effort`;
   the documented default is *high*. Users with their own copy of
   `Strata-start.ps1` need the new template.
 - `updates.basalt` config key (default `true`): switches off only the Basalt
@@ -148,7 +148,8 @@ versioning: [SemVer](https://semver.org/).
   update button, no stop-first hint); a running update still takes
   precedence, and a missing desktop executable no longer hides the Control
   verdict.
-- Strata start template passes through context, vision, parallel, kv and mtp.
+- Strata start template also passes through vision, parallel, kv and mtp
+  (context was already passed on).
 - Basalt stop only touches the Basalt of locAIdash's own `basalt_root`: a
   `basalt.exe` from another install (e.g. Basalt Desktop) or one whose executable
   path cannot be read is never stopped, and the dashboard reports that Basalt

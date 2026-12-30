@@ -15,7 +15,7 @@ ausblenden (Schlüssel `ui.hide`, verwaltet auf der Seite *Quellen* im ⚙-Konto
 Menü, Karte *Bereiche*).
 
 <p align="center">
-  <img src="../../docs/screenshots/gear-menu.png" alt="Das ⚙-Menü „Darstellung und Konto" offen über dem Tab Steuerung" width="700">
+  <img src="../../docs/screenshots/gear-menu.png" alt="Das ⚙-Menü „Darstellung und Konto“ offen über dem Tab Steuerung" width="700">
 </p>
 <p align="center">
   <sub><b>⚙-Menü</b> — Abmelden, Sprache, Quellen, Geräte, Zertifikat und Sicherung mit letztem Lauf, dazu Farbe, Form und Schrift (Bild auf Englisch)</sub>
@@ -63,8 +63,8 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
 > **Experimentell, noch nicht ausreichend getestet.**
 
 Auf der Seite *Quellen* kannst du **direkt am PC (`127.0.0.1`)** Status-Kacheln aus
-vier festen Prüf-Typen anlegen. Sie erscheinen im Bereich *Status* mit Ampel und
-Antwortzeit. Kacheln sind **nur Anzeige**: Es gibt keine Neustart-Knöpfe und keine
+vier festen Prüf-Typen anlegen. Solange sie antworten, stehen sie in der
+Dienstleiste (grün oder gelb); die Seite *Quellen* zeigt auch die Antwortzeit. Kacheln sind **nur Anzeige**: Es gibt keine Neustart-Knöpfe und keine
 Befehlsfelder.
 
 | Typ | Ziel | Prüfung (nur lesend, mit Zeitlimit) |

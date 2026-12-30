@@ -97,7 +97,17 @@ nur den Rest.
 4. Vor dem ersten echten Wiederherstellen eine eigene, getrennte Kopie der Daten anlegen und dann den **Probelauf**
    wählen. Er schreibt nichts und zeigt, welche Dateien neu, geändert oder gleich sind.
 
-Die Fragen im Fenster sind auf Englisch:
+<p align="center">
+  <img src="../../docs/screenshots/backup-dialog.png" alt="Sicherungsdialog mit den wählbaren Teilen und ihren Größen" width="360">
+</p>
+<p align="center">
+  <sub><b>Sicherungsdialog</b> — Teile wählen und die Größe mit dem freien Platz vergleichen (Bild auf Englisch)</sub>
+</p>
+
+Der Dialog nennt den Teil mit den Einstellungen immer *Einstellungen und Schlüssel*. Diese Vorlage lässt bekannte
+Schlüsseldateien aus; ein eigenes Skript kann sie enthalten.
+
+Die Fragen im Fenster zum Wiederherstellen sind auf Englisch:
 
 | Frage im Fenster | Antwort |
 | --- | --- |

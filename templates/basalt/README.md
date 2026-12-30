@@ -21,6 +21,8 @@ Without it the Basalt buttons report "helper script not found" and point here.
 - `PORT` is the Basalt server port and `BASE` the URL built from it (default `http://127.0.0.1:8080`).
   The port is read from the environment variable `LOCAIDASH_BASALT_PORT` (decimal integer 1..65535;
   missing or invalid falls back to 8080); locAIdash sets it automatically from `ports.basalt`.
+  If you keep your own copy of `basalt-model.py`, replace it with this template (back it up first)
+  when your Basalt port is not 8080: older copies do not read the port from locAIdash.
 - `DEFAULT_ENTRY` are the values a newly registered model entry in the config gets.
 - `EXTRA_CONFIGS` is the multi-config support: Basalt 0.7 `basalt serve --config X` only switches
   between models listed in exactly that config. Map a lowercase substring of the model file name

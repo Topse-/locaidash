@@ -17,7 +17,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Loaded models sort to the top and are preselected (new in 0.4.0). If Strata
   holds a model, locAIdash asks first and then stops Strata before Basalt
   starts while the exclusive lock is on. With the lock off, Basalt and Strata
-  may run at the same time.
+  may run at the same time. Starting another Basalt model while Basalt is
+  running is refused with a message to stop it first; nothing is stopped
+  automatically and no config value is changed.
 - **Basalt**: start / stop; choose another model through the model picker. Supports Basalt 0.7 (new in 0.4.0):
   models that need their own flags live in separate `basalt_config.<name>.json`
   files, and the Basalt light tells the states apart — “Active” (model loaded),
@@ -37,6 +39,8 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   `--model`/`--pack` path in its run config exists, and unknown families are
   skipped. `paths.strata_setup` can point to `setup.py`.
   A model that already runs is never replaced silently — stop Strata first.
+  Stop reports what actually happened: model unloaded, nothing was loaded, or
+  still running. A stop that leaves the model loaded is reported as an error.
   See also [Configuration](configuration.md).
 - **Hard lock**: only one engine may hold a model in VRAM. It can be switched
   off for machines with enough VRAM (checkbox on the *Controls* tab or on the
@@ -50,7 +54,21 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   server on the *Sources* page. The hard lock covers all engines. See
   [Added AI engines](#added-ai-engines-experimental).
 
+<p align="center">
+  <img src="../../docs/screenshots/model-start.png" alt="Engine cards while a Strata model starts" width="640">
+</p>
+<p align="center">
+  <sub><b>Start in progress</b> — model name and elapsed time; the other engine is locked</sub>
+</p>
+
 ## Model settings and updates
+
+<p align="center">
+  <img src="../../docs/screenshots/model-settings.png" alt="Model settings of a Strata model with context and Thinking" width="640">
+</p>
+<p align="center">
+  <sub><b>Model settings</b> — the values of the last start and the choice for the next one, here for Strata</sub>
+</p>
 
 - **Per-model settings**: the collapsible *Model settings* area in the model
   picker shows the values for the next start. Basalt uses its saved model
@@ -61,6 +79,12 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   start. The start template forwards `Context`, `Vision`, `Parallel`, `Kv`,
   `Mtp` and `Effort` (*Thinking*; only Qwen4, Hy4, NemoChonk and Muse Glimmer)
   for that start only; it does not save them as permanent settings.
+- **Thinking (Basalt)**: the *Thinking* selection (off, low, high, maximum)
+  writes `reasoning-effort` to the model entry, with a backup and *Original
+  values* like the other settings (needs Basalt 0.4.1 or newer). The documented
+  default is shown for Mistral 5 and Qwen4 (*high*). *Off* is not offered for
+  Mistral 5 and Muse Glimmer, because Basalt treats it as *low* there. The choice
+  applies from the next start to requests that name no level themselves.
 - **Context, reset, measured value**: context can be chosen from 32k, 64k and
   128k. Basalt changes are permanent. Before the first change the values are kept
   in `data/basalt-original.json`; *Original values* (admin only) writes them back.
@@ -87,7 +111,9 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   `paths.strata_launch`), not from this local file. With
   the exclusive lock on,
   Strata is marked *Locked* while Basalt is running; estimates above available
-  VRAM are marked red as well.
+  VRAM are marked red as well. With the lock on, the available VRAM includes
+  what the model Basalt currently holds, since stopping that model frees it; if
+  that amount is unknown, the fit is left undecided instead of shown as red.
 - **Recommendation**: the picker suggests the largest Basalt model whose
   estimate fits, optionally with its last measured tok/s, and names the model
   Basalt currently holds.
@@ -190,11 +216,15 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   when the last backup is 7 days old or older. While a backup runs the item
   shows a progress bar (percent, GB done/total, label, elapsed minutes) when
   the script prints lines of the form `##P|<doneBytes>|<totalBytes>|<label>`
-  to stdout; scripts without these lines behave exactly as before.
+  to stdout; scripts without these lines behave exactly as before. The message
+  bar at the bottom then also shows a live line with percent, size, elapsed time
+  and a small bar, so the gear menu does not have to stay open; the line
+  disappears when the backup finishes.
   With `backup.selectable` (default `false`) the dialog instead lists the parts
   your script answers to `-Liste` with their sizes, sums them against the free
   space and remembers the last choice; the run then backs up only the selected
-  parts via `-Auswahl id1,id2`.
+  parts via `-Auswahl id1,id2`. Single projects are listed under their own
+  *Projects* heading; new projects are checked by default.
   *Experimental*: the dialog and the result display depend on your own
   script's switches and its output; it is not guaranteed to work the same way
   with every script.

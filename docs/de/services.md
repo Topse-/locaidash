@@ -17,7 +17,10 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   mit einem Tippen. Geladene Modelle rücken nach oben und werden vorausgewählt
   (neu in 0.4.0). Hält Strata gerade ein Modell, fragt locAIdash nach und stoppt
   Strata, bevor Basalt startet, solange die exklusive Sperre aktiv ist. Ist die
-  Sperre aus, dürfen Basalt und Strata gleichzeitig laufen.
+  Sperre aus, dürfen Basalt und Strata gleichzeitig laufen. Läuft Basalt schon,
+  lehnt locAIdash den Start eines anderen Basalt-Modells ab und bittet dich, es
+  zuerst zu stoppen. Nichts wird automatisch gestoppt und kein
+  Konfigurationswert geändert.
 - **Basalt**: Start / Stopp; ein anderes Modell wählst du über die Modellauswahl. Unterstützt Basalt 0.7 (neu in
   0.4.0): Modelle mit eigenen Flaggen liegen in separaten
   `basalt_config.<name>.json`-Dateien, und die Basalt-Ampel unterscheidet die
@@ -40,7 +43,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   existiert; unbekannte Familien werden übersprungen. `paths.strata_setup` kann
   auf `setup.py` zeigen. Ein Modell, das schon läuft,
   wird nie still ersetzt — dafür zuerst Strata stoppen. Siehe auch
-  [Konfiguration](configuration.md).
+  [Konfiguration](configuration.md). Der Stopp meldet, was tatsächlich geschah:
+  Modell entladen, nichts geladen oder noch aktiv. Bleibt das Modell geladen,
+  wird das als Fehler gemeldet.
 - **Harte Sperre**: nur eine Engine darf ein Modell im VRAM halten. Für Rechner
   mit genug VRAM lässt sich die Sperre abschalten (Kästchen im Tab *Steuerung*
   oder auf der Seite *Quellen*, Schlüssel `engine_exclusive`).
@@ -54,7 +59,21 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Sperre gilt für alle Engines. Siehe
   [Hinzugefügte KI-Engines](#hinzugefügte-ki-engines-experimentell).
 
+<p align="center">
+  <img src="../../docs/screenshots/model-start.png" alt="Engine-Karten während ein Strata-Modell startet" width="640">
+</p>
+<p align="center">
+  <sub><b>Laufender Start</b> — Modellname und vergangene Zeit; die andere Engine ist gesperrt (Bild auf Englisch)</sub>
+</p>
+
 ## Modell-Einstellungen und Updates
+
+<p align="center">
+  <img src="../../docs/screenshots/model-settings.png" alt="Modell-Einstellungen eines Strata-Modells mit Kontext und Nachdenken" width="640">
+</p>
+<p align="center">
+  <sub><b>Modell-Einstellungen</b> — die Werte des letzten Starts und die Wahl für den nächsten, hier bei Strata (Bild auf Englisch)</sub>
+</p>
 
 - **Modellspezifische Einstellungen**: der einklappbare Bereich *Modell-Einstellungen*
   in der Modellauswahl zeigt die Werte für den nächsten Start. Basalt verwendet die
@@ -66,6 +85,13 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Das Startskript gibt `Context`, `Vision`, `Parallel`, `Kv`, `Mtp` und `Effort`
   (*Nachdenken*; nur Qwen4, Hy4, NemoChonk und Muse Glimmer) nur für diesen Start
   weiter und speichert sie nicht dauerhaft.
+- **Nachdenken (Basalt)**: Die Auswahl *Nachdenken* (aus, niedrig, hoch, maximal)
+  schreibt `reasoning-effort` in den Modell-Eintrag, mit Sicherung und
+  *Ursprüngliche Werte* wie bei den anderen Einstellungen (braucht Basalt 0.4.1
+  oder neuer). Für Mistral 5 und Qwen4 wird der dokumentierte Standard (*hoch*)
+  angezeigt. *Aus* gibt es für Mistral 5 und Muse Glimmer nicht, weil Basalt es
+  dort als *niedrig* behandelt. Die Wahl gilt ab dem nächsten Start für Anfragen,
+  die selbst keine Stufe nennen.
 - **Kontext, Zurücksetzen, Messwert**: Den Kontext wählst du aus 32k, 64k und 128k.
   Bei Basalt gelten Änderungen dauerhaft. Vor der ersten Änderung werden die Werte in
   `data/basalt-original.json` gemerkt; *Ursprüngliche Werte* (nur Admin) schreibt sie
@@ -92,6 +118,9 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   (Launch-Ordner, `paths.strata_launch`) und nicht aus dieser lokalen Datei.
   Bei aktivierter exklusiver Sperre ist Strata als „Gesperrt“ markiert, solange Basalt
   läuft; Schätzungen über dem verfügbaren VRAM werden ebenfalls rot markiert.
+  Bei aktiver Sperre zählt zum verfügbaren VRAM auch der Speicher des Modells,
+  das Basalt gerade hält, denn das Stoppen dieses Modells gibt ihn frei. Ist diese
+  Menge unbekannt, bleibt die Passung offen, statt rot zu erscheinen.
 - **Empfehlung**: die Modellauswahl schlägt das größte Basalt-Modell vor, dessen
   Schätzung passt, optional mit der zuletzt gemessenen tok/s-Zahl, und nennt das
   Modell, das Basalt gerade hält.
@@ -196,15 +225,19 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   wenn `backup.options` dessen Schalter zuordnet), und zeigt den letzten Lauf
   mit Ergebnis direkt am Punkt. Außerdem listet er die Fehlerzeilen des
   letzten Sicherungs-Protokolls (höchstens 5) und warnt, wenn die letzte
-  Sicherung 7 Tage oder älter ist. Läuft eine Sicherung, zeigt der Punkt ein
+  Sicherung 7 Tage oder älter ist. Läuft eine Sicherung, zeigt der Punkt einen
   Balken mit Prozent, GB (fertig/gesamt), Bezeichnung und Minuten seit Start,
   wenn das Skript Zeilen der Form `##P|<doneBytes>|<totalBytes>|<label>`
-  aus gibt; Skripte ohne diese Zeilen verhalten sich genau wie bisher. Mit
+  ausgibt; Skripte ohne diese Zeilen verhalten sich genau wie bisher. Die
+  Meldungsleiste unten zeigt dann auch eine Live-Zeile mit Prozent, Größe,
+  vergangener Zeit und kleinem Balken. Das Zahnrad-Menü muss dafür nicht offen
+  bleiben; die Zeile verschwindet, wenn die Sicherung endet. Mit
   `backup.selectable` (Standard `false`)
   listet der Dialog stattdessen die Teile auf, die dein Skript auf `-Liste`
   antwortet, samt Größen, rechnet die Summe gegen den freien Platz und merkt
   sich die letzte Wahl; gesichert wird dann nur die Auswahl über
-  `-Auswahl id1,id2`.
+  `-Auswahl id1,id2`. Einzelne Projekte stehen unter der eigenen Überschrift
+  *Projekte*; neue Projekte sind von Anfang an angehakt.
   *Experimentell*: Dialog und Ergebnisanzeige
   hängen von den Schaltern und der Ausgabe deines eigenen Skripts ab — bei
   jedem Skript ist es nicht garantiert gleich.

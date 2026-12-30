@@ -95,6 +95,25 @@ script (Python standard library only, no other programs):
    and shows which files are new, changed or identical. A real restore needs the word `RESTORE`, keeps a copy of every
    file it overwrites under `pre-restore` in the backup target, and never deletes your own files.
 
+<p align="center">
+  <img src="../../docs/screenshots/backup-dialog.png" alt="Backup dialog with the selectable parts and their sizes" width="360">
+</p>
+<p align="center">
+  <sub><b>Backup dialog</b> — choose the parts and compare their size with the free space</sub>
+</p>
+
+The dialog always calls the settings part *Settings and keys*. This template leaves known key files out; your own
+script may include them.
+
+The restore window asks these questions:
+
+| Question in the window | Answer |
+| --- | --- |
+| `Which parts? …` | Numbers separated by commas, for example `1,3`; `a` for all; Enter alone ends without doing anything |
+| `Type RESTORE to continue` | `RESTORE` in capitals starts the real restore, anything else cancels |
+| `Press Enter to check again, or q to stop` | Close the named program and press Enter, or stop with `q` |
+| `Type "closed" to continue, or q to stop` | Check that Open WebUI is closed, then type `closed` |
+
 The backup is **not encrypted**. Known key and password files are left out by their names and listed in the protocol,
 but chats in databases or access data inside settings files can still be in it, so keep it on a drive you trust. The
 restore was tested with sample data; databases and settings at their original places have not been tried yet. Details:
