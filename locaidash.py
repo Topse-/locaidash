@@ -12118,6 +12118,9 @@ _OCT_ID = re.compile(r"[a-z]{2,6}_[A-Za-z0-9]{8,64}")
 _OCT_PAGE = 40          # messages per page
 _OCT_CLIP = 4000        # tool input/output shown per step (approval requests are never shortened)
 _OCT_TEXT_MAX = 30000   # characters per message sent
+_OCT_IMG_MAX, _OCT_IMG_BYTES = 4, 1_000_000     # images per message, bytes per image (the browser shrinks larger ones)
+_OCT_BODY_MAX = 6_000_000                       # request body of a message: four images in base64 plus the text
+_OCT_IMG_MAGIC = {"png": b"\x89PNG\r\n\x1a\n", "jpeg": b"\xff\xd8\xff", "webp": b"RIFF", "gif": b"GIF8"}
 _OCT_LOCK = threading.Lock()
 _OCT_BASE = {"at": 0.0, "url": ""}
 _OCT_SVC = {"at": 0.0, "key": None, "ok": False}   # last port check of the service (url + pid), never the credential
@@ -12363,6 +12366,19 @@ def _oct_active() -> dict:
     return d if isinstance(d, dict) else {}
 
 
+def _oct_helpers(sid: str, active: dict) -> list[dict]:
+    """Running helper sessions of this session: title and model only. Asked only when something
+    else than this session is active; a failure just means no helper line."""
+    if not set(active) - {sid}:
+        return []
+    try:
+        rows = _oct_data(_oct_call(f"/api/session?parentID={sid}&archived=false&limit=50"))
+    except OctError:
+        return []
+    return [{"title": r["title"], "model_name": r["model_name"]}
+            for r in (_oct_session_row(s, active) for s in rows if s.get("parentID") == sid) if r["running"]]
+
+
 def oct_state() -> dict:
     """Sessions (without helper sessions) and the project folders a new session may use."""
     act = _oct_active()
@@ -12387,7 +12403,8 @@ def oct_session(sid: str, cursor: str = "", sig: str = "") -> dict:
     res["via"] = _OCT_LAST.via
     if cursor:
         return res
-    row = _oct_session_row({**info, "id": sid}, _oct_active())
+    act = _oct_active()
+    row = _oct_session_row({**info, "id": sid}, act)
     loc = "location%5Bdirectory%5D=" + quote(row["dir"], safe="")
     inputs = {p.get("id"): (p.get("state") or {}).get("input") for m in raw if m.get("type") == "assistant"
               for p in m.get("content") or [] if isinstance(p, dict) and p.get("type") == "tool"}
@@ -12400,7 +12417,7 @@ def oct_session(sid: str, cursor: str = "", sig: str = "") -> dict:
     forms = [{"id": f.get("id"), "session": f.get("sessionID"), "other": f.get("sessionID") != sid,
               "title": str(f.get("title") or ""), "fields": f.get("fields") or []}
              for f in _oct_data(_oct_call("/api/form?" + loc))]
-    res.update(session=row, asks=asks, forms=forms)
+    res.update(session=row, asks=asks, forms=forms, helpers=_oct_helpers(sid, act))
     new = hashlib.sha256(json.dumps(res, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:24]
     return {"ok": True, "same": True, "sig": new} if sig == new else {**res, "sig": new}
 
@@ -12419,6 +12436,28 @@ def _oct_msg_id(nonce) -> str:
         return _OCT_NONCES[nonce]
 
 
+def _oct_images(v) -> list[dict]:
+    """Attached images as OpenCode files. Only real image data is let through: OpenCode would also
+    accept file: addresses and read them from the PC, so anything but a data: image is refused."""
+    if v is None:
+        return []
+    if not isinstance(v, list) or len(v) > _OCT_IMG_MAX:
+        raise OctError("bad")
+    out = []
+    for i, uri in enumerate(v, 1):
+        m = re.match(r"data:image/(png|jpeg|webp|gif);base64,", uri) if isinstance(uri, str) else None
+        if not m or len(uri) > _OCT_IMG_BYTES * 4 // 3 + 100:
+            raise OctError("bad")
+        try:
+            raw = base64.b64decode(uri[m.end():], validate=True)
+        except ValueError:
+            raise OctError("bad") from None
+        if len(raw) > _OCT_IMG_BYTES or not raw.startswith(_OCT_IMG_MAGIC[m[1]]):
+            raise OctError("bad")
+        out.append({"uri": uri, "name": f"image-{i}.{m[1]}"})
+    return out
+
+
 def oct_post(what: str, body: dict, ip: str) -> dict:
     """The writing calls. The action log gets the kind and the session, never the content."""
     if what == "new":
@@ -12434,6 +12473,9 @@ def oct_post(what: str, body: dict, ip: str) -> dict:
             if not isinstance(text, str) or not text.strip() or len(text) > _OCT_TEXT_MAX:
                 raise OctError("bad")
             path, data = f"/api/session/{sid}/prompt", {"id": _oct_msg_id(body.get("nonce")), "text": text}
+            pics = _oct_images(body.get("images"))
+            if pics:
+                data["files"] = pics
     elif what == "permission":
         sid, rid = _oct_id(body.get("session")), _oct_id(body.get("id"))
         if body.get("reply") not in ("once", "reject"):          # "always" is deliberately not offered here
@@ -14657,6 +14699,8 @@ class Handler(BaseHTTPRequestHandler):
             _body_limit = _rag_limit
         elif path.startswith("/api/chat"):
             _body_limit = CHAT_BODY_MAX
+        elif path == "/api/oc/prompt":
+            _body_limit = _OCT_BODY_MAX
         else:
             _body_limit = 65536
         body_raw = self.read_body(_body_limit)

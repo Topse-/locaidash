@@ -13596,7 +13596,7 @@ class OpenCodeTab(unittest.TestCase):
                   "oct_var_sel", "oct_model_load", "oct_model_pick"):
             self.assertGreaterEqual(html.count(k + ":"), 2, k)                # DE- und EN-Tabelle
         self.assertIn('"/api/oc/models?id="', html)
-        self.assertIn("body.oct-full #octModel,body.oct-full #octModelBox{flex:none}", html)
+        self.assertIn("body.oct-full #octModelBox{flex:0 1 auto;min-height:0;overflow-y:auto}", html)
         self.assertIn(".oct-model{display:block;width:100%;", html)
         self.assertIn("s.model_name", html)                                    # Modell in den Listenzeilen
         # an unchanged poll has no session: touching r.session there would throw and stop the polling
@@ -13628,6 +13628,62 @@ class OpenCodeTab(unittest.TestCase):
         self.addCleanup(setattr, L, "_OCT_COLD_WAIT", L._OCT_COLD_WAIT)
         L._OCT_COLD_WAIT = 0
         self.assertEqual(L.oct_models(self.SID)["models"], [])         # really empty: ends, no endless loop
+
+    def test_running_helpers(self):
+        # only running helpers of this session, only title and model; nothing is asked when nobody else works
+        kid = lambda i, parent: {"id": i, "parentID": parent, "title": "T" + i[-1], "model": {"id": "m1", "providerID": "x", "settings": {"k": "v"}}}
+        calls, real = [], L._oct_call
+        self.addCleanup(setattr, L, "_oct_call", real)
+
+        def fake(path, *a, **k):
+            calls.append(path)
+            if path.startswith("/api/session?parentID=" + self.SID):
+                return {"data": [kid("ses_helper1", self.SID), kid("ses_helper2", self.SID), kid("ses_helper3", "ses_other")]}
+            return {"data": []}
+
+        L._oct_call = fake
+        self.assertEqual(L._oct_helpers(self.SID, {self.SID: {}}), [])
+        self.assertEqual(calls, [])
+        got = L._oct_helpers(self.SID, {"ses_helper1": {}, "ses_helper3": {}})
+        self.assertEqual(got, [{"title": "T1", "model_name": "m1"}])
+
+        def broken(path, *a, **k):
+            raise L.OctError("failed")
+
+        L._oct_call = broken
+        self.assertEqual(L._oct_helpers(self.SID, {"ses_helper1": {}}), [])
+
+    def test_status_line_and_growing_input(self):
+        html = (Path(L.__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("interactive-widget=resizes-content", html)       # the phone keyboard must not cover the input
+        self.assertRegex(html, r"#octInput\{field-sizing:content")
+        self.assertIn('id="octState"', html)
+        for key in ("oct_st_ready", "oct_st_ask", "oct_st_think", "oct_st_write", "oct_st_tool", "oct_st_help"):
+            self.assertEqual(html.count(key + ":\""), 2, key)
+
+    def test_prompt_images(self):
+        import base64
+        self.routes[:] = [("", 200, {"data": {"id": "msg_z"}})]
+        uri = lambda kind, raw: "data:image/%s;base64,%s" % (kind, base64.b64encode(raw).decode())
+        png, big = b"\x89PNG\r\n\x1a\n" + b"x" * 20, b"\xff\xd8\xff" + b"x" * 990000
+
+        def send(images, nonce):
+            st, d = self._req("POST", "/api/oc/prompt", json.dumps(
+                {"id": self.SID, "text": "hallo", "nonce": nonce, "images": images}).encode(), self.admin)
+            return json.loads(d)
+
+        self.assertTrue(send([uri("png", png)] + [uri("jpeg", big)] * 3, "i" * 16)["ok"])      # four large ones fit into the body limit
+        sent = json.loads([c for c in self.calls if c[1].endswith("/prompt")][-1][2])
+        self.assertEqual([f["name"] for f in sent["files"]], ["image-1.png", "image-2.jpeg", "image-3.jpeg", "image-4.jpeg"])
+        self.assertEqual(set(sent["files"][0]), {"uri", "name"})
+        n0 = len(self.calls)
+        for i, bad in enumerate((["file:///C:/Windows/win.ini"], ["media:abc"], ["https://example.com/a.png"], [uri("svg+xml", b"<svg/>")],
+                                 [uri("png", b"no image")], ["data:image/png;base64,%%%"], [uri("jpeg", big + b"x" * 20000)],
+                                 [uri("png", png)] * 5, "text", [5])):
+            self.assertEqual(send(bad, "bad-nonce-%06d" % i), {"ok": False, "code": "bad"}, i)
+        self.assertEqual(len(self.calls), n0)          # nothing reaches OpenCode
+        self.assertTrue(send([], "e" * 16)["ok"])
+        self.assertNotIn("files", json.loads(self.calls[-1][2]))
 
     def test_same_answer_has_no_session(self):
         self._mroutes()
