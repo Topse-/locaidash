@@ -156,14 +156,18 @@ see [Configuration](configuration.md)).
 
 ## OpenCode
 
-The *OpenCode* tab (admin devices only) shows the sessions of the OpenCode phone
-server on this PC: start the phone server, open a session, send a message, stop
-it, and answer requests and forms. There is deliberately no "always allow" — every
-approval counts once. Requests only appear here for sessions running on the phone
-server (a session runs where its last message was sent from); sessions in the
-OpenCode program on the PC ask on the PC only. The phone-server credential stays
-in the locAIdash process and is never delivered to a browser. Like the other areas
-the tab can be hidden via `ui.hide`.
+The *OpenCode* tab (admin devices only) shows the sessions on this PC. It uses the
+background service first; the phone server is the reserve. The OpenCode program on
+the PC does not need to be open. The start button starts the background service
+(admin action `opencode_service_start`). Open a session, send a message, stop it,
+and answer requests and forms. There is deliberately no "always allow" — every
+approval counts once. An open session can be shown large via the ⛶ button in the
+session head; the button or Esc leaves. Requests come from the server the
+tab is connected to (shown below the list). The OpenCode program on the PC uses the
+same background service, so its requests appear here too. A session that runs through
+another server, for example the phone server, only asks there. The
+credentials stay in the locAIdash process and are never delivered to a browser.
+Like the other areas the tab can be hidden via `ui.hide`.
 
 ## Benchmark
 

@@ -163,14 +163,19 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden im Abschnitt
 
 ## OpenCode
 
-Der Tab *OpenCode* (nur Admin-Geräte) zeigt die Sitzungen des OpenCode-Phone-Servers
-auf diesem PC: Phone-Server starten, Sitzung öffnen, Nachricht senden, abbrechen und
-Rückfragen sowie Formulare beantworten. Es gibt bewusst kein „Immer erlauben“ — jede
-Freigabe gilt nur einmal. Rückfragen erscheinen hier nur für Sitzungen, die auf dem
-Phone-Server laufen (eine Sitzung läuft dort, von dem aus ihre letzte Nachricht
-gesendet wurde); Sitzungen im OpenCode-Programm am PC fragen nur am PC nach. Der
-Zugang zum Phone-Server bleibt im locAIdash-Prozess und wird nie an den Browser
-geliefert. Wie andere Bereiche lässt sich der Tab über `ui.hide` ausblenden.
+Der Tab *OpenCode* (nur Admin-Geräte) zeigt die Sitzungen auf diesem PC. Zuerst
+wird der Hintergrunddienst benutzt, der Phone-Server ist die Reserve. Das
+OpenCode-Programm am PC muss dafür nicht offen sein. Der Start-Knopf startet den
+Hintergrunddienst (Admin-Aktion `opencode_service_start`). Sitzung öffnen, Nachricht
+senden, abbrechen und Rückfragen sowie Formulare beantworten. Es gibt bewusst kein
+„Immer erlauben“ — jede Freigabe gilt nur einmal. Eine offene Sitzung lässt sich
+über den Knopf ⛶ im Kopfbereich groß anzeigen; der Knopf oder Esc beendet es wieder.
+Rückfragen kommen von dem Server, mit dem der Tab gerade verbunden ist (steht unter
+der Liste). Das OpenCode-Programm am PC nutzt denselben Hintergrunddienst, seine
+Rückfragen erscheinen also auch hier. Läuft eine Sitzung über einen anderen Server,
+zum Beispiel den Phone-Server, fragt sie nur dort nach. Die Zugangsdaten bleiben
+im locAIdash-Prozess und werden nie an den Browser geliefert. Wie andere Bereiche
+lässt sich der Tab über `ui.hide` ausblenden.
 
 ## Benchmark
 

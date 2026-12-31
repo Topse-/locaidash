@@ -45,10 +45,17 @@ versioning: [SemVer](https://semver.org/).
   PC, also by dragging the lower right corner, and size (70 to 200 %) of the
   dashboard, remembered per device. On narrow screens the size is limited so
   that the menu stays reachable.
-- OpenCode: a new admin-only tab works with the OpenCode phone
-  server on this PC — sessions list, messages, one-time approvals and forms,
-  and start from the dashboard. The server credential never leaves the
-  process. Like the other areas it can be hidden via `ui.hide`.
+- OpenCode: a new admin-only tab works with the OpenCode background
+  service on this PC — sessions list, messages, one-time approvals and forms,
+  and start from the dashboard. The tab prefers the background service
+  (registration `service.json`, validated loopback URL and listening pid) and
+  falls back to the phone server; the desktop app and the phone do not need to
+  be open. The start button runs the new admin action
+  `opencode_service_start` (the CLI ships with the desktop app; hidden, no
+  shell, waits for the registration). An open session can be shown full screen
+  (button in the session head; the button or Esc leaves). The server credential
+  never leaves the process. Like the other areas it can be hidden via
+  `ui.hide`.
 
 ### Changed
 

@@ -459,6 +459,9 @@ OC_CFG = TOOLS / "opencode.config.json"   # the config the phone start script re
 # the dashboard only starts/stops it. Its log folder reports the (random) service port per app start.
 OC_DESKTOP = _x(_P.get("opencode_desktop", r"%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe"))
 OC_DESKTOP_LOGS = Path(os.path.expandvars(r"%APPDATA%\ai.opencode.desktop\logs"))
+OC_DESKTOP_CLI = OC_DESKTOP.parent / "opencode-cli.exe"   # CLI shipped with the desktop app (service start)
+# where the OpenCode background service registers itself (same rule as OpenCode's own client)
+OC_SERVICE_FILE = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "opencode" / "service.json"
 # OpenCode PC project pulldown (optional): projects_root = folder with one subfolder per project;
 # only real subfolders are ever offered (never arbitrary paths). default_project preselects; the
 # last started project is remembered in data/opencode-pc.json so phone and PC show the same choice.
@@ -9861,6 +9864,35 @@ def act_opencode_desktop(kind: str, project: str | None = None) -> dict:
     return {"ok": True, "message": "OpenCode-Desktop startet."}
 
 
+_OCT_SVC_WAIT = 20   # seconds act_opencode_service_start waits for the service registration
+
+
+def _oct_service_spawn(cmd: list[str]) -> None:
+    """Not run(): the service would inherit the output pipes and run() would wait for them."""
+    subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     creationflags=NO_WINDOW, close_fds=True)
+
+
+def act_opencode_service_start() -> dict:
+    """Start the OpenCode background service with the CLI that ships with the desktop app
+    (opencode-cli.exe service start: no shell, hidden window) and wait until the registration
+    is valid. Already running: nothing is started. Raw CLI output never reaches message or log."""
+    if _oct_service(fresh=True):
+        return {"ok": True, "message": "OpenCode-Dienst laeuft bereits."}
+    if not OC_DESKTOP_CLI.is_file():
+        return {"ok": False, "message": f"Nicht gefunden: {OC_DESKTOP_CLI}"}
+    try:
+        _oct_service_spawn([str(OC_DESKTOP_CLI), "service", "start"])
+    except OSError:
+        return {"ok": False, "message": "OpenCode-Dienst hat sich nicht gemeldet."}
+    end = time.time() + _OCT_SVC_WAIT
+    while time.time() < end:
+        if _oct_service(fresh=True):
+            return {"ok": True, "message": "OpenCode-Dienst gestartet."}
+        time.sleep(0.5)
+    return {"ok": False, "message": "OpenCode-Dienst hat sich nicht gemeldet."}
+
+
 def _oc_desktop_stop() -> dict:
     if not oc_desktop_state()["up"]:
         return {"ok": True, "message": "OpenCode-Desktop war bereits aus."}
@@ -10140,6 +10172,7 @@ ACTIONS = {
     "opencode_pc_stop": lambda b: act_opencode_pc("stop"),
     "opencode_desktop_start": lambda b: act_opencode_desktop("start", b.get("project")),
     "opencode_desktop_stop": lambda b: act_opencode_desktop("stop"),
+    "opencode_service_start": lambda b: act_opencode_service_start(),
     "searxng_start": lambda b: act_searxng("start"),
     "searxng_restart": lambda b: act_searxng("restart"),
     "searxng_stop": lambda b: act_searxng("stop"),
@@ -10221,6 +10254,8 @@ def dry_plan(name: str, body: dict | None = None) -> list[str]:
         "opencode_pc_stop": ["taskkill.exe /PID <eigenes Terminal-Fenster> /T /F"],
         "opencode_desktop_start": _oc_desktop_plan(body),
         "opencode_desktop_stop": ["taskkill.exe /PID <OpenCode.exe> /T (erst normal, dann /F)"],
+        "opencode_service_start": [f'"{OC_DESKTOP_CLI}" service start',
+                                   "Wartet bis zu ~20 s, bis die Dienstmeldung (service.json) gueltig ist"],
         "searxng_start": [_ps_cmd(SEARX_START)],
         "searxng_stop": [_ps_cmd(SEARX_STOP)],
         "searxng_restart": [_ps_cmd(SEARX_STOP), _ps_cmd(SEARX_START)],
@@ -10454,6 +10489,9 @@ MSG_EN: list[tuple[str, str]] = [
     (r"OpenCode-PC-Terminal gestoppt\.", "OpenCode PC terminal stopped."),
     (r"OpenCode-PC-Terminal liess sich nicht schliessen \(PID (\d+)\)\.", r"OpenCode PC terminal could not be closed (PID \1)."),
     (r"OpenCode-Desktop laeuft bereits\.", "OpenCode Desktop is already running."),
+    (r"OpenCode-Dienst laeuft bereits\.", "OpenCode service is already running."),
+    (r"OpenCode-Dienst gestartet\.", "OpenCode service started."),
+    (r"OpenCode-Dienst hat sich nicht gemeldet\.", "OpenCode service did not report in."),
     (r"OpenCode-Desktop startet \(Projekt: (.+)\)\.", r"OpenCode Desktop is starting (project: \1)."),
     (r"OpenCode-Desktop startet\.", "OpenCode Desktop is starting."),
     (r"OpenCode-Desktop gestoppt\.", "OpenCode Desktop stopped."),
@@ -12063,7 +12101,7 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
 
 # ---------------------------------------------------------------- OpenCode tab (31.12.)
 # Admin devices work with OpenCode sessions through locAIdash: the browser only talks to locAIdash,
-# locAIdash talks to the OpenCode phone server on this PC. Only the calls below exist, there is no
+# locAIdash talks to the OpenCode background service on this PC (reserve: the phone server). Only the calls below exist, there is no
 # generic pass-through. The server credential stays in this process: never logged, never sent out.
 _OCT_ID = re.compile(r"[a-z]{2,6}_[A-Za-z0-9]{8,64}")
 _OCT_PAGE = 40          # messages per page
@@ -12071,7 +12109,9 @@ _OCT_CLIP = 4000        # tool input/output shown per step (approval requests ar
 _OCT_TEXT_MAX = 30000   # characters per message sent
 _OCT_LOCK = threading.Lock()
 _OCT_BASE = {"at": 0.0, "url": ""}
+_OCT_SVC = {"at": 0.0, "key": None, "ok": False}   # last port check of the service (url + pid), never the credential
 _OCT_NONCES: dict[str, str] = {}
+_OCT_LAST = threading.local()                   # .via = "service" | "phone" of this request's last _oct_call
 
 
 class OctError(Exception):
@@ -12080,6 +12120,42 @@ class OctError(Exception):
     def __init__(self, code: str):
         super().__init__(code)
         self.code = code
+
+
+def _oct_service_file() -> Path:
+    return OC_SERVICE_FILE
+
+
+def _oct_service(fresh: bool = False) -> dict | None:
+    """The background-service registration, fully validated: plain HTTP on loopback with an
+    explicit port, and a pid that really listens there. Anything else (broken file, foreign
+    host, https, userinfo, query/fragment, bad pid, port not listened by that pid) gives
+    None - never an exception, and the registration content is never logged. The file is read
+    every time, the port check (netstat) is reused for 10 s unless fresh is set."""
+    try:
+        reg = json.loads(_oct_service_file().read_text(encoding="utf-8-sig"))
+        if not isinstance(reg, dict):
+            return None
+        url, pid, pw = reg.get("url"), reg.get("pid"), reg.get("password")
+        if not isinstance(url, str) or isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+            return None
+        if pw is not None and not isinstance(pw, str):
+            return None
+        p = urlsplit(url)
+        if p.scheme != "http" or (p.hostname or "").lower() not in ("127.0.0.1", "localhost", "::1"):
+            return None
+        if p.username is not None or p.password is not None or p.query or p.fragment:
+            return None
+        if p.path not in ("", "/") or p.port is None:
+            return None
+        now, key = time.time(), (url, pid)
+        if fresh or _OCT_SVC["key"] != key or now - _OCT_SVC["at"] > 10:
+            _OCT_SVC.update(at=now, key=key, ok=any(lp == pid for _a, lp in listeners().get(p.port, [])))
+        if not _OCT_SVC["ok"]:
+            return None
+        return {"url": f"http://{p.netloc}", "password": pw or ""}
+    except Exception:
+        return None
 
 
 def _oct_base() -> str:
@@ -12092,15 +12168,27 @@ def _oct_base() -> str:
     return _OCT_BASE["url"]
 
 
+def _oct_server() -> tuple[str, str, str]:
+    """(url, kind, credential) of the server to use: the background service first, the phone
+    server as reserve. Address and credential always belong to the same server."""
+    reg = _oct_service()
+    if reg:
+        return reg["url"], "service", reg["password"]
+    return _oct_base(), "phone", ""
+
+
 def _oct_call(path: str, body: dict | None = None, timeout: float = 15):
-    url = _oct_base() + path
-    try:
-        cred = _oc_server_pw_file().read_text(encoding="utf-8-sig").strip()
-    except OSError:
-        raise OctError("auth") from None
-    head = {"Authorization": "Basic " + base64.b64encode(("opencode:" + cred).encode("utf-8")).decode("ascii"),
-            "Content-Type": "application/json"}
-    req = urllib.request.Request(url, headers=head, data=None if body is None else json.dumps(body).encode("utf-8"))
+    url, kind, cred = _oct_server()
+    _OCT_LAST.via = kind
+    head = {"Content-Type": "application/json"}
+    if kind == "phone":
+        try:
+            cred = _oc_server_pw_file().read_text(encoding="utf-8-sig").strip()
+        except OSError:
+            raise OctError("auth") from None
+    if cred:
+        head["Authorization"] = "Basic " + base64.b64encode(("opencode:" + cred).encode("utf-8")).decode("ascii")
+    req = urllib.request.Request(url + path, headers=head, data=None if body is None else json.dumps(body).encode("utf-8"))
     try:
         with _TILE_OPENER.open(req, timeout=timeout) as r:     # no proxy, no redirects
             raw = r.read()
@@ -12110,6 +12198,7 @@ def _oct_call(path: str, body: dict | None = None, timeout: float = 15):
         raise OctError({400: "bad", 401: "auth", 403: "auth", 404: "missing"}.get(e.code, "failed")) from None
     except (urllib.error.URLError, OSError):
         _OCT_BASE["url"] = ""
+        _OCT_SVC.update(at=0.0)
         raise OctError("down") from None
     except ValueError:
         raise OctError("failed") from None
@@ -12201,7 +12290,7 @@ def oct_state() -> dict:
         if key and key not in seen and Path(d).parent != Path(d) and os.path.isdir(d):
             seen.add(key)
             dirs.append(d)
-    return {"ok": True, "sessions": rows, "dirs": dirs}
+    return {"ok": True, "sessions": rows, "dirs": dirs, "via": _OCT_LAST.via}
 
 
 def oct_session(sid: str, cursor: str = "", sig: str = "") -> dict:
@@ -12212,6 +12301,7 @@ def oct_session(sid: str, cursor: str = "", sig: str = "") -> dict:
     raw = _oct_data(page)[::-1]                                  # newest first -> oldest first
     res = {"ok": True, "messages": [x for x in map(_oct_msg, raw) if x],
            "older": (page.get("cursor") or {}).get("next") if len(raw) >= _OCT_PAGE else None}
+    res["via"] = _OCT_LAST.via
     if cursor:
         return res
     row = _oct_session_row({**info, "id": sid}, _oct_active())

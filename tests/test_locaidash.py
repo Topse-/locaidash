@@ -54,6 +54,7 @@ L = importlib.import_module("locaidash")
 
 # stubs: no netstat/CIM/nvidia-smi/powershell
 L.listeners = lambda: {}
+L._oct_service_file = lambda: TMP / "opencode-service-fehlt.json"   # no real service registration in tests
 L.processes = lambda: []
 L.gpu_holders = lambda: {"strata_procs": [], "strata_serving": False, "strata_holds": True, "basalt_holds": False}
 L.metrics = lambda lang="de": {"gpu": {"ok": True, "temp_c": 55, "power_w": 120.5, "util_pct": 40,
@@ -206,7 +207,7 @@ class T(unittest.TestCase):
         for a in ("power_shutdown", "power_restart", "power_standby", "power_cancel",
                   "backup", "owui_restart", "stop_all", "basalt_start", "model_start",
                   "searxng_start", "opencode_pc_start", "opencode_pc_stop", "opencode_desktop_start",
-                  "opencode_desktop_stop", "speedtest"):
+                  "opencode_desktop_stop", "opencode_service_start", "speedtest"):
             self.assertFalse(L.role_allows("family", a), a)
         L.FAMILY_CAN_START_MODELS = True
         try:
@@ -12919,9 +12920,11 @@ class OpenCodeTab(unittest.TestCase):
     def setUpClass(cls):
         import ipaddress
         from urllib.parse import urlsplit
-        cls._saved = {n: getattr(L, n) for n in ("_OCT_BASE", "_OCT_NONCES", "DRY_RUN", "SOURCES_STATE",
-                                                 "log_action", "_oc_server_pw_file", "_oct_base")}
+        cls._saved = {n: getattr(L, n) for n in ("_OCT_BASE", "_OCT_SVC", "_OCT_NONCES", "DRY_RUN", "SOURCES_STATE",
+                                                 "log_action", "_oc_server_pw_file", "_oct_base", "listeners",
+                                                 "_oct_service_file", "OC_DESKTOP_CLI", "_oct_service_spawn", "_OCT_SVC_WAIT")}
         cls._oct_base_fn = L._oct_base
+        cls._listeners_fn = L.listeners
         cls._nets = list(L.ALLOWED_NETS)
         L.ALLOWED_NETS.append(ipaddress.ip_network("192.168.0.0/16"))
         cls._own = L.own_ips
@@ -13018,6 +13021,12 @@ class OpenCodeTab(unittest.TestCase):
         self.__class__.routes.clear()
         L._oct_base = self.__class__._oct_base_fn
         L._OCT_BASE.update(at=1 << 60, url=self.__class__.phost)
+        L._oct_service_file = lambda: TMP / "opencode-service-fehlt.json"
+        L._OCT_SVC.update(at=0.0, key=None, ok=False)
+        L._OCT_SVC_WAIT = 1
+        L._oct_service_spawn = lambda cmd: self.fail("real service start in a test")
+        L.listeners = self.__class__._listeners_fn
+        L.DRY_RUN = False
 
     def _req(self, method, path, body=None, headers=None, ip="127.0.0.1"):
         h = {"Host": self.host, "X-Test-Client-IP": ip}
@@ -13030,6 +13039,197 @@ class OpenCodeTab(unittest.TestCase):
     def _info(self):
         return {"data": {"id": self.SID, "title": "T", "time": {"updated": 5, "created": 1},
                          "model": {"id": "m1"}, "location": {"directory": str(self.dir)}}}
+
+    def _svc(self, url, pid=4242, pw=None, name="oct-service-test.json"):
+        reg = {"url": url, "pid": pid}
+        if pw is not None:
+            reg["password"] = pw
+        p = TMP / name
+        p.write_text(json.dumps(reg), encoding="utf-8")
+        L._oct_service_file = lambda: p
+        return p
+
+    def test_service_registration(self):
+        port = self.__class__.fport
+        good = f"http://127.0.0.1:{port}"
+        self._svc(good, 4242, "regpw")
+        L.listeners = lambda: {port: [("127.0.0.1", 4242)]}
+        reg = L._oct_service()
+        self.assertEqual(reg["url"], good)
+        self.assertEqual(reg["password"], "regpw")
+        self._svc(good, 4242)                       # password fehlt: erlaubt, leer
+        self.assertEqual(L._oct_service()["password"], "")
+        self._svc(f"http://localhost:{port}/", 4242, "")   # localhost + "/" ist fein
+        self.assertEqual(L._oct_service()["url"], f"http://localhost:{port}")
+        p = TMP / "oct-service-test.json"
+        p.write_text('{"url": "%s", "pid": 4242, "password": 5}' % good, encoding="utf-8")
+        self.assertIsNone(L._oct_service())          # Passwort keine Zeichenkette
+        p.write_text("{not json", encoding="utf-8")
+        self.assertIsNone(L._oct_service())          # defektes JSON
+        p.write_text("[1,2]", encoding="utf-8")
+        self.assertIsNone(L._oct_service())          # keine Objekt-Registrierung
+        bad = [("http://192.168.1.5:1234", 4242),        # fremder Rechner
+               (f"https://127.0.0.1:{port}", 4242),      # kein einfaches HTTP
+               (f"http://u:p@127.0.0.1:{port}", 4242),   # userinfo
+               ("http://127.0.0.1", 4242),               # kein expliziter Port
+               ("http://127.0.0.1:1234/x", 4242),        # Pfad
+               ("http://127.0.0.1:1234?a=1", 4242),      # Abfrage
+               ("http://127.0.0.1:1234#f", 4242)]        # Fragment
+        for url, pid in bad:
+            self._svc(url, pid, "x")
+            self.assertIsNone(L._oct_service(), url)
+        for pid in (True, False, -1, 0, "4242", 4242.0):
+            self._svc(good, pid, "x")
+            self.assertIsNone(L._oct_service(), repr(pid))
+        self._svc(good, 4242, "x")
+        L.listeners = lambda: {port: [("127.0.0.1", 999)]}
+        self.assertIsNone(L._oct_service(fresh=True))          # anderer Prozess lauscht
+        L.listeners = lambda: {}
+        self.assertIsNone(L._oct_service(fresh=True))          # niemand lauscht
+        L.listeners = self.__class__._listeners_fn
+
+    def test_service_file_and_port_check(self):
+        # OpenCode's own client: <XDG_STATE_HOME or ~/.local/state>/opencode/service.json
+        self.assertEqual(L.OC_SERVICE_FILE.parts[-2:], ("opencode", "service.json"))
+        if not os.environ.get("XDG_STATE_HOME"):
+            self.assertEqual(L.OC_SERVICE_FILE, Path.home() / ".local" / "state" / "opencode" / "service.json")
+        port, asked = self.__class__.fport, []
+        self._svc(f"http://127.0.0.1:{port}", 4242, "regpw")
+        L.listeners = lambda: asked.append(1) or {port: [("127.0.0.1", 4242)]}
+        for _ in range(5):
+            self.assertTrue(L._oct_service())
+        self.assertEqual(len(asked), 1)               # netstat once in 10 s, not on every poll
+        self._svc(f"http://127.0.0.1:{port}", 4243, "regpw")
+        self.assertIsNone(L._oct_service())           # new registration: checked again at once
+        self.assertEqual(len(asked), 2)
+
+    def test_stale_service_uses_phone_with_its_own_credential(self):
+        port = self.__class__.fport
+        self.routes[:] = [("", 200, {"data": []})]
+        self._svc(f"http://127.0.0.1:{port}", 4242, "regpw")
+        L.listeners = lambda: {port: [("127.0.0.1", 999)]}      # port now belongs to another program
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(json.loads(d)["via"], "phone")
+        self.assertEqual({base64.b64decode(c[3][6:]).decode() for c in self.calls}, {"opencode:" + self.cred})
+
+    def test_service_without_password_sends_no_sign_in(self):
+        port = self.__class__.fport
+        self.routes[:] = [("", 200, {"data": []})]
+        self._svc(f"http://127.0.0.1:{port}", 4242)
+        L.listeners = lambda: {port: [("127.0.0.1", 4242)]}
+        self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual({c[3] for c in self.calls}, {""})
+
+    def test_service_preferred(self):
+        port = self.__class__.fport
+        self.routes[:] = [("", 200, {"data": []})]
+        self._svc(f"http://127.0.0.1:{port}", 4242, "regpw")
+        L.listeners = lambda: {port: [("127.0.0.1", 4242)]}
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        r = json.loads(d)
+        self.assertEqual(st, 200, d)
+        self.assertEqual(r["via"], "service")
+        self.assertEqual(base64.b64decode(self.calls[0][3][6:]).decode(), "opencode:regpw")
+        self.assertNotIn("regpw", d.decode())
+        self.assertNotIn("127.0.0.1:" + str(port), d.decode())   # keine Adresse im Antworttext
+        self.assertNotIn('"pid"', d.decode())
+
+    def test_service_401_no_phone_retry(self):
+        port = self.__class__.fport
+        self.routes[:] = [("", 401, {"error": "x"})]
+        self._svc(f"http://127.0.0.1:{port}", 4242, "regpw")
+        L.listeners = lambda: {port: [("127.0.0.1", 4242)]}
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(json.loads(d), {"ok": False, "code": "auth"})
+        self.assertEqual(len(self.calls), 1)          # kein zweiter Versuch am Phone-Server
+
+    def test_post_not_repeated(self):
+        port = self.__class__.fport
+        self.routes[:] = [("/prompt", 500, {"error": "x"})]
+        self._svc(f"http://127.0.0.1:{port}", 4242, "regpw")
+        L.listeners = lambda: {port: [("127.0.0.1", 4242)]}
+        st, d = self._req("POST", "/api/oc/prompt", json.dumps(
+            {"id": self.SID, "text": "x", "nonce": "p" * 16}).encode(), self.admin)
+        self.assertEqual(json.loads(d), {"ok": False, "code": "failed"})
+        self.assertEqual(len([c for c in self.calls if c[0] == "POST"]), 1)
+
+    def test_service_start(self):
+        act = json.dumps({"action": "opencode_service_start"}).encode()
+        port = self.__class__.fport
+        ran = []
+        L._oct_service_spawn = ran.append
+        # laeuft bereits: nichts wird gestartet
+        self._svc(f"http://127.0.0.1:{port}", 4242, "regpw")
+        L.listeners = lambda: {port: [("127.0.0.1", 4242)]}
+        st, d = self._req("POST", "/api/action", act, self.admin)
+        r = json.loads(d)
+        self.assertEqual(st, 200, d)
+        self.assertTrue(r["ok"])
+        self.assertIn(r["message"], ("OpenCode-Dienst laeuft bereits.", "OpenCode service is already running."))
+        self.assertEqual(ran, [])
+        # CLI fehlt (Registrierung zuruecksetzen: sonst laeuft sie schon)
+        L._oct_service_file = lambda: TMP / "opencode-service-fehlt.json"
+        L.listeners = self.__class__._listeners_fn
+        L.OC_DESKTOP_CLI = TMP / "oct-cli-fehlt" / "opencode-cli.exe"
+        st, d = self._req("POST", "/api/action", act, self.admin)
+        r = json.loads(d)
+        self.assertFalse(r["ok"])
+        self.assertTrue("Nicht gefunden" in r["message"] or "Not found" in r["message"], r["message"])
+        self.assertIn("oct-cli-fehlt", r["message"])
+        # Start ueber den falschten Runner: er schreibt die Dienstmeldung
+        exe = TMP / "oct-cli" / "opencode-cli.exe"
+        exe.parent.mkdir(exist_ok=True)
+        exe.write_text("", encoding="utf-8")
+        L.OC_DESKTOP_CLI = exe
+        sf = TMP / "oct-service-start.json"
+        L._oct_service_file = lambda: sf
+        def fake_run(cmd):
+            ran.append(cmd)
+            sf.write_text(json.dumps({"url": f"http://127.0.0.1:{port}", "pid": 4242,
+                                      "password": "regpw"}), encoding="utf-8")
+            L.listeners = lambda: {port: [("127.0.0.1", 4242)]}
+        L._oct_service_spawn = fake_run
+        st, d = self._req("POST", "/api/action", act, self.admin)
+        r = json.loads(d)
+        self.assertTrue(r["ok"], d)
+        self.assertIn(r["message"], ("OpenCode-Dienst gestartet.", "OpenCode service started."))
+        self.assertEqual(ran[-1], [str(exe), "service", "start"])
+        # Zeitueberschreitung: die Meldung kommt nie
+        sf2 = TMP / "oct-service-never.json"
+        L._oct_service_file = lambda: sf2
+        st, d = self._req("POST", "/api/action", act, self.admin)
+        r = json.loads(d)
+        self.assertFalse(r["ok"])
+        self.assertIn(r["message"], ("OpenCode-Dienst hat sich nicht gemeldet.", "OpenCode service did not report in."))
+        self.assertEqual(len(ran), 2)
+        # Trockendurchlauf zeigt den Plan, startet nichts
+        L.DRY_RUN = True
+        try:
+            st, d = self._req("POST", "/api/action", act, self.admin)
+            r = json.loads(d)
+            self.assertTrue(r["dry_run"])
+            self.assertIn("service", " ".join(r["plan"]))
+        finally:
+            L.DRY_RUN = False
+        self.assertEqual(len(ran), 2)
+        # Familie wird abgewiesen
+        st, d = self._req("POST", "/api/action", act, self.fam, ip=self.fip)
+        self.assertEqual(st, 403, d)
+        self.assertEqual(len(ran), 2)
+
+    def test_ui_fullscreen(self):
+        html = L.UI_FILE.read_text(encoding="utf-8")
+        self.assertIn('id="octFull"', html)
+        self.assertIn("function octFullSet(on){", html)
+        self.assertIn("function octFullToggle(){", html)
+        self.assertIn('document.body.classList.toggle("chat-full", on);', html)
+        self.assertIn('if (on === document.body.classList.contains("oct-full")) return;', html)
+        self.assertIn("document.exitFullscreen()", html)
+        self.assertIn("body.oct-full #pane-opencode{height:calc(calc(100dvh / var(--z,1)) - var(--msgH))}", html)
+        self.assertIn('document.body.classList.contains("oct-full")) { octFullToggle(); return; }', html)
+        self.assertIn('actRun("opencode_service_start"', html)
+        for k in ("oct_via_service", "oct_via_phone", "oct_full", "oct_full_exit"):
+            self.assertGreaterEqual(html.count(k + ":"), 2, k)      # DE- und EN-Tabelle
 
     def test_state(self):
         self.routes[:] = [("/api/session/active", 200, {"data": {self.SID: {}}}),

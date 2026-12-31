@@ -137,6 +137,14 @@ body.chat-full #pane-chat .card{flex:1;min-height:0;display:flex;flex-direction:
 body.chat-full .chatlog{max-height:none;flex:1;min-height:0}
 body.chat-full .chat-input-wrap{position:static}
 body.chat-full .foot{display:none}
+/* 31.12.: OpenCode-Vollbild wie der Chat: nur die OpenCode-Panne bleibt, Rueckfragen
+   (#octAsks) bleiben sichtbar, die Meldungsleiste (--msgH) verdeckt die Eingabe nicht. */
+body.oct-full #pane-opencode .sec-h{display:none}
+body.oct-full #pane-opencode{height:calc(calc(100dvh / var(--z,1)) - var(--msgH))}
+body.oct-full #pane-opencode>.card{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:0;border-left:0;border-right:0;padding:8px 10px 10px}
+body.oct-full #octSess{flex:1;min-height:0;display:flex;flex-direction:column}
+body.oct-full #pane-opencode .chatlog{max-height:none;flex:1;min-height:0;scroll-margin:0}
+body.oct-full #octAsks{flex:none;max-height:55%;overflow-y:auto}
 
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .fs{min-height:32px;padding:0 12px;border-radius:var(--r);font-size:12px;font-weight:750;letter-spacing:.02em;border:1px solid #8a4a54;background:#4a242c;color:#f0d0d4;flex:none}
@@ -1095,7 +1103,7 @@ uiScale();
       <div id="octDown" hidden>
         <div class="sec-h"><span>OpenCode</span></div>
         <p class="run-hint" id="octDownTxt"></p>
-        <div class="btn-row" style="margin-top:10px"><button class="btn sm" type="button" id="octStart" data-i18n="oct_start">OpenCode Phone starten</button></div>
+        <div class="btn-row" style="margin-top:10px"><button class="btn sm" type="button" id="octStart" data-i18n="oct_start">OpenCode starten</button></div>
       </div>
       <div id="octList">
         <div class="sec-h"><span>OpenCode</span> <span class="hint" data-i18n="oct_hint">Sitzungen auf dem PC</span></div>
@@ -1103,7 +1111,7 @@ uiScale();
         <div id="octRows"></div>
       </div>
       <div id="octSess" hidden>
-        <div class="oct-head"><button class="btn sm" type="button" id="octBack" data-i18n="oct_back">Zurück</button><div class="oct-ttl"><b id="octTitle"></b><small id="octSub"></small></div></div>
+        <div class="oct-head"><button class="btn sm" type="button" id="octBack" data-i18n="oct_back">Zurück</button><div class="oct-ttl"><b id="octTitle"></b><small id="octSub"></small></div><button class="btn sm" type="button" id="octFull" data-i18n-title="oct_full" title="Vollbild" aria-label="Vollbild">⛶</button></div>
         <div class="chatlog" id="octLog"></div>
         <div id="octAsks"></div>
         <p class="run-hint" id="octHint" hidden></p>
@@ -1629,7 +1637,7 @@ const I18N = {
   sp_kind_text:"Text",sp_kind_chat:"Gespräch",sp_kind_json:"JSON",sp_kind_prefill:"Vorfüllung",
   mc_title:"Modellvergleich",mc_none:"Noch keine Modelle in der Tabelle – der erste Start oder Speed-Test füllt sie.",mc_model:"Modell",mc_speed:"Tempo",mc_ttft:"1. Token",mc_load:"Ladezeit",mc_vram:"VRAM",mc_note:"Notiz",mc_note_edit:"Notiz bearbeiten",mc_note_ph:"Notiz (max. 200 Zeichen)",mc_note_saved:"Notiz gespeichert.",mc_note_fail:"Notiz konnte nicht gespeichert werden.",
   lnk_t:"Eigene Links",lnk_manage:"Verwalten auf der Seite Quellen",
-  tab_steuerung:"Steuerung",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Modell-Benchmark",tab_opencode:"OpenCode",oct_start:"OpenCode Phone starten",oct_hint:"Sitzungen auf dem PC",oct_dir:"Projektordner",oct_new:"Neue Sitzung",oct_back:"Zurück",oct_ph:"Nachricht an OpenCode …",oct_stop:"Abbrechen",oct_send:"Senden",oct_none:"Keine Sitzungen gefunden.",oct_untitled:"Ohne Titel",oct_running:"läuft",oct_older:"Ältere Nachrichten",oct_files:"Anhänge: {n}",oct_think:"Denkschritt",oct_ask:"OpenCode möchte: {a}",oct_other:"(andere Sitzung oder Helfer)",oct_once:"Einmal erlauben",oct_reject:"Ablehnen",oct_question:"Frage",oct_ext:"Muss am PC beantwortet werden.",oct_yes:"Ja",oct_own:"Eigene Antwort",oct_answer:"Antworten",oct_need:"Antwort fehlt.",oct_wait:"Lange keine Änderung. Läuft die Sitzung im Programm am PC, erscheinen Rückfragen nur dort.",oct_n_synthetic:"Hinweis von OpenCode",oct_n_compaction:"Verlauf zusammengefasst",oct_n_failed:"Fehlgeschlagen",oct_n_interrupted:"Unterbrochen",oct_e_down:"OpenCode Phone läuft nicht.",oct_e_auth:"OpenCode-Anmeldung fehlgeschlagen. Bitte OpenCode Phone neu starten.",oct_e_missing:"Sitzung existiert nicht mehr.",oct_e_bad:"Anfrage wurde abgelehnt.",oct_e_failed:"OpenCode hat nicht richtig geantwortet.",tab_history:"Verlauf + Protokoll",
+  tab_steuerung:"Steuerung",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Modell-Benchmark",tab_opencode:"OpenCode",oct_start:"OpenCode starten",oct_via_service:"Verbunden über den Hintergrunddienst",oct_via_phone:"Verbunden über OpenCode Phone",oct_full:"Vollbild",oct_full_exit:"Vollbild beenden",oct_hint:"Sitzungen auf dem PC",oct_dir:"Projektordner",oct_new:"Neue Sitzung",oct_back:"Zurück",oct_ph:"Nachricht an OpenCode …",oct_stop:"Abbrechen",oct_send:"Senden",oct_none:"Keine Sitzungen gefunden.",oct_untitled:"Ohne Titel",oct_running:"läuft",oct_older:"Ältere Nachrichten",oct_files:"Anhänge: {n}",oct_think:"Denkschritt",oct_ask:"OpenCode möchte: {a}",oct_other:"(andere Sitzung oder Helfer)",oct_once:"Einmal erlauben",oct_reject:"Ablehnen",oct_question:"Frage",oct_ext:"Muss am PC beantwortet werden.",oct_yes:"Ja",oct_own:"Eigene Antwort",oct_answer:"Antworten",oct_need:"Antwort fehlt.",oct_wait:"Lange keine Änderung. Rückfragen erscheinen nur dort, wo die Sitzung läuft.",oct_n_synthetic:"Hinweis von OpenCode",oct_n_compaction:"Verlauf zusammengefasst",oct_n_failed:"Fehlgeschlagen",oct_n_interrupted:"Unterbrochen",oct_e_down:"Weder Hintergrunddienst noch OpenCode Phone läuft.",oct_e_auth:"OpenCode-Anmeldung fehlgeschlagen. Bitte OpenCode neu starten.",oct_e_missing:"Sitzung existiert nicht mehr.",oct_e_bad:"Anfrage wurde abgelehnt.",oct_e_failed:"OpenCode hat nicht richtig geantwortet.",tab_history:"Verlauf + Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
   chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_rag_on:"RAG",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_rag_only:"Nur aus der Bibliothek antworten",chat_quellen:"Antworten mit Quellenangabe",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zur Steuerung",chat_refresh:"Mit anderen Geräten synchronisieren",chat_pin:"Anheften",chat_unpin:"Losheften",chat_ctx_n:"{n} Nachrichten",
@@ -1804,7 +1812,7 @@ const I18N = {
   sp_kind_text:"Text",sp_kind_chat:"Chat",sp_kind_json:"JSON",sp_kind_prefill:"Prefill",
   mc_title:"Model comparison",mc_none:"No models in the table yet – the first start or speed test fills it.",mc_model:"Model",mc_speed:"Speed",mc_ttft:"First token",mc_load:"Load time",mc_vram:"VRAM",mc_note:"Note",mc_note_edit:"Edit note",mc_note_ph:"Note (max. 200 characters)",mc_note_saved:"Note saved.",mc_note_fail:"Note could not be saved.",
   lnk_t:"Own links",lnk_manage:"Manage on the Sources page",
-  tab_steuerung:"Controls",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Model benchmark",tab_opencode:"OpenCode",oct_start:"Start OpenCode Phone",oct_hint:"Sessions on the PC",oct_dir:"Project folder",oct_new:"New session",oct_back:"Back",oct_ph:"Message to OpenCode …",oct_stop:"Cancel",oct_send:"Send",oct_none:"No sessions found.",oct_untitled:"Untitled",oct_running:"running",oct_older:"Older messages",oct_files:"Attachments: {n}",oct_think:"Reasoning step",oct_ask:"OpenCode wants to: {a}",oct_other:"(other session or helper)",oct_once:"Allow once",oct_reject:"Reject",oct_question:"Question",oct_ext:"Must be answered on the PC.",oct_yes:"Yes",oct_own:"Own answer",oct_answer:"Answer",oct_need:"Answer missing.",oct_wait:"No change for a while. If the session runs in the PC program, questions only appear there.",oct_n_synthetic:"Note from OpenCode",oct_n_compaction:"History summarized",oct_n_failed:"Failed",oct_n_interrupted:"Interrupted",oct_e_down:"OpenCode Phone is not running.",oct_e_auth:"OpenCode sign-in failed. Restart OpenCode Phone.",oct_e_missing:"Session no longer exists.",oct_e_bad:"Request was rejected.",oct_e_failed:"OpenCode did not answer correctly.",tab_history:"History + Logs",
+  tab_steuerung:"Controls",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Model benchmark",tab_opencode:"OpenCode",oct_start:"Start OpenCode",oct_via_service:"Connected via the background service",oct_via_phone:"Connected via OpenCode Phone",oct_full:"Fullscreen",oct_full_exit:"Exit fullscreen",oct_hint:"Sessions on the PC",oct_dir:"Project folder",oct_new:"New session",oct_back:"Back",oct_ph:"Message to OpenCode …",oct_stop:"Cancel",oct_send:"Send",oct_none:"No sessions found.",oct_untitled:"Untitled",oct_running:"running",oct_older:"Older messages",oct_files:"Attachments: {n}",oct_think:"Reasoning step",oct_ask:"OpenCode wants to: {a}",oct_other:"(other session or helper)",oct_once:"Allow once",oct_reject:"Reject",oct_question:"Question",oct_ext:"Must be answered on the PC.",oct_yes:"Yes",oct_own:"Own answer",oct_answer:"Answer",oct_need:"Answer missing.",oct_wait:"No change for a while. Questions only appear where the session runs.",oct_n_synthetic:"Note from OpenCode",oct_n_compaction:"History summarized",oct_n_failed:"Failed",oct_n_interrupted:"Interrupted",oct_e_down:"Neither the background service nor OpenCode Phone is running.",oct_e_auth:"OpenCode sign-in failed. Restart OpenCode.",oct_e_missing:"Session no longer exists.",oct_e_bad:"Request was rejected.",oct_e_failed:"OpenCode did not answer correctly.",tab_history:"History + Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
   chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_rag_on:"RAG",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_rag_only:"Answer from library only",chat_quellen:"Cite sources",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to controls",chat_refresh:"Sync with other devices",chat_pin:"Pin",chat_unpin:"Unpin",chat_ctx_n:"{n} messages",
@@ -3324,7 +3332,7 @@ async function octTick(){
   if (seq !== OCT.seq) return;                    // eine neuere Abfrage laeuft schon
   if (r && r.ok) { if (id) octShow(r); else octShowList(r); }
   else if (r && r.code === "missing" && id) { msg(octErr(r), false); octOpen(""); return; }
-  else if (r) { octView("down"); $("octDownTxt").textContent = octErr(r); $("octStart").hidden = r.code !== "down"; }
+  else if (r) { octFullSet(false); octView("down"); $("octDownTxt").textContent = octErr(r); $("octStart").hidden = r.code !== "down"; }
   if (OCT.on) OCT.timer = setTimeout(octTick, !r || !r.ok ? 5000 : id ? (OCT.running ? 1000 : 3000) : 8000);
 }
 function octOpen(id){
@@ -3332,6 +3340,7 @@ function octOpen(id){
   Object.assign(OCT, {id, sig: "", msgs: [], older: null, askKey: "", running: false, changed: Date.now(), nonce: "", jump: !!id});
   $("octLog").textContent = ""; $("octAsks").textContent = ""; $("octTitle").textContent = ""; $("octSub").textContent = "";
   $("octInput").value = OCT.drafts[id] || ""; $("octStop").hidden = true; $("octHint").hidden = true;
+  if (!id) octFullSet(false);
   octView(id ? "sess" : "list"); octTick();
 }
 function octShowList(r){
@@ -3352,6 +3361,7 @@ function octShowList(r){
     d.appendChild(octEl("small", "", (s.running ? t("oct_running") + " · " : "") + s.dir.split(/[\\/]/).filter(Boolean).pop() + " · " + octTime(s.updated)));
     b.appendChild(d); b.addEventListener("click", () => octOpen(s.id)); box.appendChild(b);
   });
+  box.appendChild(octEl("p", "run-hint", t(r.via === "service" ? "oct_via_service" : "oct_via_phone")));
 }
 function octTime(ms){ return ms ? new Date(ms).toLocaleString(lang === "de" ? "de-DE" : "en-GB", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : ""; }
 function octShow(r){
@@ -3515,8 +3525,29 @@ $("octSend").addEventListener("click", octSend);
 $("octStop").addEventListener("click", async () => { await octPost("stop", {id: OCT.id}, [$("octStop")]); octTick(); });
 $("octBack").addEventListener("click", () => octOpen(""));
 $("octNew").addEventListener("click", async () => { const r = await octPost("new", {dir: $("octDir").value}, [$("octNew")]); if (r && r.id) octOpen(r.id); });
-$("octStart").addEventListener("click", async () => { await actRun("opencode_start", {action: "opencode_start"}, $("octStart")); octWake(); });
+$("octStart").addEventListener("click", async () => { await actRun("opencode_service_start", {action: "opencode_service_start"}, $("octStart")); octWake(); });
 document.addEventListener("visibilitychange", octWake);
+// 31.12.: OpenCode-Vollbild: dieselbe Idee wie der Vollbild-Chat, nur fuer die OpenCode-Panne.
+// chat-full blendet Leiste, Tabs und Rahmen aus, oct-full gilt nur fuer diese Panne.
+function octFullSet(on){
+  if (on === document.body.classList.contains("oct-full")) return;   // sonst wuerde "aus" den Vollbild-Chat beenden
+  document.body.classList.toggle("oct-full", on);
+  document.body.classList.toggle("chat-full", on);
+  const b = $("octFull");
+  b.textContent = on ? "✕" : "⛶";
+  b.dataset.i18nTitle = on ? "oct_full_exit" : "oct_full";
+  b.title = t(on ? "oct_full_exit" : "oct_full");
+  b.setAttribute("aria-label", b.title);
+  // Browser-Vollbild dazu, wo es das gibt; ohne (iPhone) bleibt das Vollbild in der Seite
+  const root = document.documentElement;
+  try {
+    const p = on ? root.requestFullscreen && root.requestFullscreen() : document.fullscreenElement && document.exitFullscreen();
+    if (p && p.catch) p.catch(() => {});
+  } catch(e) {}
+}
+function octFullToggle(){ octFullSet(!document.body.classList.contains("oct-full")); }
+$("octFull").addEventListener("click", octFullToggle);
+document.addEventListener("fullscreenchange", () => { if (document.body.classList.contains("oct-full") && !document.fullscreenElement) octFullSet(false); });
 
 // tabs: one area at a time; the last used tab is remembered (localStorage aib_tab).
 // Areas hidden via config.json ("ui": {"hide"}) disappear here; if all are hidden, only the hero remains.
@@ -3550,6 +3581,7 @@ function showTab(id){
   if (id === "history" && !logsData) loadLogs();
   if (id === "chat" && typeof chatInit === "function") { chatInit(); chatVisionUpdate(); }   // chat tab: lazy init (defined by the chat block)
   logLiveApply();   // 3b: Live-Timer stoppt beim Tabwechsel, laeuft weiter nur im history-Tab
+  if (id !== "opencode" && document.body.classList.contains("oct-full")) octFullSet(false);
   octWake();   // 31.12.: bei jedem Wechsel - startet im OpenCode-Tab und stoppt beim Verlassen
 }
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
@@ -5400,6 +5432,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") {
   $("chatSrcWrap").hidden = true; $("chatMemListWrap").hidden = true; $("chatSearchWrap").hidden = true;
   $("chatTempWrap").hidden = true; $("chatRagWrap").hidden = true;
   // Esc beendet das Vollbild nur, wenn kein Chat-Popup offen war
+  if (document.body.classList.contains("oct-full")) { octFullToggle(); return; }
   if (!overlaysOpen && document.body.classList.contains("chat-full")) chatFullToggle();
 } });
 $("chatMoreList").addEventListener("click", function(e){
