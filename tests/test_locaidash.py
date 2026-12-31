@@ -11028,7 +11028,11 @@ class Standby(unittest.TestCase):
         self.addCleanup(setattr, L, "STANDBY_DELAY", L.STANDBY_DELAY)
         self.addCleanup(setattr, L, "DRY_RUN", L.DRY_RUN)
         self.addCleanup(setattr, L, "run", L.run)
-        self.addCleanup(setattr, L, "subprocess", L.subprocess)
+        # the real call would put the test PC to sleep: every test here gets a recorder instead
+        self.addCleanup(setattr, L, "_suspend", L._suspend)
+        self._real_suspend = L._suspend
+        self.sleeps, self.slept = [], threading.Event()
+        L._suspend = lambda: (self.sleeps.append(1), self.slept.set())
         old_power = L.STATE.get("power")
         self.addCleanup(lambda: L.STATE.__setitem__("power", old_power))
         L._standby_cancel.clear()
@@ -11045,19 +11049,6 @@ class Standby(unittest.TestCase):
         L._standby_timer = None
         L._standby_gen = 0
         L._standby_cancel.clear()
-
-    def _fake_subprocess(self):
-        """Replace L.subprocess so the sleep call is only recorded, never run."""
-        calls, ev = [], threading.Event()
-
-        class FakeSub:
-            def Popen(self, cmd, **kw):
-                calls.append(cmd)
-                ev.set()
-                return None
-
-        L.subprocess = FakeSub()
-        return calls, ev
 
     def test_double_click_starts_one_timer(self):
         r1 = L.act_power("standby")
@@ -11100,13 +11091,45 @@ class Standby(unittest.TestCase):
 
     def test_timer_sleeps_after_the_delay(self):
         L.STANDBY_DELAY = 0
-        calls, ev = self._fake_subprocess()
         r = L.act_power("standby")
         self.assertTrue(r["ok"], r)
-        self.assertTrue(ev.wait(5), "Der Standby-Thread hat nie gefeuert")
+        self.assertTrue(self.slept.wait(5), "Der Standby-Thread hat nie gefeuert")
         L._standby_timer.join(timeout=5)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][0], "rundll32.exe")
+        self.assertEqual(len(self.sleeps), 1)
+
+    def test_suspend_keeps_wake_events_enabled(self):
+        # third flag = "disable all wake events": must be 0, or Wake-on-LAN cannot wake the PC
+        calls, result = [], [1]
+
+        class FakeDll:
+            def RtlAdjustPrivilege(self, *a):
+                return 0
+
+            def SetSuspendState(self, *a):
+                calls.append(a)
+                return result[0]
+
+        class FakeCtypes:
+            c_ubyte = staticmethod(lambda: None)
+            byref = staticmethod(lambda x: x)
+            get_last_error = staticmethod(lambda: 5)
+            WinDLL = staticmethod(lambda name, **kw: FakeDll())
+
+        self.addCleanup(setattr, L, "ctypes", L.ctypes)
+        L.ctypes = FakeCtypes
+        self._real_suspend()
+        self.assertEqual(calls, [(0, 0, 0)])
+        result[0] = 0
+        with self.assertRaises(OSError):
+            self._real_suspend()
+
+    def test_shutdown_and_restart_sign_in_again(self):
+        # /sg and /g: Windows signs in and locks after the next start, so the autostart runs
+        cmds = []
+        L.run = lambda cmd, **kw: (cmds.append(cmd), (0, ""))[1]
+        L.act_power("shutdown")
+        L.act_power("restart")
+        self.assertEqual([c[:2] for c in cmds], [["shutdown.exe", "/sg"], ["shutdown.exe", "/g"]])
 
     def test_run_action_ex_power_banner(self):
         # Dry-Run (Testkonfiguration) darf keinen Countdown-Banner setzen
@@ -11136,12 +11159,11 @@ class Standby(unittest.TestCase):
         self.addCleanup(setattr, L, "log_action", L.log_action)
         L.log_action = lines.append
         L.STANDBY_DELAY = 0
-        calls, ev = self._fake_subprocess()
         r = L.act_power("standby")
         self.assertTrue(r["ok"], r)
-        self.assertTrue(ev.wait(5), "Der Standby-Thread hat nie gefeuert")
+        self.assertTrue(self.slept.wait(5), "Der Standby-Thread hat nie gefeuert")
         L._standby_timer.join(timeout=5)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(self.sleeps), 1)
         self.assertTrue(any("PC geht in Standby" in x for x in lines), lines)
 
     def test_wake_gap_is_logged(self):

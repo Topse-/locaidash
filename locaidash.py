@@ -9993,6 +9993,15 @@ def _standby_abort() -> None:
         _standby_cancel.set()
 
 
+def _suspend() -> None:
+    """S3 standby through the Windows function itself. Not via rundll32: it does not pass the
+    three flags on, so Windows can get "disable all wake events" and ignores Wake-on-LAN."""
+    ctypes.WinDLL("ntdll").RtlAdjustPrivilege(19, 1, 0, ctypes.byref(ctypes.c_ubyte()))   # SeShutdownPrivilege
+    dll = ctypes.WinDLL("powrprof", use_last_error=True)
+    if not dll.SetSuspendState(0, 0, 0):         # no hibernate, no force, wake events stay enabled
+        raise OSError(f"SetSuspendState: Windows-Fehler {ctypes.get_last_error()}")
+
+
 def _standby_run(gen: int) -> None:
     if _standby_cancel.wait(STANDBY_DELAY):
         log_action("Standby abgebrochen (Vorlaufzeit).")
@@ -10005,7 +10014,7 @@ def _standby_run(gen: int) -> None:
     # danach laeuft der Prozess nicht mehr. Das Phone findet den Eintrag in den Logs.
     log_action(f"PC geht in Standby (nach {STANDBY_DELAY} s Vorlauf).")
     try:
-        subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"], creationflags=NO_WINDOW)
+        _suspend()                      # kehrt erst nach dem Aufwachen zurueck
     except Exception as e:
         log_action(f"Standby fehlgeschlagen: {e}")
         return
@@ -10025,13 +10034,15 @@ def act_power(kind: str) -> dict:
         return {"ok": True, "message": f"Standby in {STANDBY_DELAY} Sekunden. Dashboard schliessen oder 'Abbrechen' tippen."}
     if kind == "restart":
         _standby_abort()                # ein geplanter Standby darf nach dem Neustart nicht mehr feuern
-        code, out = run(["shutdown.exe", "/r", "/t", "30", "/c", "Dashboard: Neustart in 30 Sekunden"], timeout=15)
+        # /g und /sg statt /r und /s: Windows meldet danach wieder an und sperrt, sonst startet
+        # der Autostart nicht und das Dashboard fehlt nach Wake-on-LAN (31.12.)
+        code, out = run(["shutdown.exe", "/g", "/t", "30", "/c", "Dashboard: Neustart in 30 Sekunden"], timeout=15)
         if code != 0:
             return {"ok": False, "message": "Neustart fehlgeschlagen (shutdown.exe)."}
         return {"ok": True, "message": "Neustart in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
     if kind == "shutdown":
         _standby_abort()
-        code, out = run(["shutdown.exe", "/s", "/t", "30", "/c", "Dashboard: Herunterfahren in 30 Sekunden"], timeout=15)
+        code, out = run(["shutdown.exe", "/sg", "/t", "30", "/c", "Dashboard: Herunterfahren in 30 Sekunden"], timeout=15)
         if code != 0:
             return {"ok": False, "message": "Herunterfahren fehlgeschlagen (shutdown.exe)."}
         return {"ok": True, "message": "Herunterfahren in 30 Sekunden. Abbrechen mit 'Abbrechen (shutdown /a)'."}
@@ -10262,9 +10273,9 @@ def dry_plan(name: str, body: dict | None = None) -> list[str]:
         "strata_start": _strata_start_plan(body),
         "strata_stop": [_ps_cmd(STRATA_STOP)],
         "power_standby": [f"Standby in {STANDBY_DELAY} s (Vorlauf, abbrechbar)",
-                          "rundll32.exe powrprof.dll,SetSuspendState 0,1,0"],
-        "power_restart": ["shutdown.exe /r /t 30"],
-        "power_shutdown": ["shutdown.exe /s /t 30"],
+                          "SetSuspendState(0, 0, 0)"],
+        "power_restart": ["shutdown.exe /g /t 30"],
+        "power_shutdown": ["shutdown.exe /sg /t 30"],
         "power_cancel": ["shutdown.exe /a"],
     }
     return plans.get(name, [])

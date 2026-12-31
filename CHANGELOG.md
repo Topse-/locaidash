@@ -92,6 +92,12 @@ versioning: [SemVer](https://semver.org/).
 
 ### Fixed
 
+- Power: standby from the dashboard no longer risks switching off the wake
+  events of Windows, so Wake-on-LAN can wake the PC again. Shut down and
+  restart now use `shutdown /sg` and `/g`: if Windows allows automatic
+  sign-in after a restart, it signs in and locks at the next start, and
+  locAIdash is reachable again without anyone at the PC.
+
 - The two Strata update guard tests no longer need an installed Strata on
   the PC: they use an empty dummy strata.cmd like the refresh test does.
 
