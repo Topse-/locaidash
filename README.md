@@ -69,10 +69,12 @@ and desktop, with a dark UI, in German and English.
   Basalt *Update* button downloads the official Windows archive from the GitHub release (size and
   SHA-256 checksum are checked) and may then run `uv sync`, which downloads Python packages from
   PyPI; the optional Strata start script may download a missing model (`strata launch --yes`). The
+  OpenCode tab only talks to OpenCode on your PC; OpenCode itself contacts the provider of the
+  model you selected there. The
   page itself loads no fonts, scripts or images from the internet. Links in the UI (for
   example to Open WebUI) are only followed when you tap them.
 - **LAN/VPN only.** Reachable only from the networks you allow in `config.json`.
-- **Your data stays on your PC.** Device pairings, logs, settings, the metrics history and
+- **Your data stays on your PC.** Device pairings, logs, settings, own links, the metrics history and
   speed test results live in `data/`, `logs/`
   and `config.json` (plus the password file you choose). Logs can contain the IP addresses
   and labels of your own devices; they never leave the PC.
@@ -93,7 +95,7 @@ Stop and the power actions are admin only; the backup sits in the ⚙ menu, with
 optional, experimental restore entry (`backup.restore_script`) that opens your own restore script
 on the PC only. The interface is bilingual, the ⚙ menu switches between English and German. The
 screenshots show the real interface with sample data, in the *Neon* colour
-theme. More of them (Controls, Chat, History, Logs) are on the topic pages below.
+theme. More of them (Controls, Chat, Benchmark, History, Logs) are on the topic pages below.
 
 <p align="center">
   <img src="docs/screenshots/desktop.png" alt="locAIdash desktop dashboard, Controls tab" width="900">
@@ -111,19 +113,55 @@ On the phone: the dashboard and the pairing code. Below, the device approval on 
   <img src="docs/screenshots/devices.png" alt="Device approval on the PC" width="700">
 </p>
 
+## OpenCode
+
+The **OpenCode** tab lets you continue the coding sessions of your PC from the phone or
+tablet, at home or through your own VPN. locAIdash uses OpenCode's background service on
+the PC, so the OpenCode program does not have to be open. If the service is not running,
+the tab offers a start button.
+
+<p align="center">
+  <img src="docs/screenshots/opencode.png" alt="OpenCode tab on the PC: a session with a request waiting for approval" width="620">
+  &nbsp;
+  <img src="docs/screenshots/opencode-phone.png" alt="OpenCode session on the phone in full-screen view with the model panel open" width="260">
+</p>
+
+- **Sessions and chat:** open a session or start a new one in a known project folder, send
+  messages, stop a running answer, and switch to full screen.
+- **Who is working:** a line above the input shows whether the session is ready, waits for your
+  answer or is working: the model, the current step and the time, plus running helpers.
+- **Images:** the **+** button attaches up to four pictures or screenshots; the browser shrinks
+  large ones. Pasting works too. The selected model must be able to read images.
+- **Approvals:** when OpenCode asks for permission, you see what it wants to do and allow it
+  once or reject it. There is no "always allow". Forms can be answered too.
+- **Model per session:** switch the model and its level for one session. A local model must
+  already be running on the PC.
+
+> **What to keep in mind.** OpenCode can change files and run commands on your PC. The tab is
+> therefore for **admin devices only**; family devices never see it. Your messages go to the
+> model selected in the session: with a local model they stay on the PC, with a cloud model
+> OpenCode sends them to that provider.
+
+You need an installed OpenCode desktop app; it was tested with OpenCode 2.7. Details:
+[Dashboard](docs/en/dashboard.md#opencode).
+
 ## Features
 
 The dashboard opens with a **header** that stays visible on every tab: the
 performance rings with GPU temperature and power draw, the active model and a
-strip of the running services. Next to it (below it on the phone), **three tabs**
-organize the rest — **Controls (Engines + Services) · Chat · History + Logs**.
+strip of the running services. Next to it (below it on the phone), **five tabs**
+organize the rest — **Controls (Engines + Services) · Chat · OpenCode · Benchmark ·
+History + Logs**.
 The system block on the left (admin only) holds AI Full Stop and the power
 actions and folds away; the backup lives in the ⚙ menu. A narrow message bar at
 the bottom of every view collects results and errors. Every area has its own page:
 
 - **[Dashboard](docs/en/dashboard.md)** — live rings (VRAM + RAM), GPU and
-  CPU load, temperature and power, history graphs, speed test and the log viewer; plus
-  custom status tiles (experimental) and the *Sources* settings page.
+  CPU load, temperature and power, disk health, history graphs up to 30 days with
+  electricity use and service outages, speed test and model comparison, the log viewer; plus
+  own links, custom status tiles (experimental) and the *Sources* settings page.
+- **[OpenCode](docs/en/dashboard.md#opencode)** — read and continue the OpenCode
+  sessions of your PC, see [above](#opencode).
 - **[Engines and services](docs/en/services.md)** — Basalt and Strata model
   management with the one-model lock, optional Strata model picker and start
   script, added AI engines (experimental), the Open WebUI / SearXNG / OpenCode

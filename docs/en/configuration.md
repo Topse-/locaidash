@@ -40,7 +40,7 @@ See `config.example.json` for a complete template. Important keys:
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |
 | `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |
-| `ui.hide` | Dashboard areas to hide: any of `steuerung` (Controls), `chat`, `benchmark`, `history`; empty (default) = all visible. Normally managed by an admin on the *Sources* page (card *Areas*); the hero and message banners always stay visible |
+| `ui.hide` | Dashboard areas to hide: any of `steuerung` (Controls), `chat`, `opencode`, `benchmark`, `history`; empty (default) = all visible. Normally managed by an admin on the *Sources* page (card *Areas*); the hero and message banners always stay visible |
 
 Notes:
 

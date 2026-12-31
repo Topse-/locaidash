@@ -45,6 +45,12 @@ das öffentliche Internet.
    abgelehnt. Dazu kommt eine strenge Content-Security-Policy mit Script-Nonces.
 5. **Nur feste Aktionen** — der Server führt eine feste Liste von Aktionen aus,
    niemals beliebige Befehle.
+   Eine gewollte Ausnahme: Der Tab *OpenCode* (nur Admin-Geräte) gibt deine
+   Nachrichten und Freigaben an OpenCode auf dem PC weiter, und OpenCode kann dort
+   Dateien ändern und Befehle ausführen. Dabei gelten die eigenen Erlaubnis-Regeln
+   von OpenCode, und Freigaben aus dem Tab gelten nur einmal. Brauchst du das nicht,
+   schalte die Quelle OpenCode auf der Seite *Quellen* ab: Der Server lehnt diese
+   Anfragen dann ab. Das Ausblenden des Tabs (`ui.hide`) entfernt nur die Anzeige.
 6. **Nur HTTPS** — es gibt keinen stillen Fallback auf unverschlüsseltes HTTP.
    Fehlen Zertifikat oder Schlüssel, startet locAIdash nicht.
 

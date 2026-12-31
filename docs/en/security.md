@@ -41,6 +41,12 @@ locAIdash is meant for a trusted home LAN or your own VPN, not for the public in
    Content-Security-Policy with script nonces is set.
 5. **Fixed actions only** — the server runs a fixed list of actions, never
    arbitrary commands.
+   One exception by design: the *OpenCode* tab (admin devices only) passes your
+   messages and approvals to OpenCode on the PC, and OpenCode can change files and
+   run commands there. It only acts through OpenCode's own permission rules, and
+   approvals from the tab count once. If you do not need it, switch the OpenCode
+   source off on the *Sources* page: the server then refuses these requests. Hiding
+   the tab (`ui.hide`) only removes it from view.
 6. **HTTPS only** — there is no silent fallback to plain HTTP. If the certificate
    or key is missing, locAIdash refuses to start.
 

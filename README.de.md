@@ -73,11 +73,12 @@ Für Phone und Desktop, dunkle Oberfläche, auf Deutsch und Englisch.
   Veröffentlichung herunter (Größe und SHA-256-Prüfsumme werden geprüft) und kann
   danach `uv sync` laufen lassen, das Python-Pakete von PyPI lädt; das optionale
   Strata-Startskript kann außerdem ein fehlendes Modell laden
-  (`strata launch --yes`). Die Seite selbst lädt keine Schriften, Skripte
+  (`strata launch --yes`). Der Tab OpenCode spricht nur mit OpenCode auf deinem PC; OpenCode
+  selbst verbindet sich mit dem Anbieter des dort gewählten Modells. Die Seite selbst lädt keine Schriften, Skripte
   oder Bilder aus dem Internet. Links in der Oberfläche (zum Beispiel zu Open WebUI) werden
   nur geöffnet, wenn du sie antippst.
 - **Nur LAN/VPN.** Erreichbar nur aus den Netzen, die du in `config.json` erlaubst.
-- **Deine Daten bleiben auf deinem PC.** Gerätekopplungen, Protokolle, Einstellungen, der Messwert-Verlauf und
+- **Deine Daten bleiben auf deinem PC.** Gerätekopplungen, Protokolle, Einstellungen, eigene Links, der Messwert-Verlauf und
   Speed-Test-Ergebnisse liegen in
   `data/`, `logs/` und `config.json` (dazu die Passwortdatei, die du wählst). Protokolle können die
   IP-Adressen und Bezeichnungen deiner eigenen Geräte enthalten; sie verlassen den PC nicht.
@@ -101,7 +102,7 @@ sitzt im ⚙-Menü, mit einem optionalen, experimentellen Eintrag (`backup.resto
 eigenes Wiederherstellungsskript nur direkt am PC öffnet. Die Oberfläche ist
 zweisprachig, umgeschaltet wird im ⚙-Menü.
 Die Screenshots zeigen die echte Oberfläche auf Englisch mit Beispieldaten, im
-Farbschema *Neon*. Weitere Bilder (Steuerung, Chat, Verlauf, Protokoll) stehen
+Farbschema *Neon*. Weitere Bilder (Steuerung, Chat, Benchmark, Verlauf, Protokoll) stehen
 auf den passenden Themenseiten unten.
 
 <p align="center">
@@ -120,20 +121,58 @@ Auf dem Phone: das Dashboard und der Koppel-Code. Darunter die Gerätefreigabe a
   <img src="docs/screenshots/devices.png" alt="Gerätefreigabe am PC" width="700">
 </p>
 
+## OpenCode
+
+Im Tab **OpenCode** setzt du die Programmier-Sitzungen deines PCs am Phone oder Tablet fort,
+zu Hause oder über dein eigenes VPN. locAIdash nutzt dafür den Hintergrunddienst von OpenCode
+auf dem PC. Das OpenCode-Programm muss nicht offen sein. Läuft der Dienst nicht, bietet der
+Tab einen Start-Knopf an.
+
+<p align="center">
+  <img src="docs/screenshots/opencode.png" alt="Tab OpenCode am PC: eine Sitzung mit einer wartenden Freigabe" width="620">
+  &nbsp;
+  <img src="docs/screenshots/opencode-phone.png" alt="OpenCode-Sitzung am Phone im Vollbild mit offener Modellwahl" width="260">
+</p>
+
+- **Sitzungen und Chat:** eine Sitzung öffnen oder in einem bekannten Projektordner neu
+  anlegen, Nachrichten senden, eine laufende Antwort abbrechen und auf Vollbild umschalten.
+- **Wer gerade arbeitet:** Eine Zeile über der Eingabe zeigt, ob die Sitzung bereit ist, auf
+  deine Antwort wartet oder arbeitet: das Modell, der aktuelle Schritt und die Zeit, dazu
+  laufende Helfer.
+- **Bilder:** Der Knopf **+** hängt bis zu vier Fotos oder Bildschirmfotos an; große verkleinert
+  der Browser. Einfügen aus der Zwischenablage geht auch. Das gewählte Modell muss Bilder lesen
+  können.
+- **Freigaben:** Fragt OpenCode um Erlaubnis, siehst du, was es tun will, und erlaubst es
+  einmal oder lehnst es ab. Ein „Immer erlauben“ gibt es nicht. Auch Formulare lassen sich
+  beantworten.
+- **Modell pro Sitzung:** Modell und Stufe für eine einzelne Sitzung wechseln. Ein lokales
+  Modell muss auf dem PC schon laufen.
+
+> **Gut zu wissen.** OpenCode kann auf deinem PC Dateien ändern und Befehle ausführen. Der Tab
+> ist deshalb **nur für Admin-Geräte** da, Familiengeräte sehen ihn nie. Deine Nachrichten
+> gehen an das Modell, das in der Sitzung gewählt ist: Bei einem lokalen Modell bleiben sie
+> auf dem PC, bei einem Cloud-Modell sendet OpenCode sie an dessen Anbieter.
+
+Du brauchst dafür die installierte Desktop-App von OpenCode; getestet mit OpenCode 2.7.
+Details: [Dashboard](docs/de/dashboard.md#opencode).
+
 ## Funktionen
 
 Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
 bleibt: die Leistungs-Ringe mit GPU-Temperatur und Aufnahme, das aktuelle
 Modell und eine Leiste der laufenden Dienste. Daneben (am Phone darunter) ordnen
-**drei Tabs** den Rest an — **Steuerung (Engines + Dienste) · Chat ·
-Verlauf + Protokoll**. Der System-Block links (nur Admin) bündelt AI Full Stop
+**fünf Tabs** den Rest an — **Steuerung (Engines + Dienste) · Chat · OpenCode ·
+Benchmark · Verlauf + Protokoll**. Der System-Block links (nur Admin) bündelt AI Full Stop
 und die Energie-Aktionen und lässt sich einklappen; die Sicherung sitzt im
 ⚙-Menü. Eine schmale Meldungsleiste am unteren Rand jeder Ansicht sammelt
 Ergebnisse und Fehler. Jeder Bereich hat eine eigene Seite:
 
 - **[Dashboard](docs/de/dashboard.md)** — Live-Ringe (VRAM + RAM), GPU- und
-  CPU-Last, Temperatur und Aufnahme, Verlaufs-Graphen, Speed-Test und Protokollansicht;
-  dazu eigene Status-Kacheln (experimentell) und die Einstellungsseite *Quellen*.
+  CPU-Last, Temperatur und Aufnahme, Zustand der Festplatten, Verlaufs-Graphen bis 30 Tage
+  mit Stromverbrauch und Dienste-Ausfällen, Speed-Test und Modellvergleich, Protokollansicht;
+  dazu eigene Links, eigene Status-Kacheln (experimentell) und die Einstellungsseite *Quellen*.
+- **[OpenCode](docs/de/dashboard.md#opencode)** — die OpenCode-Sitzungen deines PCs lesen
+  und fortsetzen, siehe [oben](#opencode).
 - **[Engines und Dienste](docs/de/services.md)** — Basalt- und Strata-
   Modellverwaltung mit der Ein-Modell-Sperre, optionaler Strata-Modellwahl und
   optionalem Startskript, hinzugefügte KI-Engines (experimentell), die

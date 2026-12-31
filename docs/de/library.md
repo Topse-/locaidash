@@ -109,7 +109,7 @@ der Freischalt-Schalter pro Dokument liegt im Bibliotheks-Dialog (Zahnrad-Menü
 `templates/rag/README.de.md` (eigene Python-Umgebung + einmaliger
 Modell-Download ~1,1 GB; indexierte Dateien bleiben lokal. Der gesondert
 gezeichnete Knopf „Link laden" kann weiterhin eine öffentliche Seite laden, und
-die optionale Startprüfung lädt nur Release-Metadaten), dann `chat.rag` in
+die optionale Update-Prüfung (beim Start, danach etwa täglich) lädt nur Release-Metadaten), dann `chat.rag` in
 `config.json`; standardmäßig aus. Wer Fotos und
 Scans durchsuchbar will, richtet zusätzlich `templates/ocr/README.de.md` ein
 (eigene venv; die Modelle sind im RapidOCR-Paket enthalten) und setzt `chat.ocr` — auch das standardmäßig

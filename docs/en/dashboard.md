@@ -156,6 +156,13 @@ see [Configuration](configuration.md)).
 
 ## OpenCode
 
+<p align="center">
+  <img src="../../docs/screenshots/opencode-list.png" alt="OpenCode tab with the list of sessions" width="640">
+</p>
+<p align="center">
+  <sub><b>OpenCode</b> — the sessions on the PC with project, model and time (sample data)</sub>
+</p>
+
 The *OpenCode* tab (admin devices only) shows the sessions on this PC. It uses the
 background service first; the phone server is the reserve. The OpenCode program on
 the PC does not need to be open. The start button starts the background service
@@ -173,7 +180,29 @@ another server, for example the phone server, only asks there. The
 credentials stay in the locAIdash process and are never delivered to a browser.
 Like the other areas the tab can be hidden via `ui.hide`.
 
+- **Status line** above the input: ready, waiting for your answer, or working, with the
+  model, the current step and the time since your message. Running helper sessions are
+  listed below it.
+- **Steps**: tool calls and reasoning between two texts are folded into one line, for example
+  “12 steps · shell 5 · write 2”; a tap shows them. The details of an approval request
+  can be folded as well; the buttons stay visible.
+- **Images**: the **+** button (or pasting) attaches up to four images per message. Large
+  pictures and other formats are shrunk to JPEG in the browser; the server accepts PNG,
+  JPEG, WebP and GIF up to 1 MB each and passes on image data only, never file paths. The
+  chat shows the number of attachments, not the pictures.
+
+OpenCode can change files and run commands on the PC, so an approval from the phone has
+the same effect as one at the PC. Messages go to the model of the session; with a cloud
+model OpenCode sends them to that provider.
+
 ## Benchmark
+
+<p align="center">
+  <img src="../../docs/screenshots/benchmark.png" alt="Benchmark tab with speed tests and the model comparison table" width="640">
+</p>
+<p align="center">
+  <sub><b>Benchmark</b> — speed tests and the model comparison (sample data)</sub>
+</p>
 
 The *Benchmark* tab holds the speed test and the model comparison.
 
@@ -192,7 +221,7 @@ The *Benchmark* tab holds the speed test and the model comparison.
   <img src="../../docs/screenshots/history.png" alt="History tab" width="640">
 </p>
 <p align="center">
-  <sub><b>History</b> — temperature, power, load and RAM/VRAM graphs, speed tests</sub>
+  <sub><b>History</b> — temperature, power, load and RAM/VRAM graphs, electricity and service outages</sub>
 </p>
 
 - **History graphs**: GPU temperature, power, load and RAM/VRAM over the last

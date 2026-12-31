@@ -2,7 +2,7 @@
 
 This project contains no third-party source code, icons or CDN assets. One
 third-party font is bundled, see *Jost* below.
-Checked before the first release (2026-12-05), re-checked 2026-12-30: `ui/index.html` has no external
+Checked before the first release (2026-12-05), re-checked 2026-12-31: `ui/index.html` has no external
 script, stylesheet, font, image or URL references (it only calls its own server
 with relative paths), and `locaidash.py` imports only Python standard-library
 modules (`__future__`, `array`, `base64`, `concurrent.futures`, `contextlib`, `ctypes`,
@@ -12,7 +12,7 @@ modules (`__future__`, `array`, `base64`, `concurrent.futures`, `contextlib`, `c
 `zipfile`, `zlib`). Outbound HTTP stays local for the dashboard's own work:
 status probes, model calls and the SearXNG query go to `127.0.0.1` or the LAN
 address a service listens on. Internet access is limited to the user-triggered
-content downloads below and the optional startup update check. With
+content downloads below and the optional update check (at startup, then about once a day). With
 `updates.enabled` (default `true`), the check requests the latest release metadata
 for Basalt and Strata from GitHub in the background; it sends no chat, library,
 device or settings data. The following content downloads happen only when the

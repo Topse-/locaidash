@@ -110,7 +110,8 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   zurück. Änderungen aus der Zeit davor sind nicht erfasst. Nach einem neuen
   Basalt-Start zeigt der Bereich den belegten VRAM (Stand nach dem Start minus Stand
   davor, `data/basalt-vram.json`). In den Auswahllisten nennt Basalt den gespeicherten
-  Wert, zum Beispiel *unverändert (niedrig)*. Bei Strata merkt sich der Browser deine
+  Wert, zum Beispiel *unverändert (niedrig)*. Bei geänderten Werten steht auch der
+  ursprüngliche dabei (*Ursprünglich: …*). Bei Strata merkt sich der Browser deine
   Wahl pro Modell auf diesem Gerät; *keine Vorgabe* gibt für diesen Punkt nichts an.
 - **VRAM-Schätzung und Passung**: Basalt verwendet eine feste Schätzung, falls
   konfiguriert, sonst Dateigröße plus Reserve; Teile, die die Einstellungen vom
@@ -266,8 +267,15 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   jeweils mit Bestätigung. Läuft ein Countdown, bietet ein Banner oben
   *Abbrechen* an. Der Pfeil unter AI Full Stop klappt die drei Knöpfe ein, der
   Kopf den ganzen System-Block — beides wird pro Gerät gemerkt.
-- Hinweis zu Wake-on-LAN: locAIdash läuft auf dem PC, den es steuert, und kann ihn
+- **Wieder da nach Neustart und Herunterfahren**: Beide nutzen die Windows-Varianten
+  `shutdown /g` und `/sg`. Erlaubt Windows die automatische Anmeldung nach einem
+  Neustart (Einstellungen → Konten → Anmeldeoptionen), meldet es sich beim nächsten
+  Start an und sperrt den PC. Mit eingerichtetem Autostart ist locAIdash dann
+  erreichbar, ohne dass jemand am PC ist. Sonst startet es erst nach deiner Anmeldung.
+- **Wake-on-LAN**: locAIdash läuft auf dem PC, den es steuert, und kann ihn
   daher nicht aufwecken. Nutze dafür die Wake-on-LAN-Funktion deines Routers.
+  Standby lässt das Wecken in Windows eingeschaltet. Probiere das Wecken einmal zu
+  Hause aus, bevor du dich unterwegs darauf verlässt.
 
 ## Hinzugefügte KI-Engines (experimentell)
 

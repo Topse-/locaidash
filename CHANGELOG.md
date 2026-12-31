@@ -4,6 +4,8 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.40.0] - 2026-12-31
+
 ### Added
 
 - History: ranges of 24 hours, 7 and 30 days next to 1, 3 and 6 hours,
@@ -57,9 +59,15 @@ versioning: [SemVer](https://semver.org/).
   model button shows the current model of the session and switches it inline:
   the list comes from the session's own folder, the change applies from the
   next answer and only for this session; the list rows name the model too.
-  The server credential
-  never leaves the process. Like the other areas it can be hidden via
-  `ui.hide`.
+  A status line above the input shows whether the session is ready, waits for
+  an answer or is working (model, current step, elapsed time) and lists running
+  helper sessions. Tool calls and reasoning steps are folded into one line, and
+  the details of an approval can be folded. The + button or pasting attaches up
+  to four images per message, shrunk in the browser when needed; the server
+  passes on image data only. The input grows with the text and stays above the
+  phone keyboard.
+  The server credential never leaves the process. Like the other areas it can
+  be hidden via `ui.hide`.
 
 ### Changed
 
@@ -86,6 +94,9 @@ versioning: [SemVer](https://semver.org/).
   file contains the image part. Parallel, KV and MTP on the Strata card
   are selection lists too, and the value of the last start is marked
   "last".
+
+- READMEs and topic pages: a section about the OpenCode tab, renewed
+  screenshots, and a security note that OpenCode can run commands on the PC.
 
 - Model settings: selection lists have the same width, and the line for
   changed Basalt values now names the original ones ("Originally: ...").

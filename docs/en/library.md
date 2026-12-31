@@ -97,7 +97,7 @@ in the library dialog (gear menu → *RAG*).
 
 `templates/rag/README.md` (own venv + one-time model download ~1.1 GB;
 indexed files stay local. The separately marked *Fetch link* feature can still
-load a public page, and the optional startup update check only retrieves release
+load a public page, and the optional update check (at startup, then about once a day) only retrieves release
 metadata), then `chat.rag` in
 `config.json`; off by default. For searchable photos and scans
 set up `templates/ocr/README.md` as well (own venv; the models ship with the

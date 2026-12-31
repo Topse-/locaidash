@@ -163,6 +163,13 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden im Abschnitt
 
 ## OpenCode
 
+<p align="center">
+  <img src="../../docs/screenshots/opencode-list.png" alt="Tab OpenCode mit der Liste der Sitzungen" width="640">
+</p>
+<p align="center">
+  <sub><b>OpenCode</b> — die Sitzungen auf dem PC mit Projekt, Modell und Zeit (Beispieldaten, Bild auf Englisch)</sub>
+</p>
+
 Der Tab *OpenCode* (nur Admin-Geräte) zeigt die Sitzungen auf diesem PC. Zuerst
 wird der Hintergrunddienst benutzt, der Phone-Server ist die Reserve. Das
 OpenCode-Programm am PC muss dafür nicht offen sein. Der Start-Knopf startet den
@@ -181,7 +188,29 @@ zum Beispiel den Phone-Server, fragt sie nur dort nach. Die Zugangsdaten bleiben
 im locAIdash-Prozess und werden nie an den Browser geliefert. Wie andere Bereiche
 lässt sich der Tab über `ui.hide` ausblenden.
 
+- **Statuszeile** über der Eingabe: bereit, wartet auf deine Antwort oder arbeitet, mit
+  Modell, aktuellem Schritt und Zeit seit deiner Nachricht. Laufende Helfer-Sitzungen
+  stehen darunter.
+- **Schritte**: Werkzeuge und Denkschritte zwischen zwei Texten sind in einer Zeile
+  zusammengefasst, zum Beispiel „12 Schritte · shell 5 · write 2“; ein Tippen zeigt sie.
+  Auch die Einzelheiten einer Freigabe lassen sich einklappen, die Knöpfe bleiben sichtbar.
+- **Bilder**: Der Knopf **+** (oder Einfügen) hängt bis zu vier Bilder pro Nachricht an.
+  Große Bilder und andere Formate verkleinert der Browser zu JPEG; der Server nimmt PNG,
+  JPEG, WebP und GIF bis je 1 MB an und gibt nur Bilddaten weiter, nie Dateipfade. Im
+  Verlauf steht die Zahl der Anhänge, nicht das Bild.
+
+OpenCode kann auf dem PC Dateien ändern und Befehle ausführen. Eine Freigabe am Phone wirkt
+also genauso wie eine direkt am PC. Nachrichten gehen an das Modell der Sitzung; bei einem
+Cloud-Modell sendet OpenCode sie an dessen Anbieter.
+
 ## Benchmark
+
+<p align="center">
+  <img src="../../docs/screenshots/benchmark.png" alt="Tab Benchmark mit Speed-Tests und Modellvergleich" width="640">
+</p>
+<p align="center">
+  <sub><b>Benchmark</b> — Speed-Tests und Modellvergleich (Beispieldaten, Bild auf Englisch)</sub>
+</p>
 
 Der Tab *Benchmark* enthält den Speed-Test und den Modellvergleich.
 
@@ -200,7 +229,7 @@ Der Tab *Benchmark* enthält den Speed-Test und den Modellvergleich.
   <img src="../../docs/screenshots/history.png" alt="Tab Verlauf" width="640">
 </p>
 <p align="center">
-  <sub><b>Verlauf</b> — Diagramme zu Temperatur, Aufnahme, Last und RAM/VRAM, Speed-Tests (Bild auf Englisch)</sub>
+  <sub><b>Verlauf</b> — Diagramme zu Temperatur, Aufnahme, Last und RAM/VRAM, Strom und Dienste-Ausfälle (Bild auf Englisch)</sub>
 </p>
 
 - **Verlaufsgrafiken**: GPU-Temperatur, Aufnahme, Last und RAM/VRAM der letzten

@@ -103,7 +103,8 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   Changes made before this feature are not covered. After a fresh Basalt start the
   area shows the VRAM it took (used after the start minus used before,
   `data/basalt-vram.json`). In the selection lists Basalt names the saved value, for
-  example *unchanged (low)*. For Strata the browser remembers your choice per model on
+  example *unchanged (low)*, and the line for changed values also names the original
+  ones (*Originally: …*). For Strata the browser remembers your choice per model on
   that device; *no preference* sets nothing for that item.
 - **VRAM estimate and fit**: Basalt uses a fixed estimate when configured,
   otherwise file size plus overhead; parts the settings keep off the GPU
@@ -251,8 +252,15 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   confirmation. While a countdown runs, a banner at the top offers *Cancel*. The
   arrow below AI Full Stop folds the three buttons, the header folds the whole
   system block — both states are remembered per device.
+- **Back after restart and shutdown**: both use the Windows variants `shutdown /g`
+  and `/sg`. If Windows allows automatic sign-in after a restart (Settings →
+  Accounts → Sign-in options), it signs in and locks the PC at the next start.
+  With the autostart installed, locAIdash is then reachable without anyone at the
+  PC. Otherwise it starts once you sign in.
 - **Wake-on-LAN**: locAIdash runs on the PC it controls, so it cannot wake that
-  PC. Use your router's Wake-on-LAN function for that.
+  PC. Use your router's Wake-on-LAN function for that. Sleep leaves the wake
+  events of Windows switched on. Try waking once at home before you rely on it
+  from outside.
 
 ## Added AI engines (experimental)
 
