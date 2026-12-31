@@ -3,7 +3,9 @@
 The dashboard opens with a **header** that stays visible on every tab: the
 performance rings with GPU temperature and power draw, the active model and a
 strip of the running services. Its ⚙ button opens *Display and account* —
-colour (Ember/Neon), shape (angular/rounded) and font, remembered per device and
+colour (Ember/Neon), shape (angular/rounded), width
+(normal/wide/full) and height (normal/full) on the PC, also freely by dragging the
+lower right corner (double-click resets), size (70 to 200 %) and font, remembered per device and
 also used by the *Sources*, *Devices*, sign-in and pairing pages. Next to it
 (below it on the phone), **four tabs** organize the rest — **Controls (Engines +
 Services) · Chat · Benchmark · History + Logs**. The system block (admin only) holds AI

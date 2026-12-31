@@ -3,7 +3,9 @@
 Das Dashboard startet mit einem **Kopfbereich**, der auf jedem Tab sichtbar
 bleibt: die Leistungs-Ringe mit GPU-Temperatur und Aufnahme, das aktuelle
 Modell und eine Leiste der laufenden Dienste. Sein ⚙-Knopf öffnet
-*Darstellung und Konto* — Farbe (Ember/Neon), Form (eckig/rund) und Schrift, pro
+*Darstellung und Konto* — Farbe (Ember/Neon), Form (eckig/rund), Breite
+(normal/breit/voll) und Höhe (normal/voll) am PC, auch frei
+mit der Maus an der Ecke unten rechts (Doppelklick stellt zurück), Größe (70 bis 200 %) und Schrift, pro
 Gerät gemerkt und auch auf den Seiten *Quellen*, *Geräte*, Anmeldung und Kopplung
 verwendet. Daneben (am Phone darunter) organisieren **vier Tabs** den Rest — **Steuerung
 (Engines + Dienste) · Chat · Benchmark · Verlauf + Protokoll**. Der System-Block (nur

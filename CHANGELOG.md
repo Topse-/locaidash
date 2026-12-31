@@ -41,6 +41,10 @@ versioning: [SemVer](https://semver.org/).
   disk. Wear, temperature and error counts
   (`Get-StorageReliabilityCounter`) need administrator rights and are not
   read.
+- Display settings: width (normal, wide, full) and height (normal, full) on the
+  PC, also by dragging the lower right corner, and size (70 to 200 %) of the
+  dashboard, remembered per device. On narrow screens the size is limited so
+  that the menu stays reachable.
 
 ### Changed
 

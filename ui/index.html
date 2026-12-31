@@ -49,7 +49,7 @@ body[data-font="calibri"]{font-family:Calibri,"Segoe UI",sans-serif}
 html,body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased}
 /* Hintergrund ruhig (Topse, 19.12.): keine Vierecke/Karo, kein Farbschein -
    nur die eine dunkle Farbe aus --bg. */
-body{min-height:100vh}
+body{min-height:calc(100vh / var(--z,1))}
 button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid rgba(var(--acc-rgb),.45);outline-offset:2px}button,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none}a{color:var(--cyan);text-decoration:none}
 [hidden]{display:none!important}
 /* Breite (Topse, 17.12.): bis 1099px fluide (die alte 440px-Kappe ließ links
@@ -132,7 +132,7 @@ body.chat-full .rail,body.chat-full #tabs,body.chat-full .banners{display:none}
 body.chat-full .layout{display:block}
 body.chat-full .app{max-width:none;padding:0;margin:0}
 body.chat-full #pane-chat .sec-h{display:none}
-body.chat-full #pane-chat{height:calc(100dvh - var(--msgH))}
+body.chat-full #pane-chat{height:calc(calc(100dvh / var(--z,1)) - var(--msgH))}
 body.chat-full #pane-chat .card{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:0;border-left:0;border-right:0;padding:8px 10px 10px}
 body.chat-full .chatlog{max-height:none;flex:1;min-height:0}
 body.chat-full .chat-input-wrap{position:static}
@@ -273,7 +273,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .bk-res-list li{margin:3px 0}
 /* Sicherungs-Auswahl (backup.selectable, 28.12.): lange Liste scrollt im Dialog (Phone),
    Gruppen Überschriften, "neu"-Marke und Warnfarbe, wenn die Summe über den freien Platz geht. */
-.bk-sel-list{max-height:40vh;overflow-y:auto}
+.bk-sel-list{max-height:calc(40vh / var(--z,1));overflow-y:auto}
 .bk-grp{font-size:12px;font-weight:500;color:var(--muted);margin:10px 0 2px}
 .bk-new{color:var(--amber)}
 .bk-over{color:var(--red)}
@@ -308,7 +308,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid rgba(154,164,173,.07)}.sp-list div:first-child{border-top:0}
 .sp-list .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-list b{color:var(--cyan)}
 .ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
-.chatlog{max-height:65dvh;min-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding:2px}
+.chatlog{max-height:calc(65dvh / var(--z,1));min-height:220px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px;padding:2px}
 .cmsg{border-radius:var(--r);padding:8px 10px;font-size:14px;max-width:92%;word-break:break-word;line-height:1.45}
 .cmsg.user{align-self:flex-end;background:rgba(var(--acc-rgb),.14);border:1px solid rgba(var(--acc-rgb),.3);white-space:pre-wrap}
 .cmsg.assistant{align-self:flex-start;background:rgba(0,0,0,.25);border:1px solid var(--line2)}
@@ -394,7 +394,7 @@ body.chat-ac-off .ac-star{display:none}
 .chat-tabs::-webkit-scrollbar{display:none}
 .chat-tab{flex:none;max-width:170px;min-height:36px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font:inherit;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .chat-tab.on{background:rgba(var(--acc-rgb),.12);border-color:rgba(var(--acc-rgb),.4);color:var(--text)}
-.cmore{max-width:560px;max-height:70vh;display:flex;flex-direction:column}
+.cmore{max-width:560px;max-height:calc(70vh / var(--z,1));display:flex;flex-direction:column}
 .cmore-list{overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:4px;min-height:0}
 .cmore-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:8px 10px;min-height:42px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--text);font:inherit;font-size:13px;cursor:pointer}
 .cmore-item.on{border-color:rgba(var(--acc-rgb),.4);background:rgba(var(--acc-rgb),.12)}
@@ -403,7 +403,7 @@ body.chat-ac-off .ac-star{display:none}
 .chat-sys{width:100%;min-height:56px;resize:vertical;border-radius:var(--r);background:var(--bg);border:1px solid var(--line2);color:var(--text);padding:8px 10px;font:inherit;font-size:13px}
 .gear-wrap{position:relative;display:inline-flex}
 /* hangs at the row's right edge (position:relative on .chat-sel-row) so it stays on screen wherever the gear sits (13.12.) */
-.gear-menu{position:absolute;top:calc(100% + 6px);right:8px;z-index:40;display:flex;flex-direction:column;gap:6px;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px;box-shadow:0 10px 26px rgba(0,0,0,.45);max-height:70dvh;overflow-y:auto}
+.gear-menu{position:absolute;top:calc(100% + 6px);right:8px;z-index:40;display:flex;flex-direction:column;gap:6px;min-width:150px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:8px;box-shadow:0 10px 26px rgba(0,0,0,.45);max-height:calc(70dvh / var(--z,1));overflow-y:auto}
 /* Recherche/Ausfuehrlich toggles inside the gear menu + active-mode chips above the input (13.12.) */
 .gear-menu .gear-chk{margin:0;padding:5px 8px}
 .gear-menu .gear-modes{display:flex;flex-wrap:wrap;gap:2px 4px;max-width:252px}
@@ -554,13 +554,20 @@ body.chat-full .chat-input-wrap{width:100%;max-width:860px;margin-inline:auto}
 }
 @media screen and (min-width:1100px){
  .app{max-width:1080px}
+ body[data-width="wide"] .app{max-width:1500px}
+ body[data-width="full"] .app{max-width:none}
+ body[data-width="custom"] .app{max-width:var(--appW)}
+ body[data-height="custom"] .rail{min-height:min(var(--railH),calc(100vh / var(--z,1) - 28px - var(--msgH)))!important;max-height:min(var(--railH),calc(100vh / var(--z,1) - 28px - var(--msgH)))}
+ body:not(.chat-full) .size-grip{display:block}
+ body:not(.chat-full) .msgbar{padding-right:16px}
+ body[data-height="full"] .rail{min-height:calc(100vh / var(--z,1) - 28px - var(--msgH))!important}
  .tab{flex:none}
  .foot{display:none}
  /* 19.12. Umbau: linke Status-Leiste (300px, sticky) + Inhalt rechts. */
  .layout{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
- .rail{position:sticky;top:8px;margin-bottom:0;max-height:calc(100vh - 28px - var(--msgH));
+ .rail{position:sticky;top:8px;margin-bottom:0;max-height:calc(calc(100vh / var(--z,1)) - 28px - var(--msgH));
   /* 26.12.: Mindesthoehe, damit --paneH (rechte Panne) die Dienste nicht abschneidet */
-  min-height:min(calc(100vh - 28px - var(--msgH)),930px);overflow-y:auto;scrollbar-width:thin}
+  min-height:min(calc(calc(100vh / var(--z,1)) - 28px - var(--msgH)),930px);overflow-y:auto;scrollbar-width:thin}
  .hband .rw{width:140px;height:140px}
  .hband .ctr b{font-size:26px}
  .hband .ctr small{font-size:12px;margin-top:4px}
@@ -598,6 +605,14 @@ body.chat-full .chat-input-wrap{width:100%;max-width:860px;margin-inline:auto}
 .menu{position:fixed;top:56px;left:12px;z-index:60;width:250px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;box-shadow:0 14px 44px rgba(0,0,0,.5)}
 .menu h4{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
 .menu .grp{margin-bottom:12px}
+/* 31.12. (Topse): Ecke unten rechts, mit der Maus ziehen = Breite und Hoehe; nur am PC */
+.layout{position:relative}
+.size-grip{display:none;position:absolute;right:0;bottom:0;z-index:6;width:20px;height:20px;cursor:nwse-resize;touch-action:none;
+ background:linear-gradient(135deg,transparent 55%,var(--muted) 55% 60%,transparent 60% 72%,var(--muted) 72% 77%,transparent 77%);opacity:.6}
+.size-grip:hover,.size-grip.on{opacity:1}
+@media print{.size-grip{display:none!important}}
+@media (max-width:1099px){.menu .grp-w{display:none}}
+@media print{html{zoom:1!important}}
 .menu .grp:last-child{margin-bottom:0}
 .seg{display:flex;gap:4px}
 .seg button{flex:1;min-height:32px;border-radius:var(--r);border:1px solid var(--line2);background:rgba(255,255,255,.04);color:var(--muted);font-size:12.5px;font-weight:650}
@@ -624,7 +639,7 @@ a.menu-item{text-decoration:none}
    gleiche Kaestchen ueberall, Trennlinien zwischen den Gruppen. */
 input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk input{accent-color:color-mix(in srgb,var(--cyan) 55%,#24323c)}
 .chk{color:var(--text)}
-.menu{width:280px;max-height:calc(100dvh - 72px);overflow-y:auto;scrollbar-width:thin;padding:14px}
+.menu{width:280px;max-height:calc(calc(100dvh / var(--z,1)) - 72px);overflow-y:auto;scrollbar-width:thin;padding:14px}
 .menu .grp{margin:0;padding:12px 0;border-top:1px solid var(--line2)}
 .menu .grp:first-of-type{border-top:0;padding-top:0}
 .menu .grp:last-child{padding-bottom:0}
@@ -639,7 +654,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
 .menu .seg button{border:0;border-radius:0;background:none;font-weight:400}
 .menu .seg button.on{background:var(--btn);color:var(--text)}
 .menu .font-select{background:var(--btn);border-radius:var(--ri);min-height:36px;font-weight:400}
-.gear-menu{width:280px;max-width:calc(100vw - 40px);padding:12px;gap:0;scrollbar-width:thin}
+.gear-menu{width:280px;max-width:calc(calc(100vw / var(--z,1)) - 40px);padding:12px;gap:0;scrollbar-width:thin}
 .gear-menu .gear-sec{margin:0 0 4px}
 .gear-menu .gear-modes{display:grid;grid-template-columns:1fr 1fr;gap:0;max-width:none;margin:0 -8px 8px}
 .gear-menu .gear-chk{display:flex;min-height:32px;padding:0 8px;cursor:pointer}
@@ -724,6 +739,23 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
   if (["jost","system","roboto","segoe","arial","georgia","cambria","consolas","trebuchet","verdana","calibri"].indexOf(f) < 0) f = "jost";
   document.body.dataset.palette = p; document.body.dataset.shape = s; document.body.dataset.font = f;
 }catch(e){}})();
+// Breite und Groesse (31.12., Topse): pro Geraet. Die Groesse ist begrenzt, damit das Menue
+// auf schmalen Bildschirmen immer erreichbar bleibt.
+function uiScale(){
+  var z = 100, w = "normal";
+  try { z = Math.round(+localStorage.getItem("aib_zoom") || 100); w = localStorage.getItem("aib_width") || w; } catch(e) {}
+  z = Math.min(Math.max(z, 70), 200, Math.max(100, Math.floor(window.innerWidth / 33) * 10));
+  document.documentElement.style.zoom = z / 100;
+  document.documentElement.style.setProperty("--z", z / 100);
+  var b = document.body, px = function(v, min){ return /^\d{3,4}$/.test(v) && +v >= min ? +v : 0; };
+  b.dataset.width = w === "wide" || w === "full" ? w : px(w, 760) ? "custom" : "normal";
+  if (b.dataset.width === "custom") b.style.setProperty("--appW", w + "px");
+  var h = "normal"; try { h = localStorage.getItem("aib_height") || h; } catch(e) {}
+  b.dataset.height = h === "full" ? "full" : px(h, 420) ? "custom" : "normal";
+  if (b.dataset.height === "custom") b.style.setProperty("--railH", h + "px");
+  return z;
+}
+uiScale();
 </script>
 <div class="app">
 <div class="layout" id="layout">
@@ -1067,6 +1099,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
     <div class="msg-list" id="msg" role="log" aria-live="polite" tabindex="0" data-i18n-title="msg_title"></div>
     <button class="msg-clear" id="msgClear" type="button" data-i18n-title="msg_clear" hidden>×</button>
   </div>
+<div class="size-grip" id="sizeGrip" data-i18n-title="size_grip" title="Ziehen: Größe ändern"></div>
 </div>
 </div>
 <!-- All-chats picker ("Mehr"), opened from the chat tab row -->
@@ -1390,6 +1423,29 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       <button type="button" data-shape="round" data-i18n="shape_round">Rund</button>
     </div>
   </div>
+  <div class="grp grp-w">
+    <h4 data-i18n="ui_width">Breite</h4>
+    <div class="seg">
+      <button type="button" data-width-set="normal" data-i18n="w_normal">Normal</button>
+      <button type="button" data-width-set="wide" data-i18n="w_wide">Breit</button>
+      <button type="button" data-width-set="full" data-i18n="w_full">Voll</button>
+    </div>
+  </div>
+  <div class="grp grp-w">
+    <h4 data-i18n="ui_height">Höhe</h4>
+    <div class="seg">
+      <button type="button" data-height-set="normal" data-i18n="w_normal">Normal</button>
+      <button type="button" data-height-set="full" data-i18n="w_full">Voll</button>
+    </div>
+  </div>
+  <div class="grp">
+    <h4 data-i18n="ui_size">Größe</h4>
+    <div class="seg">
+      <button type="button" id="zoomOut" data-i18n-title="size_less" title="Kleiner">−</button>
+      <button type="button" id="zoomVal" data-i18n-title="size_reset" title="Zurück auf 100 %">100 %</button>
+      <button type="button" id="zoomIn" data-i18n-title="size_more" title="Größer">+</button>
+    </div>
+  </div>
   <div class="grp">
     <h4 data-i18n="theme_font">Schrift</h4>
     <select class="font-select" id="fontSelect" aria-label="Schrift">
@@ -1593,7 +1649,7 @@ const I18N = {
     chat_rag_doc_del_q:"Dokument „{name}“ löschen? Datei und Index-Einträge werden entfernt.",
     chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
     chat_rag_sum:"Bibliothek: {n} Dokumente · {mb} MB",
-   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_font:"Schrift",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",help_msgs:"Meldungen",help_msgs_t:"Was bedeuten die Meldungen?",help_msgs_txt:"Meldungen stehen in der Leiste ganz unten, die neueste oben. Rot heißt: eine Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Ein grüner Punkt heißt: hat geklappt, ein gelber: läuft noch. Kommt ein Fehler immer wieder, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
+   chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",ui_width:"Breite",ui_height:"Höhe",size_grip:"Ziehen: Größe ändern · Doppelklick: zurücksetzen",w_normal:"Normal",w_wide:"Breit",w_full:"Voll",ui_size:"Größe",size_less:"Kleiner",size_more:"Größer",size_reset:"Zurück auf 100 %",theme_font:"Schrift",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",help_msgs:"Meldungen",help_msgs_t:"Was bedeuten die Meldungen?",help_msgs_txt:"Meldungen stehen in der Leiste ganz unten, die neueste oben. Rot heißt: eine Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Ein grüner Punkt heißt: hat geklappt, ein gelber: läuft noch. Kommt ein Fehler immer wieder, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
  en:{al_t:"Warning",al_hide:"Hide",al_ram:"Memory is {v} % full (limit {l} %).",al_vram:"VRAM is {v} % full (limit {l} %).",al_temp:"GPU is at {v} °C (limit {l} °C).",
    h_d7:"7 d",h_d30:"30 d",en_gpu:"Electricity (GPU only)",en_cpu:"Electricity (GPU + CPU)",en_pc:"Electricity (PC, estimated)",en_full:"CPU and rest from {d}",en_today:"Today",en_d7:"7 days",en_d30:"30 days",en_since:"recorded since {d}",
    out_t:"Service outages",out_none:"No outages recorded.",out_open:"{n}: off since {a}",out_done:"{n}: off from {a} to {b} ({m} min)",out_unk:"{n}: off from {a}, end unknown",out_dash:"via locAIdash",out_ext:"not via locAIdash",
@@ -1768,7 +1824,7 @@ const I18N = {
     chat_rag_doc_del_q:"Delete document “{name}”? The file and its index entries will be removed.",
     chat_rag_doc_rename_ph:"New name for this document:",
     chat_rag_sum:"Library: {n} documents · {mb} MB",
-   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",theme_font:"Font",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",chat_off_all:"Chat off for everyone",chat_off_family:"Chat off for family",chat_access_saved:"Chat setting saved.",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",help_msgs:"Messages",help_msgs_t:"What do the messages mean?",help_msgs_txt:"Messages appear in the bar at the very bottom, newest first. Red means an action failed – the text usually names the reason and the service (Basalt, Strata, Open WebUI, SearXNG, OpenCode or System). A green dot means it worked, a yellow one that it is still running. If an error keeps coming back, restarting the service in Control often helps.",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
+   chat_rag_hits:"Library: {n} hits",theme_title:"Display",theme_color:"Color",theme_shape:"Shape",shape_sharp:"Angular",shape_round:"Rounded",ui_width:"Width",ui_height:"Height",size_grip:"Drag to resize · double-click to reset",w_normal:"Normal",w_wide:"Wide",w_full:"Full",ui_size:"Size",size_less:"Smaller",size_more:"Larger",size_reset:"Back to 100 %",theme_font:"Font",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Close",gear_open:"Display and account",gear_account:"Display and account",chat_off_all:"Chat off for everyone",chat_off_family:"Chat off for family",chat_access_saved:"Chat setting saved.",svc_more_show:"+{n} more",svc_more_less:"Show less",chat_full:"Fullscreen",chat_full_exit:"Exit fullscreen",fold_ca:"Install the certificate",fold_mem:"About Memory",fold_src:"About the domains",fold_temp:"About temperature",fold_rag:"About the documents",fold_bk:"What is always backed up",fold_bkexp:"About the selection",fold_fs:"About the checkboxes",fold_oc:"About the link",help_msgs:"Messages",help_msgs_t:"What do the messages mean?",help_msgs_txt:"Messages appear in the bar at the very bottom, newest first. Red means an action failed – the text usually names the reason and the service (Basalt, Strata, Open WebUI, SearXNG, OpenCode or System). A green dot means it worked, a yellow one that it is still running. If an error keeps coming back, restarting the service in Control often helps.",install_app:"Install as app",install_hint:"Add locAIdash as an app – faster start, own window.",sw_update:"New version available.",reload:"Reload"}
  };
 let lang = "de";
 const navLang = ((navigator.languages && navigator.languages[0]) || navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en";
@@ -3213,7 +3269,7 @@ function showTab(id){
   document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== "pane-" + id);
   // schmaler Bildschirm: den gewaehlten Reiter in der Leiste sichtbar machen (nur seitlich)
   const tb = $("tabs"), on = tb.querySelector(".tab.on");
-  if (on) { const r = on.getBoundingClientRect(), q = tb.getBoundingClientRect(); tb.scrollLeft += r.left - q.left - (q.width - r.width) / 2; }
+  if (on) { const r = on.getBoundingClientRect(), q = tb.getBoundingClientRect(); tb.scrollLeft += (r.left - q.left - (q.width - r.width) / 2) / rectScale(on, r); }
   // System + Sicherung bleiben auf allen Tabs in der Leiste sichtbar (19.12., Topse)
   try { localStorage.setItem("aib_tab", id); } catch(e) {}
   if (id === "history" && !logsData) loadLogs();
@@ -5903,10 +5959,13 @@ function applyTheme(){
   document.querySelectorAll("[data-pal]").forEach(b => b.classList.toggle("on", b.dataset.pal === pal));
   document.querySelectorAll("[data-shape]").forEach(b => b.classList.toggle("on", b.dataset.shape === shape));
   $("fontSelect").value = font;
+  $("zoomVal").textContent = uiScale() + " %";
+  document.querySelectorAll("[data-width-set]").forEach(b => b.classList.toggle("on", b.dataset.widthSet === document.body.dataset.width));
+  document.querySelectorAll("[data-height-set]").forEach(b => b.classList.toggle("on", b.dataset.heightSet === document.body.dataset.height));
   const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.setAttribute("content", cssVar("--bg"));
 }
 function setTheme(kind, val){
-  const key = kind === "pal" ? "aib_pal" : kind === "font" ? "aib_font" : "aib_shape";
+  const key = kind === "pal" ? "aib_pal" : kind === "font" ? "aib_font" : kind === "width" ? "aib_width" : kind === "height" ? "aib_height" : kind === "zoom" ? "aib_zoom" : "aib_shape";
   try { localStorage.setItem(key, val); } catch(e) {}
   applyTheme();
   if (histData) renderHist(); if (spData) renderSpeedHist();   // redraw chart colors in the new palette
@@ -5920,16 +5979,55 @@ if (diskShowEl) {
 document.querySelectorAll("[data-pal]").forEach(b => b.addEventListener("click", () => setTheme("pal", b.dataset.pal)));
 document.querySelectorAll("[data-shape]").forEach(b => b.addEventListener("click", () => setTheme("shape", b.dataset.shape)));
 $("fontSelect").addEventListener("change", e => setTheme("font", e.target.value));
+document.querySelectorAll("[data-width-set]").forEach(b => b.addEventListener("click", () => { setTheme("width", b.dataset.widthSet); gearPlace(); }));
+document.querySelectorAll("[data-height-set]").forEach(b => b.addEventListener("click", () => setTheme("height", b.dataset.heightSet)));
+// Groesse mit der Maus ziehen (31.12.). Das Dashboard steht mittig, darum zaehlt der Weg zur Seite doppelt.
+// Gespeichert wird erst beim Loslassen; Doppelklick stellt Breite und Hoehe zurueck.
+(function(){
+  const grip = $("sizeGrip"), app = document.querySelector(".app"), rail = $("rail");
+  let d = null;
+  const at = e => ({w: Math.min(9999, Math.max(760, Math.round(d.w + 2 * (e.clientX - d.x) / d.k))),
+                    h: Math.min(9999, Math.max(420, Math.round(d.h + (e.clientY - d.y) / d.k)))});
+  grip.addEventListener("pointerdown", e => {
+    if (e.button) return;
+    e.preventDefault();
+    d = {x: e.clientX, y: e.clientY, w: app.offsetWidth, h: rail.offsetHeight, k: rectScale(app, app.getBoundingClientRect()), moved: false};
+    grip.classList.add("on");
+    try { grip.setPointerCapture(e.pointerId); } catch(x) {}
+  });
+  grip.addEventListener("pointermove", e => {
+    if (!d || (!d.moved && Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 4)) return;
+    d.moved = true;
+    const s = at(e), b = document.body;
+    b.style.setProperty("--appW", s.w + "px"); b.style.setProperty("--railH", s.h + "px");
+    b.dataset.width = b.dataset.height = "custom";
+  });
+  grip.addEventListener("pointerup", e => {
+    if (!d) return;
+    if (d.moved) { const w = app.offsetWidth, h = rail.offsetHeight; setTheme("width", String(w)); setTheme("height", String(h)); }   // measure both first
+    d = null; grip.classList.remove("on");
+  });
+  grip.addEventListener("pointercancel", () => { d = null; grip.classList.remove("on"); applyTheme(); });
+  grip.addEventListener("dblclick", () => { setTheme("width", "normal"); setTheme("height", "normal"); });
+})();
+const zoomStep = d => { setTheme("zoom", d ? Math.min(200, Math.max(70, uiScale() + d)) : 100); gearPlace(); };
+$("zoomOut").addEventListener("click", () => zoomStep(-10));
+$("zoomIn").addEventListener("click", () => zoomStep(10));
+$("zoomVal").addEventListener("click", () => zoomStep(0));
+window.addEventListener("resize", () => { $("zoomVal").textContent = uiScale() + " %"; });
+// Massstab eines Elements: gemessene Pixel zu CSS-Pixeln (Browser rechnen beim Vergroessern verschieden)
+function rectScale(el, r){ return el.offsetWidth ? r.width / el.offsetWidth : 1; }
+let gearPlace = () => {};
 const gearMenuEl = $("gearMenu"), gearBtnEl = $("gearBtn");
 if (gearBtnEl && gearMenuEl){
   gearBtnEl.addEventListener("click", e => { e.stopPropagation(); gearMenuEl.hidden = !gearMenuEl.hidden; gearPlace(); bkArm(); }); // bkArm(): opening the card while a backup runs switches to the 3 s refresh
   // 26.12.: Menue haengt direkt unter dem Zahnrad, auch wenn die Seite auf breiten Schirmen mittig steht
-  const gearPlace = () => {
+  gearPlace = () => {
     if (gearMenuEl.hidden) return;
-    const g = gearBtnEl.getBoundingClientRect(), top = Math.max(8, g.bottom + 6);
+    const g = gearBtnEl.getBoundingClientRect(), k = rectScale(gearBtnEl, g), top = Math.max(8, g.bottom / k + 6);
     gearMenuEl.style.top = top + "px";
-    gearMenuEl.style.left = Math.max(12, g.right - gearMenuEl.offsetWidth) + "px";
-    gearMenuEl.style.maxHeight = "calc(100dvh - " + (top + 12) + "px)";
+    gearMenuEl.style.left = Math.max(12, g.right / k - gearMenuEl.offsetWidth) + "px";
+    gearMenuEl.style.maxHeight = "calc(100dvh / var(--z,1) - " + (top + 12) + "px)";
   };
   window.addEventListener("resize", gearPlace);
   $("gearX").addEventListener("click", () => { gearMenuEl.hidden = true; });

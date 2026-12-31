@@ -1856,6 +1856,22 @@ console.log("ok");
             self.assertNotIn('id="lockBar" data-admin', html)
             self.assertIn('<details class="lock" id="lockBar" hidden><summary>', html)   # foldable, closed at first
 
+    def test_width_and_size_controls(self):
+        """31.12.: width and size of the dashboard, stored per device, also used by the other pages."""
+        html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
+        for x in ('id="sizeGrip"', 'body[data-width="custom"] .app', 'body[data-height="custom"] .rail',
+                  'data-height-set="normal"', 'data-height-set="full"', 'body[data-height="full"] .rail',
+                  'data-width-set="normal"', 'data-width-set="wide"', 'data-width-set="full"',
+                  'id="zoomOut"', 'id="zoomVal"', 'id="zoomIn"', 'localStorage.getItem("aib_zoom")'):
+            self.assertIn(x, html)
+        for page in (html, L.settings_page("de", "n", "c", True)):
+            self.assertIn("aib_width", page)
+            self.assertIn('body[data-width="full"]', page)
+            self.assertIn("window.innerWidth", page)          # limit: the menu stays reachable on a phone
+        css = re.sub(r"/\*.*?\*/", "", html[html.index("<style"):html.index("</style>")], flags=re.S)
+        for m in re.finditer(r"\d+d?v[hw]\b", css):           # viewport units do not shrink with zoom
+            self.assertEqual(css[m.end():m.end() + 13], " / var(--z,1)", css[m.start() - 40:m.end() + 20])
+
     def test_home_uses_four_tabs(self):
         """19.12./31.12. layout: tabs (Steuerung, Chat, Benchmark, Verlauf+Protokoll) next to the left
         rail. Engines + Dienste merged into "steuerung"; the system block lives in the rail."""
@@ -2025,7 +2041,7 @@ console.log("ok");
         # textContent/createElement only, no innerHTML with server data; the list scrolls on a phone
         self.assertIn("while (list.firstChild) list.removeChild(list.firstChild)", html)
         self.assertNotIn('bkSelList").innerHTML', html)
-        self.assertIn(".bk-sel-list{max-height:40vh;overflow-y:auto}", html)
+        self.assertIn(".bk-sel-list{max-height:calc(40vh / var(--z,1));overflow-y:auto}", html)
 
     def test_vision_select_texts_ui(self):
         """30.12.: image reading and the Strata rows are selection lists; every new string
