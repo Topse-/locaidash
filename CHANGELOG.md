@@ -45,6 +45,10 @@ versioning: [SemVer](https://semver.org/).
   PC, also by dragging the lower right corner, and size (70 to 200 %) of the
   dashboard, remembered per device. On narrow screens the size is limited so
   that the menu stays reachable.
+- OpenCode: a new admin-only tab works with the OpenCode phone
+  server on this PC — sessions list, messages, one-time approvals and forms,
+  and start from the dashboard. The server credential never leaves the
+  process. Like the other areas it can be hidden via `ui.hide`.
 
 ### Changed
 

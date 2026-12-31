@@ -7,8 +7,8 @@ colour (Ember/Neon), shape (angular/rounded), width
 (normal/wide/full) and height (normal/full) on the PC, also freely by dragging the
 lower right corner (double-click resets), size (70 to 200 %) and font, remembered per device and
 also used by the *Sources*, *Devices*, sign-in and pairing pages. Next to it
-(below it on the phone), **four tabs** organize the rest — **Controls (Engines +
-Services) · Chat · Benchmark · History + Logs**. The system block (admin only) holds AI
+(below it on the phone), **five tabs** organize the rest — **Controls (Engines +
+Services) · Chat · OpenCode · Benchmark · History + Logs**. The system block (admin only) holds AI
 Full Stop and the power actions and folds by its header; the backup lives in
 the ⚙ menu. One area at a time, usable at
 any window size and with more engines; the last used tab is remembered. Areas
@@ -153,6 +153,17 @@ exists once. Added AI engines can have several instances (up to 10) — see
 [Added AI engines](services.md#added-ai-engines-experimental); the custom status
 tiles are above; dashboard areas are hidden in the *View* section (key `ui.hide`,
 see [Configuration](configuration.md)).
+
+## OpenCode
+
+The *OpenCode* tab (admin devices only) shows the sessions of the OpenCode phone
+server on this PC: start the phone server, open a session, send a message, stop
+it, and answer requests and forms. There is deliberately no "always allow" — every
+approval counts once. Requests only appear here for sessions running on the phone
+server (a session runs where its last message was sent from); sessions in the
+OpenCode program on the PC ask on the PC only. The phone-server credential stays
+in the locAIdash process and is never delivered to a browser. Like the other areas
+the tab can be hidden via `ui.hide`.
 
 ## Benchmark
 

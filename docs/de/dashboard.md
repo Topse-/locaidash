@@ -7,8 +7,8 @@ Modell und eine Leiste der laufenden Dienste. Sein ⚙-Knopf öffnet
 (normal/breit/voll) und Höhe (normal/voll) am PC, auch frei
 mit der Maus an der Ecke unten rechts (Doppelklick stellt zurück), Größe (70 bis 200 %) und Schrift, pro
 Gerät gemerkt und auch auf den Seiten *Quellen*, *Geräte*, Anmeldung und Kopplung
-verwendet. Daneben (am Phone darunter) organisieren **vier Tabs** den Rest — **Steuerung
-(Engines + Dienste) · Chat · Benchmark · Verlauf + Protokoll**. Der System-Block (nur
+verwendet. Daneben (am Phone darunter) organisieren **fünf Tabs** den Rest — **Steuerung
+(Engines + Dienste) · Chat · OpenCode · Benchmark · Verlauf + Protokoll**. Der System-Block (nur
 Admin) bündelt AI Full Stop und die Energie-Aktionen und lässt sich per Kopf
 ein- und ausklappen; die Sicherung sitzt im ⚙-Menü. Ein Bereich nach dem
 anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar; der zuletzt
@@ -160,6 +160,17 @@ vorkommen (bis zu 10) — siehe
 eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden im Abschnitt
 *Ansicht* ausgeblendet (Schlüssel `ui.hide`, siehe
 [Konfiguration](configuration.md)).
+
+## OpenCode
+
+Der Tab *OpenCode* (nur Admin-Geräte) zeigt die Sitzungen des OpenCode-Phone-Servers
+auf diesem PC: Phone-Server starten, Sitzung öffnen, Nachricht senden, abbrechen und
+Rückfragen sowie Formulare beantworten. Es gibt bewusst kein „Immer erlauben“ — jede
+Freigabe gilt nur einmal. Rückfragen erscheinen hier nur für Sitzungen, die auf dem
+Phone-Server laufen (eine Sitzung läuft dort, von dem aus ihre letzte Nachricht
+gesendet wurde); Sitzungen im OpenCode-Programm am PC fragen nur am PC nach. Der
+Zugang zum Phone-Server bleibt im locAIdash-Prozess und wird nie an den Browser
+geliefert. Wie andere Bereiche lässt sich der Tab über `ui.hide` ausblenden.
 
 ## Benchmark
 

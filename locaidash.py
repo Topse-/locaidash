@@ -45,7 +45,7 @@ from html.parser import HTMLParser
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlsplit
 
 APP_DIR = Path(__file__).resolve().parent
 CONFIG_FILE = Path(os.environ.get("LOCAIDASH_CONFIG") or (APP_DIR / "config.json"))
@@ -495,7 +495,7 @@ UPDATES_BASALT = (CFG.get("updates") or {}).get("basalt", True) is not False
 # Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
 # 19.12.: "engines" and "services" merged into "steuerung"; UI_HIDE_ALIAS keeps old
 # config values working (they map onto the merged tab).
-UI_TABS = ("steuerung", "chat", "benchmark", "history")
+UI_TABS = ("steuerung", "chat", "opencode", "benchmark", "history")
 UI_HIDE_ALIAS = {"engines": "steuerung", "services": "steuerung"}
 UI_HIDE = [t for t in UI_TABS if t in {UI_HIDE_ALIAS.get(h, h) for h in ((CFG.get("ui") or {}).get("hide") or []) if isinstance(h, str)}]
 SEARXNG_RESUME_TASK = str(CFG.get("searxng_resume_task", "") or "").strip()
@@ -11484,7 +11484,7 @@ T = {
         "set_help_hint": "Typische Meldungen: Bedeutung, woher sie kommen und was zu tun ist. Die Suche durchsucht alle Einträge direkt im Browser.",
         "set_help_search": "Suchen …", "set_help_empty": "Keine Einträge gefunden.",
         "set_help_meaning": "Bedeutung:", "set_help_where": "Wo:", "set_help_what": "Was tun:",
-        "set_hide_steuerung": "Steuerung", "set_hide_chat": "Chat", "set_hide_benchmark": "Benchmark",
+        "set_hide_steuerung": "Steuerung", "set_hide_chat": "Chat", "set_hide_opencode": "OpenCode", "set_hide_benchmark": "Benchmark",
         "set_hide_history": "Verlauf + Protokoll",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
@@ -11547,7 +11547,7 @@ T = {
         "set_help_hint": "Typical messages: what they mean, where they come from and what to do. The search looks through all entries directly in the browser.",
         "set_help_search": "Search …", "set_help_empty": "No entries found.",
         "set_help_meaning": "Meaning:", "set_help_where": "Where:", "set_help_what": "What to do:",
-        "set_hide_steuerung": "Controls", "set_hide_chat": "Chat", "set_hide_benchmark": "Benchmark",
+        "set_hide_steuerung": "Controls", "set_hide_chat": "Chat", "set_hide_opencode": "OpenCode", "set_hide_benchmark": "Benchmark",
         "set_hide_history": "History + Logs",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
@@ -11840,7 +11840,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
             "set_hide_hint", "set_hide_steuerung",
-            "set_hide_chat", "set_hide_benchmark", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process",
+            "set_hide_chat", "set_hide_opencode", "set_hide_benchmark", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process",
             "set_sec_links", "set_links_hint", "set_links_empty", "set_links_add", "set_links_family",
             "set_links_edit", "set_links_url", "set_links_del_c",
             "set_sec_help", "set_help_hint", "set_help_search", "set_help_empty",
@@ -11906,7 +11906,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "document.getElementById('updBasaltChk').addEventListener('change',async function(){var c=this;"
               "try{var j=await post('/api/updates/toggle',{basalt:c.checked});msg(j.message,j.ok);if(!j.ok)c.checked=!c.checked;}catch(e){c.checked=!c.checked;msg('error');}});"
               "fetch('/api/updates',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){var c=document.getElementById('updChk');if(c)c.checked=!!j.enabled;var b=document.getElementById('updBasaltChk');if(b)b.checked=j.basalt!==false;}).catch(function(){});"
-              "var HT=[['steuerung','set_hide_steuerung'],['chat','set_hide_chat'],['benchmark','set_hide_benchmark'],['history','set_hide_history']];"
+              "var HT=[['steuerung','set_hide_steuerung'],['chat','set_hide_chat'],['opencode','set_hide_opencode'],['benchmark','set_hide_benchmark'],['history','set_hide_history']];"
               "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
               "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
               "cb.addEventListener('change',async function(){var hs=[];Array.prototype.forEach.call(HB.querySelectorAll('input'),function(x){if(x.checked)hs.push(x.dataset.tab);});"
@@ -12059,6 +12059,228 @@ def main_page(nonce: str, csrf: str, local: bool, host: str, role: str = "admin"
                      "searxng_on": "searxng" not in SOURCES_STATE["disabled"]}}
     js = json.dumps(boot, ensure_ascii=False).replace("</", "<\\/")
     return UI_FILE.read_text(encoding="utf-8").replace("__NONCE__", nonce).replace("__BOOT__", js)
+
+
+# ---------------------------------------------------------------- OpenCode tab (31.12.)
+# Admin devices work with OpenCode sessions through locAIdash: the browser only talks to locAIdash,
+# locAIdash talks to the OpenCode phone server on this PC. Only the calls below exist, there is no
+# generic pass-through. The server credential stays in this process: never logged, never sent out.
+_OCT_ID = re.compile(r"[a-z]{2,6}_[A-Za-z0-9]{8,64}")
+_OCT_PAGE = 40          # messages per page
+_OCT_CLIP = 4000        # tool input/output shown per step (approval requests are never shortened)
+_OCT_TEXT_MAX = 30000   # characters per message sent
+_OCT_LOCK = threading.Lock()
+_OCT_BASE = {"at": 0.0, "url": ""}
+_OCT_NONCES: dict[str, str] = {}
+
+
+class OctError(Exception):
+    """code = down | auth | missing | bad | failed (the UI has the texts)"""
+
+    def __init__(self, code: str):
+        super().__init__(code)
+        self.code = code
+
+
+def _oct_base() -> str:
+    now = time.time()
+    if not _OCT_BASE["url"] or now - _OCT_BASE["at"] > 10:     # netstat is too slow for every poll
+        port, lis = PORTS["opencode"], listeners()
+        _OCT_BASE.update(at=now, url=f"http://{probe_host(port, lis)}:{port}" if port in lis else "")
+    if not _OCT_BASE["url"]:
+        raise OctError("down")
+    return _OCT_BASE["url"]
+
+
+def _oct_call(path: str, body: dict | None = None, timeout: float = 15):
+    url = _oct_base() + path
+    try:
+        cred = _oc_server_pw_file().read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        raise OctError("auth") from None
+    head = {"Authorization": "Basic " + base64.b64encode(("opencode:" + cred).encode("utf-8")).decode("ascii"),
+            "Content-Type": "application/json"}
+    req = urllib.request.Request(url, headers=head, data=None if body is None else json.dumps(body).encode("utf-8"))
+    try:
+        with _TILE_OPENER.open(req, timeout=timeout) as r:     # no proxy, no redirects
+            raw = r.read()
+        return json.loads(raw) if raw.strip() else None
+    except urllib.error.HTTPError as e:
+        e.close()
+        raise OctError({400: "bad", 401: "auth", 403: "auth", 404: "missing"}.get(e.code, "failed")) from None
+    except (urllib.error.URLError, OSError):
+        _OCT_BASE["url"] = ""
+        raise OctError("down") from None
+    except ValueError:
+        raise OctError("failed") from None
+
+
+def _oct_data(res) -> list:
+    d = res.get("data") if isinstance(res, dict) else res
+    return [x for x in d if isinstance(x, dict)] if isinstance(d, list) else []
+
+
+def _oct_id(v) -> str:
+    if not isinstance(v, str) or not _OCT_ID.fullmatch(v):
+        raise OctError("bad")
+    return v
+
+
+def _oct_clip(v, n: int = _OCT_CLIP) -> str:
+    s = v if isinstance(v, str) else "" if v is None else json.dumps(v, ensure_ascii=False, indent=1)
+    return s if len(s) <= n else s[:n] + " …"
+
+
+def _oct_tool(p: dict) -> dict:
+    st = p.get("state") if isinstance(p.get("state"), dict) else {}
+    inp, head = st.get("input"), ""
+    if isinstance(inp, dict):
+        head = next((inp[k] for k in ("command", "filePath", "path", "pattern", "query", "url", "description", "code", "prompt")
+                     if isinstance(inp.get(k), str) and inp[k].strip()), "")
+    out = "\n".join(c["text"] for c in st.get("content") or [] if isinstance(c, dict) and isinstance(c.get("text"), str)) \
+        if isinstance(st.get("content"), list) else ""
+    err = st.get("error")
+    if err:
+        out = (str(err.get("message") or "") if isinstance(err, dict) else str(err)) + ("\n" + out if out else "")
+    return {"t": "tool", "id": str(p.get("id") or ""), "name": str(p.get("name") or ""), "status": str(st.get("status") or ""),
+            "head": _oct_clip(" ".join(head.split()), 200), "input": _oct_clip(inp), "output": _oct_clip(out)}
+
+
+def _oct_msg(m: dict) -> dict | None:
+    """One OpenCode message in the short form the browser needs; None = nothing to show."""
+    kind, out = m.get("type"), {"id": str(m.get("id") or ""), "at": (m.get("time") or {}).get("created")}
+    err = m.get("error")
+    if isinstance(err, dict) and err.get("message"):
+        out["error"] = _oct_clip(str(err["message"]))
+    if kind == "user":
+        return {**out, "kind": "user", "text": str(m.get("text") or ""), "files": len(m.get("files") or [])}
+    if kind == "assistant":
+        parts = []
+        for p in m.get("content") or []:
+            if not isinstance(p, dict):
+                continue
+            if p.get("type") in ("text", "reasoning") and str(p.get("text") or "").strip():
+                parts.append({"t": p["type"], "text": str(p["text"])})
+            elif p.get("type") == "tool":
+                parts.append(_oct_tool(p))
+        return {**out, "kind": "assistant", "model": str((m.get("model") or {}).get("id") or ""), "parts": parts}
+    if kind == "shell":
+        o = m.get("output")
+        return {**out, "kind": "assistant", "model": "", "parts": [
+            {"t": "tool", "id": "", "name": "shell", "status": str(m.get("status") or ""),
+             "head": _oct_clip(str(m.get("command") or ""), 200), "input": _oct_clip(m.get("command")),
+             "output": _oct_clip(o.get("text") if isinstance(o, dict) and "text" in o else o)}]}
+    if kind == "synthetic":
+        return {**out, "kind": "note", "note": "synthetic", "text": _oct_clip(str(m.get("text") or ""))}
+    if kind == "compaction":
+        return {**out, "kind": "note", "note": "compaction", "text": _oct_clip(str(m.get("summary") or ""))}
+    if kind == "idle" and m.get("outcome") in ("failed", "interrupted"):
+        return {**out, "kind": "note", "note": m["outcome"], "text": ""}
+    return None
+
+
+def _oct_session_row(s: dict, active: dict) -> dict:
+    t = s.get("time") or {}
+    return {"id": s.get("id"), "title": str(s.get("title") or ""), "dir": str((s.get("location") or {}).get("directory") or ""),
+            "updated": t.get("updated") or t.get("created"), "running": s.get("id") in active,
+            "model": str((s.get("model") or {}).get("id") or "")}
+
+
+def _oct_active() -> dict:
+    d = (_oct_call("/api/session/active") or {}).get("data")
+    return d if isinstance(d, dict) else {}
+
+
+def oct_state() -> dict:
+    """Sessions (without helper sessions) and the project folders a new session may use."""
+    act = _oct_active()
+    rows = [_oct_session_row(s, act) for s in _oct_data(_oct_call("/api/session?parentID=null&archived=false&limit=50"))]
+    dirs, seen = [], set()
+    for d in [r["dir"] for r in rows] + [str(p.get("canonical") or "") for p in _oct_data(_oct_call("/api/project"))]:
+        key = os.path.normcase(os.path.normpath(d)) if d else ""
+        if key and key not in seen and Path(d).parent != Path(d) and os.path.isdir(d):
+            seen.add(key)
+            dirs.append(d)
+    return {"ok": True, "sessions": rows, "dirs": dirs}
+
+
+def oct_session(sid: str, cursor: str = "", sig: str = "") -> dict:
+    sid = _oct_id(sid)
+    info = (_oct_call(f"/api/session/{sid}") or {}).get("data") or {}
+    q = "cursor=" + quote(cursor, safe="") if cursor else "order=desc"
+    page = _oct_call(f"/api/session/{sid}/message?limit={_OCT_PAGE}&{q}") or {}
+    raw = _oct_data(page)[::-1]                                  # newest first -> oldest first
+    res = {"ok": True, "messages": [x for x in map(_oct_msg, raw) if x],
+           "older": (page.get("cursor") or {}).get("next") if len(raw) >= _OCT_PAGE else None}
+    if cursor:
+        return res
+    row = _oct_session_row({**info, "id": sid}, _oct_active())
+    loc = "location%5Bdirectory%5D=" + quote(row["dir"], safe="")
+    inputs = {p.get("id"): (p.get("state") or {}).get("input") for m in raw if m.get("type") == "assistant"
+              for p in m.get("content") or [] if isinstance(p, dict) and p.get("type") == "tool"}
+    # approvals and questions of the whole folder: helper sessions ask under their own id
+    asks = [{"id": a.get("id"), "session": a.get("sessionID"), "other": a.get("sessionID") != sid,
+             "action": str(a.get("action") or ""), "resources": [str(x) for x in a.get("resources") or []],
+             "message": str(a.get("message") or ""), "meta": a.get("metadata") or None,
+             "input": inputs.get((a.get("source") or {}).get("id"))}
+            for a in _oct_data(_oct_call("/api/permission/request?" + loc))]
+    forms = [{"id": f.get("id"), "session": f.get("sessionID"), "other": f.get("sessionID") != sid,
+              "title": str(f.get("title") or ""), "fields": f.get("fields") or []}
+             for f in _oct_data(_oct_call("/api/form?" + loc))]
+    res.update(session=row, asks=asks, forms=forms)
+    new = hashlib.sha256(json.dumps(res, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:24]
+    return {"ok": True, "same": True, "sig": new} if sig == new else {**res, "sig": new}
+
+
+def _oct_msg_id(nonce) -> str:
+    """The same nonce always gives the same message id, so a repeated send is not delivered twice."""
+    if not isinstance(nonce, str) or not re.fullmatch(r"[A-Za-z0-9-]{8,64}", nonce):
+        raise OctError("bad")
+    with _OCT_LOCK:
+        if nonce not in _OCT_NONCES:
+            while len(_OCT_NONCES) >= 200:
+                _OCT_NONCES.pop(next(iter(_OCT_NONCES)))
+            abc = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+            stamp = (int(time.time() * 1000) * 4096 + 1) & 0xFFFFFFFFFFFF    # OpenCode ids sort by time
+            _OCT_NONCES[nonce] = f"msg_{stamp:012x}" + "".join(secrets.choice(abc) for _ in range(14))
+        return _OCT_NONCES[nonce]
+
+
+def oct_post(what: str, body: dict, ip: str) -> dict:
+    """The writing calls. The action log gets the kind and the session, never the content."""
+    if what == "new":
+        d = body.get("dir")
+        if not isinstance(d, str) or d not in oct_state()["dirs"]:
+            raise OctError("bad")
+        path, data, sid = "/api/session", {"location": {"directory": d}}, ""
+    elif what in ("prompt", "stop"):
+        sid = _oct_id(body.get("id"))
+        path, data = f"/api/session/{sid}/interrupt", {}
+        if what == "prompt":
+            text = body.get("text")
+            if not isinstance(text, str) or not text.strip() or len(text) > _OCT_TEXT_MAX:
+                raise OctError("bad")
+            path, data = f"/api/session/{sid}/prompt", {"id": _oct_msg_id(body.get("nonce")), "text": text}
+    elif what == "permission":
+        sid, rid = _oct_id(body.get("session")), _oct_id(body.get("id"))
+        if body.get("reply") not in ("once", "reject"):          # "always" is deliberately not offered here
+            raise OctError("bad")
+        path, data = f"/api/session/{sid}/permission/{rid}/reply", {"decision": body["reply"]}
+    elif what == "form":
+        sid, rid, ans = _oct_id(body.get("session")), _oct_id(body.get("id")), body.get("answer")
+        if not isinstance(ans, dict) or len(ans) > 50 or not all(
+                isinstance(v, (str, int, float, bool)) or (isinstance(v, list) and all(isinstance(x, str) for x in v))
+                for v in ans.values()):
+            raise OctError("bad")
+        path, data = f"/api/session/{sid}/form/{rid}/reply", {"answer": ans}
+    else:
+        raise OctError("bad")
+    log_action(f"OpenCode-Tab: {what}{' ' + body['reply'] if what == 'permission' else ''} von {ip}"
+               + (f" (Sitzung {sid[-6:]})" if sid else "") + (" [DRY-RUN]" if DRY_RUN else ""))
+    if DRY_RUN:
+        return {"ok": True, "dry_run": True}
+    res = _oct_call(path, data, timeout=30)
+    return {"ok": True, "id": ((res or {}).get("data") or {}).get("id")} if what == "new" else {"ok": True}
 
 
 # ---------------------------------------------------------------- HTTP
@@ -14028,6 +14250,31 @@ class Handler(BaseHTTPRequestHandler):
                                      "message": tr("Sicherungsskript hat keine gueltige Liste geliefert.", lang)})
             else:
                 self.send_json(200, {"ok": True, "items": listing["items"], "free_bytes": listing["free_bytes"]})
+        elif path == "/api/oc/state":
+            # 31.12.: OpenCode tab; admin devices only, source must be enabled
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            if not source_enabled("opencode"):
+                self.send_json(403, {"ok": False, "message": tr("Quelle ist ausgeschaltet.", lang)})
+                return
+            try:
+                self.send_json(200, oct_state())
+            except OctError as e:
+                self.send_json(200, {"ok": False, "code": e.code})
+        elif path == "/api/oc/session":
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            if not source_enabled("opencode"):
+                self.send_json(403, {"ok": False, "message": tr("Quelle ist ausgeschaltet.", lang)})
+                return
+            q = parse_qs(urlsplit(self.path).query)
+            try:
+                self.send_json(200, oct_session((q.get("id") or [""])[0],
+                                                (q.get("cursor") or [""])[0], (q.get("sig") or [""])[0]))
+            except OctError as e:
+                self.send_json(200, {"ok": False, "code": e.code})
         elif path == "/api/models":
             self.send_json(200, models_payload())
         elif path == "/api/updates":
@@ -14363,6 +14610,26 @@ class Handler(BaseHTTPRequestHandler):
             res = own_links_set(body)
             res["message"] = tr(res.get("message", ""), lang)
             self.send_json(200 if res.get("ok") else 400, res)
+            return
+        if path.startswith("/api/oc/"):
+            # 31.12.: OpenCode tab actions; admin only (CSRF is checked globally above)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            if not source_enabled("opencode"):
+                self.send_json(403, {"ok": False, "message": tr("Quelle ist ausgeschaltet.", lang)})
+                return
+            what = urlsplit(self.path).path.rsplit("/", 1)[-1]
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            try:
+                self.send_json(200, oct_post(what, body, ctx["ip"]))
+            except OctError as e:
+                self.send_json(200, {"ok": False, "code": e.code})
             return
         if path == "/api/chat/send":
             try:

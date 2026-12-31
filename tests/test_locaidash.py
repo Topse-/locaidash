@@ -1873,11 +1873,11 @@ console.log("ok");
             self.assertEqual(css[m.end():m.end() + 13], " / var(--z,1)", css[m.start() - 40:m.end() + 20])
 
     def test_home_uses_four_tabs(self):
-        """19.12./31.12. layout: tabs (Steuerung, Chat, Benchmark, Verlauf+Protokoll) next to the left
+        """19.12./31.12. layout: tabs (Steuerung, Chat, OpenCode, Benchmark, Verlauf+Protokoll) next to the left
         rail. Engines + Dienste merged into "steuerung"; the system block lives in the rail."""
         html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
         self.assertIn('class="tabs"', html)
-        self.assertEqual(L.UI_TABS, ("steuerung", "chat", "benchmark", "history"))
+        self.assertEqual(L.UI_TABS, ("steuerung", "chat", "opencode", "benchmark", "history"))
         self.assertIn("const TABS = " + json.dumps(list(L.UI_TABS)) + ";", html)   # same list on both sides
         for tab in L.UI_TABS:
             self.assertIn('data-tab="%s"' % tab, html, tab)
@@ -12910,6 +12910,325 @@ class DiskHealth(unittest.TestCase):
         self.assertIn(".ph-fail{color:var(--red)}", html)
         self.assertIn(".ph-warn{color:var(--amber)}", html)
 
+
+class OpenCodeTab(unittest.TestCase):
+    """31.12.: OpenCode-Tab gegen einen falschen Phone-Server (nichts echt): Weiterleitung,
+    Rollen-/CSRF-Pruefung, Geheimnis und Nachrichtentext bleiben lokal, UI-Schluessel da."""
+
+    @classmethod
+    def setUpClass(cls):
+        import ipaddress
+        from urllib.parse import urlsplit
+        cls._saved = {n: getattr(L, n) for n in ("_OCT_BASE", "_OCT_NONCES", "DRY_RUN", "SOURCES_STATE",
+                                                 "log_action", "_oc_server_pw_file", "_oct_base")}
+        cls._oct_base_fn = L._oct_base
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(ipaddress.ip_network("192.168.0.0/16"))
+        cls._own = L.own_ips
+        L.own_ips = lambda: {"192.168.1.10"}
+        L._OCT_BASE = {"at": 0.0, "url": ""}
+        L._OCT_NONCES = {}
+        L.DRY_RUN = False        # die Test-Config startet mit dry_run; hier darf echt weitergeleitet werden
+        cls.dir = TMP / "oct-fake"
+        cls.dir.mkdir(exist_ok=True)
+        cls.cred = secrets.token_urlsafe(24)
+        cls.pwfile = TMP / "oct-pw.txt"
+        cls.pwfile.write_text(cls.cred, encoding="utf-8")
+        L._oc_server_pw_file = lambda: cls.pwfile
+        cls.log_lines = []
+        L.log_action = lambda s: cls.log_lines.append(s)
+        cls.calls, cls.routes = [], []
+
+        class Fake(BaseHTTPRequestHandler):     # der falsche Phone-Server
+            def log_message(self, *a):
+                pass
+
+            def _do(self, method):
+                u = urlsplit(self.path)
+                n = int(self.headers.get("Content-Length") or 0)
+                body = self.rfile.read(n) if n else b""
+                cls.calls.append((method, u.path + (("?" + u.query) if u.query else ""),
+                                  body.decode("utf-8", "replace"),
+                                  self.headers.get("Authorization") or ""))
+                code, obj = 200, {"data": []}
+                for frag, c, o in cls.routes:
+                    if frag in u.path + (("?" + u.query) if u.query else ""):
+                        code, obj = c, o
+                        break
+                raw = json.dumps(obj).encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                self._do("GET")
+
+            def do_POST(self):
+                self._do("POST")
+
+        class H(L.Handler):                     # locAIdash selbst, Client-IP aus dem Test-Header
+            def log_message(self, *a):
+                pass
+
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        cls.th = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.th.start()
+        cls.host = f"127.0.0.1:{cls.port}"
+        cls.fake = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        cls.fake.daemon_threads = True
+        cls.fport = cls.fake.server_address[1]
+        cls.phost = f"http://127.0.0.1:{cls.fport}"
+        cls.fth = threading.Thread(target=cls.fake.serve_forever, daemon=True)
+        cls.fth.start()
+        cls._devs = L.devices_load()
+        cls.tok, _s = L.session_new(True, None)                      # Admin-Sitzung (lokal)
+        cls.admin = {"Cookie": f"{L.COOKIE_SESSION}={cls.tok}",
+                     "X-CSRF-Token": L.SESSIONS[cls.tok]["csrf"], "Content-Type": "application/json"}
+        ftok = secrets.token_urlsafe(32)
+        L.devices_save({"devices": [{"id": "octfam", "label": "Phone", "hash": L._sha(ftok),
+                                     "created": "x", "created_ip": "192.168.1.20", "last_seen": "",
+                                     "last_seen_ts": 0, "last_ip": "192.168.1.20", "role": "family"}]})
+        fsess, fs = L.session_new(False, "octfam")
+        cls.fam = {"Cookie": f"aib_device={ftok}; aib_session={fsess}", "Content-Type": "application/json",
+                   "X-CSRF-Token": fs["csrf"]}
+        cls.fip = "192.168.1.20"
+        cls.SID = "ses_abc12345"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.fake.shutdown()
+        cls.fake.server_close()
+        for n, v in cls._saved.items():
+            setattr(L, n, v)
+        L.ALLOWED_NETS[:] = cls._nets
+        L.own_ips = cls._own
+        L.devices_save(cls._devs)
+
+    def setUp(self):
+        self.__class__.calls.clear()
+        self.__class__.routes.clear()
+        L._oct_base = self.__class__._oct_base_fn
+        L._OCT_BASE.update(at=1 << 60, url=self.__class__.phost)
+
+    def _req(self, method, path, body=None, headers=None, ip="127.0.0.1"):
+        h = {"Host": self.host, "X-Test-Client-IP": ip}
+        h.update(headers or {})
+        c = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def _info(self):
+        return {"data": {"id": self.SID, "title": "T", "time": {"updated": 5, "created": 1},
+                         "model": {"id": "m1"}, "location": {"directory": str(self.dir)}}}
+
+    def test_state(self):
+        self.routes[:] = [("/api/session/active", 200, {"data": {self.SID: {}}}),
+                          ("/api/project", 200, {"data": [{"canonical": str(self.dir)},
+                                                          {"canonical": str(self.dir / "no")}]}),
+                          ("/api/session?parentID", 200, {"data": [
+                              {"id": self.SID, "title": "T", "time": {"updated": 7},
+                               "model": {"id": "m"}, "location": {"directory": str(self.dir)}}]})]
+        st, data = self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(st, 200, data)
+        r = json.loads(data)
+        self.assertTrue(r["ok"])
+        self.assertEqual([s["id"] for s in r["sessions"]], [self.SID])
+        self.assertTrue(r["sessions"][0]["running"])
+        self.assertEqual(r["dirs"], [str(self.dir)])          # nicht vorhandene Ordner fliegen raus
+        self.assertEqual(base64.b64decode(self.calls[0][3][6:]).decode(), "opencode:" + self.cred)
+        self.assertNotIn(self.cred, data.decode())
+
+    def test_session(self):
+        long_out, long_ask = "x" * 5000, "y" * 5000
+        msgs = [{"type": "user", "id": "m1", "time": {"created": 1}, "text": "hi", "files": []},
+                {"type": "assistant", "id": "m2", "time": {"created": 2}, "model": {"id": "m1"},
+                 "content": [{"type": "text", "text": "ho"},
+                             {"type": "reasoning", "text": "denk"},
+                             {"type": "tool", "id": "t1", "name": "bash",
+                              "state": {"status": "completed", "input": {"command": "ls"},
+                                        "content": [{"text": long_out}]}}]}]
+        self.routes[:] = [("/message", 200, {"data": msgs[::-1]}),      # neueste zuerst
+                          ("/api/permission/request", 200, {"data": [
+                              {"id": "pr_1", "sessionID": "ses_other99", "action": "edit",
+                               "resources": ["/a"], "message": long_ask, "source": {"id": "t1"}}]}),
+                          ("/api/form", 200, {"data": []}),
+                          ("/api/session", 200, self._info())]
+        st, data = self._req("GET", "/api/oc/session?id=" + self.SID, headers=self.admin)
+        self.assertEqual(st, 200, data)
+        r = json.loads(data)
+        self.assertTrue(r["ok"])
+        self.assertEqual([m["id"] for m in r["messages"]], ["m1", "m2"])   # aelteste zuerst
+        self.assertIsNone(r["older"])
+        parts = r["messages"][1]["parts"]
+        self.assertEqual([p["t"] for p in parts], ["text", "reasoning", "tool"])
+        self.assertLessEqual(len(parts[2]["output"]), 4002)                # Werkzeug-Ausgabe gekuerzt
+        self.assertTrue(parts[2]["output"].endswith(" \u2026"))
+        self.assertEqual(r["asks"][0]["message"], long_ask)                # Freigabe nie gekuerzt
+        self.assertTrue(r["asks"][0]["other"])                             # Helfer-Sitzung
+        sig = r["sig"]
+        st, data = self._req("GET", "/api/oc/session?id=%s&sig=%s" % (self.SID, sig), headers=self.admin)
+        self.assertTrue(json.loads(data).get("same"))
+
+    def test_session_cursor(self):
+        big = [{"type": "user", "id": "m%02d" % i, "time": {"created": i}, "text": "t", "files": []}
+               for i in range(40)][::-1]
+        self.routes[:] = [("/message", 200, {"data": big, "cursor": {"next": "cur1"}}),
+                          ("/api/session", 200, self._info())]
+        st, data = self._req("GET", "/api/oc/session?id=%s&cursor=cur1" % self.SID, headers=self.admin)
+        r = json.loads(data)
+        self.assertEqual(r["older"], "cur1")
+        self.assertTrue(any("cursor=cur1" in c[1] for c in self.calls))
+        self.assertNotIn("asks", r)                                        # Cursor-Seite: ohne Sitzung/Asks
+
+    def test_prompt_nonce(self):
+        self.routes[:] = [("", 200, {"data": {"id": "msg_z"}})]
+        body = json.dumps({"id": self.SID, "text": "hallo", "nonce": "n" * 16}).encode()
+        st, d1 = self._req("POST", "/api/oc/prompt", body, self.admin)
+        st, d2 = self._req("POST", "/api/oc/prompt", body, self.admin)
+        self.assertTrue(json.loads(d1)["ok"] and json.loads(d2)["ok"])
+        posts = [c for c in self.calls if c[0] == "POST" and c[1].endswith("/prompt")]
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(json.loads(posts[0][2])["id"], json.loads(posts[1][2])["id"])
+        self.assertRegex(json.loads(posts[0][2])["id"], r"^msg_[0-9a-f]{12}[A-Za-z0-9]{14}$")
+        n0 = len(self.calls)
+        for bad in ({"id": self.SID, "text": "  ", "nonce": "x" * 16},
+                    {"id": self.SID, "text": "z" * 30001, "nonce": "y" * 16},
+                    {"id": self.SID, "text": "ok", "nonce": "../x"}):
+            st, d = self._req("POST", "/api/oc/prompt", json.dumps(bad).encode(), self.admin)
+            self.assertEqual(json.loads(d), {"ok": False, "code": "bad"})
+        self.assertEqual(len(self.calls), n0)          # nichts an den Phone-Server
+
+    def test_permission(self):
+        self.routes[:] = [("", 200, {"data": {}})]
+        for reply in ("once", "reject"):
+            st, d = self._req("POST", "/api/oc/permission", json.dumps(
+                {"session": self.SID, "id": "pr_abc12345", "reply": reply}).encode(), self.admin)
+            self.assertTrue(json.loads(d)["ok"])
+        got = [json.loads(c[2]) for c in self.calls if c[0] == "POST"]
+        self.assertEqual(got, [{"decision": "once"}, {"decision": "reject"}])   # exact body: OpenCode refuses other fields
+        self.assertIn("/permission/pr_abc12345/reply", self.calls[0][1])
+        n0 = len(self.calls)
+        st, d = self._req("POST", "/api/oc/permission", json.dumps(
+            {"session": self.SID, "id": "pr_abc12345", "reply": "always"}).encode(), self.admin)
+        self.assertEqual(json.loads(d)["code"], "bad")                    # "immer" gibt es hier nicht
+        self.assertEqual(len(self.calls), n0)
+
+    def test_new_and_form(self):
+        self.routes[:] = [("/api/session/active", 200, {"data": {}}),
+                          ("/api/project", 200, {"data": [{"canonical": str(self.dir)}]}),
+                          ("/api/session?parentID", 200, {"data": []}),
+                          ("", 200, {"data": {"id": "ses_new99999"}})]
+        st, d = self._req("POST", "/api/oc/new", json.dumps({"dir": str(self.dir / "nope")}).encode(), self.admin)
+        self.assertEqual(json.loads(d)["code"], "bad")
+        self.assertFalse(any(c[0] == "POST" for c in self.calls))
+        st, d = self._req("POST", "/api/oc/new", json.dumps({"dir": str(self.dir)}).encode(), self.admin)
+        r = json.loads(d)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["id"], "ses_new99999")
+        created = [c for c in self.calls if c[0] == "POST" and c[1] == "/api/session"]
+        self.assertEqual(json.loads(created[0][2]), {"location": {"directory": str(self.dir)}})
+        self.calls.clear()
+        st, d = self._req("POST", "/api/oc/form", json.dumps(
+            {"session": self.SID, "id": "fm_abc12345", "answer": {"q": "ja"}}).encode(), self.admin)
+        self.assertTrue(json.loads(d)["ok"])
+        self.assertEqual(json.loads(self.calls[0][2]), {"answer": {"q": "ja"}})
+        self.assertIn("/form/fm_abc12345/reply", self.calls[0][1])
+        n0 = len(self.calls)
+        st, d = self._req("POST", "/api/oc/form", json.dumps(
+            {"session": "../x", "id": "fm_abc12345", "answer": {}}).encode(), self.admin)
+        self.assertEqual(json.loads(d)["code"], "bad")
+        self.assertEqual(len(self.calls), n0)
+
+    def test_family_403(self):
+        for m, p in (("GET", "/api/oc/state"), ("GET", "/api/oc/session?id=" + self.SID),
+                     ("POST", "/api/oc/prompt")):
+            st, d = self._req(m, p, b"{}" if m == "POST" else None, self.fam, ip=self.fip)
+            self.assertEqual(st, 403, d)
+            self.assertFalse(json.loads(d)["ok"])
+        self.assertEqual(self.calls, [])
+
+    def test_csrf(self):
+        h = dict(self.admin)
+        del h["X-CSRF-Token"]
+        st, d = self._req("POST", "/api/oc/prompt", b"{}", h)
+        self.assertEqual(st, 403, d)
+        self.assertFalse(self.calls)
+
+    def test_disabled_source(self):
+        old = L.SOURCES_STATE["disabled"]
+        try:
+            L.SOURCES_STATE["disabled"] = set(old) | {"opencode"}
+            st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+            self.assertEqual(st, 403, d)
+            self.assertFalse(json.loads(d)["ok"])
+        finally:
+            L.SOURCES_STATE["disabled"] = old
+        self.assertFalse(self.calls)
+
+    def test_secret_and_log(self):
+        self.routes[:] = [("", 200, {"data": {"id": "msg_q"}})]
+        bodies = []
+        for m, p, b in (("GET", "/api/oc/state", None),
+                        ("GET", "/api/oc/session?id=" + self.SID, None),
+                        ("POST", "/api/oc/prompt", json.dumps(
+                            {"id": self.SID, "text": "geheimerText", "nonce": "z" * 16}).encode())):
+            st, d = self._req(m, p, b, self.admin)
+            bodies.append(d)
+        for d in bodies:
+            self.assertNotIn(self.cred, d.decode("utf-8", "replace"))
+        joined = "\n".join(self.log_lines)
+        self.assertIn("OpenCode-Tab", joined)
+        self.assertNotIn(self.cred, joined)
+        self.assertNotIn("geheimerText", joined)
+
+    def test_errors(self):
+        self.routes[:] = [("", 401, {"error": "x"})]
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(json.loads(d), {"ok": False, "code": "auth"})
+        self.routes[:] = [("", 404, {"error": "x"})]
+        st, d = self._req("GET", "/api/oc/session?id=" + self.SID, headers=self.admin)
+        self.assertEqual(json.loads(d), {"ok": False, "code": "missing"})
+        L._oct_base = lambda: (_ for _ in ()).throw(L.OctError("down"))
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(json.loads(d), {"ok": False, "code": "down"})
+
+    def test_dry_run(self):
+        self.routes[:] = [("", 200, {"data": {"id": "msg_d"}})]
+        L.DRY_RUN = True
+        try:
+            st, d = self._req("POST", "/api/oc/prompt", json.dumps(
+                {"id": self.SID, "text": "x", "nonce": "d" * 16}).encode(), self.admin)
+            self.assertEqual(json.loads(d), {"ok": True, "dry_run": True})
+        finally:
+            L.DRY_RUN = False
+        self.assertFalse(any(c[0] == "POST" for c in self.calls))
+        self.assertIn("[DRY-RUN]", "\n".join(self.log_lines))
+
+    def test_ui_keys(self):
+        html = L.UI_FILE.read_text(encoding="utf-8")
+        used = set(re.findall(r'data-i18n(?:-ph|-aria)?="(oct_[a-z_]+)"', html))
+        used |= {k for k in re.findall(r't\("(oct_[a-z_]+)"', html) if not k.endswith("_")}
+        used |= {"oct_e_" + c for c in ("down", "auth", "missing", "bad", "failed")}
+        used |= {"oct_n_" + n for n in ("synthetic", "compaction", "failed", "interrupted")}
+        self.assertGreater(len(used), 25)
+        for k in sorted(used):
+            self.assertGreaterEqual(html.count(k + ":"), 2, k)      # DE- und EN-Tabelle
+        self.assertGreaterEqual(html.count("tab_opencode:"), 2)
+        self.assertIn('t === "opencode" && octOff()', html)         # Familie/aus: Tab wird ausgeblendet
+        self.assertIn('data-tab="opencode"', html)
+        show = html[html.index("function showTab(id){"):html.index('document.querySelectorAll(".tab").forEach(b => b.addEventListener("click"')]
+        self.assertIn("\n  octWake();", show)                       # on every change: leaving the tab stops the polling
+        self.assertIn("#octSess{flex:1 1 auto;min-height:0;display:flex", html)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
