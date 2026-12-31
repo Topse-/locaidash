@@ -98,7 +98,15 @@
   },
   "history": {
     "interval_s": 30,
-    "hours": 6
+    "hours": 6,
+    "price_ct_kwh": 0,
+    "base_w": 0
+  },
+  "alerts": {
+    "ram_pct": 92,
+    "vram_pct": 97,
+    "gpu_temp_c": 85,
+    "hold_s": 60
   },
   "vram_overhead_mib": 1500,
   "vram_estimates_mib": {

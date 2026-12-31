@@ -495,7 +495,7 @@ UPDATES_BASALT = (CFG.get("updates") or {}).get("basalt", True) is not False
 # Fixed list; managed server-wide via the "Bereiche" card on the sources page (/settings, admin).
 # 19.12.: "engines" and "services" merged into "steuerung"; UI_HIDE_ALIAS keeps old
 # config values working (they map onto the merged tab).
-UI_TABS = ("steuerung", "chat", "history")
+UI_TABS = ("steuerung", "chat", "benchmark", "history")
 UI_HIDE_ALIAS = {"engines": "steuerung", "services": "steuerung"}
 UI_HIDE = [t for t in UI_TABS if t in {UI_HIDE_ALIAS.get(h, h) for h in ((CFG.get("ui") or {}).get("hide") or []) if isinstance(h, str)}]
 SEARXNG_RESUME_TASK = str(CFG.get("searxng_resume_task", "") or "").strip()
@@ -1751,6 +1751,24 @@ def _rag_context_block(question: str, hits: list[dict]) -> str:
 HIST_CFG = CFG.get("history") or {}
 HIST_INTERVAL = max(10, int(HIST_CFG.get("interval_s", 30)))
 HIST_HOURS = max(1, min(48, int(HIST_CFG.get("hours", 6))))
+
+
+def _cfg_num(cfg: dict, key: str, default: float) -> float:
+    """A number >= 0 from the config; anything else falls back to the default."""
+    v = cfg.get(key, default)
+    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 1e6
+    return float(v) if ok else float(default)
+
+
+# electricity price in ct per kWh; 0 = show kWh only
+POWER_PRICE_CT = _cfg_num(HIST_CFG, "price_ct_kwh", 0)
+# fixed allowance in watts for everything that is not measured (board, RAM, drives, fans, power supply)
+POWER_BASE_W = min(1000.0, _cfg_num(HIST_CFG, "base_w", 0))
+# limit warnings on the dashboard; a limit of 0 switches that warning off
+ALERT_CFG = CFG.get("alerts") if isinstance(CFG.get("alerts"), dict) else {}
+ALERT_LIMITS = {"ram": _cfg_num(ALERT_CFG, "ram_pct", 92), "vram": _cfg_num(ALERT_CFG, "vram_pct", 97),
+                "temp": _cfg_num(ALERT_CFG, "gpu_temp_c", 85)}
+ALERT_HOLD_S = _cfg_num(ALERT_CFG, "hold_s", 60)
 # model picker: VRAM estimate = model file size + overhead (KV cache, CUDA context), overridable per model
 VRAM_OVERHEAD_MIB = int(CFG.get("vram_overhead_mib", 1500))
 # Only one engine holds a model at a time (default). Admins can switch it off on the home screen
@@ -2083,6 +2101,134 @@ def disk_status() -> list[dict]:
         except Exception:
             pass
     return out
+
+
+# 31.12. (3d): Zustand der physischen Festplatten via Get-PhysicalDisk (ohne Administratorrechte).
+# Die Abfrage dauert Sekunden und laeuft deshalb NUR in einem eigenen Daemon-Thread (hist_loop
+# startet sie beim Start und alle 6 Stunden); status_payload liest nur das gecachte Ergebnis.
+# Unbekannt ist ein eigener Zustand: ein nicht erkannter Wert, eine fehlgeschlagene Abfrage und
+# der Zustand vor dem ersten Ergebnis werden nie als "in Ordnung" gezeigt. Seriennummern werden nicht
+# gewaehlt und nie gespeichert. Verschleiß/Temperatur/Fehler (Get-StorageReliabilityCounter)
+# brauchen Administratorrechte und werden bewusst nicht abgefragt.
+DISK_HEALTH_INTERVAL_S = 6 * 3600
+DISK_HEALTH_RETRY_S = 15 * 60          # after a failed query, so "unknown" does not stay for six hours
+DISK_HEALTH_TIMEOUT_S = 30
+# Enum-Felder als Text casten ("$($_.Feld)"), OperationalStatus kann eine Liste sein (Join mit ",").
+DISK_HEALTH_CMD = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                   "Get-PhysicalDisk | ForEach-Object { [pscustomobject]@{ DeviceId = $_.DeviceId; "
+                   "MediaType = \"$($_.MediaType)\"; HealthStatus = \"$($_.HealthStatus)\"; "
+                   "OperationalStatus = \"$($_.OperationalStatus -join ',')\"; "
+                   "SizeGB = [math]::Round($_.Size / 1GB) } } | ConvertTo-Json -Compress"]
+_DISK_HEALTH_LOCK = threading.Lock()   # laeuft waehrend der ganzen Abfrage: nur eine gleichzeitig
+_DISK_HEALTH_DLOCK = threading.Lock()  # kurz fuer Datenzugriffe
+_DISK_HEALTH: dict = {"ok": False, "disks": [], "t": None, "last_try": 0.0}
+_DISK_PREV: dict = {}                  # Schluessel -> letzter gemeldeter Zustand (nur fuer das Protokoll)
+
+_DISK_OP_WARN = {"warning", "stressed", "degraded"}
+_DISK_OP_FAIL = {"failed", "lost communication"}
+_DISK_STATE_WORD = {"warn": "Warnung", "fail": "Fehler", "unknown": "unbekannt"}
+
+
+def _disk_state(health: str, op: str) -> str:
+    """Nur erkannte Werte bekommen einen Zustand; alles andere ist unbekannt (nie ok)."""
+    parts = [p.strip() for p in str(op or "").split(",") if p.strip()]
+    if health == "healthy" and parts == ["ok"]:
+        return "ok"
+    if health == "unhealthy" or any(p in _DISK_OP_FAIL for p in parts):
+        return "fail"
+    if health == "warning" or any(p in _DISK_OP_WARN for p in parts):
+        return "warn"
+    return "unknown"
+
+
+def disk_health_parse(text: str) -> list[dict] | None:
+    """ConvertTo-Json-Ausgabe in eine Liste pro Festplatte; None wenn unbrauchbar.
+    Ein einzelnes Festplatten-Objekt kommt als JSON-Objekt (nicht als Liste) an."""
+    try:
+        j = json.loads(text)
+    except Exception:
+        return None
+    rows = j if isinstance(j, list) else [j]
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            return None
+        try:
+            num = int(r.get("DeviceId"))
+        except (TypeError, ValueError):
+            num = None
+        try:
+            size = int(r.get("SizeGB"))
+            if size < 0:
+                size = None
+        except (TypeError, ValueError):
+            size = None
+        media = str(r.get("MediaType") or "").strip().lower()
+        health = str(r.get("HealthStatus") or "").strip().lower()
+        op = str(r.get("OperationalStatus") or "").strip().lower()
+        out.append({"number": num, "media": media, "health": health, "op": op,
+                    "size_gb": size, "state": _disk_state(health, op)})
+    return out
+
+
+def _disk_health_log(disks: list[dict]) -> None:
+    """Ein Protokolleintrag je Festplatte und Änderung, nicht je Abfrage: nur wenn der Zustand
+    wechselt und nicht ok ist. Das erste Ergebnis ist bei einer gesunden Festplatte nie
+    protokolliert; eine gesunde Rückkehr ebenfalls nicht."""
+    msgs, keep = [], {}
+    with _DISK_HEALTH_DLOCK:
+        for i, d in enumerate(disks):
+            key = d["number"] if d["number"] is not None else i
+            keep[key] = True
+            prev = _DISK_PREV.get(key)
+            _DISK_PREV[key] = d["state"]
+            if d["state"] != "ok" and d["state"] != prev:
+                msgs.append(f"Festplatte {key} ({d['media'].upper() or 'unbekannt'}): "
+                            f"Zustand {_DISK_STATE_WORD[d['state']]}.")
+        for k in [k for k in _DISK_PREV if k not in keep]:
+            del _DISK_PREV[k]
+    for m in msgs:
+        log_action(m)
+
+
+def disk_health_refresh() -> None:
+    """Eine Abfrage im aufrufenden Thread (Hintergrund). Nur eine gleichzeitig (Sperr-Versuch).
+    Bei Fehlschlag gilt die letzte Festplatten-Liste als unbekannt, nie als alter Zustand aktuell."""
+    if not _DISK_HEALTH_LOCK.acquire(blocking=False):
+        return
+    try:
+        code, out = run(DISK_HEALTH_CMD, timeout=DISK_HEALTH_TIMEOUT_S)
+        disks = disk_health_parse(out) if code == 0 else None
+        with _DISK_HEALTH_DLOCK:
+            if disks is not None:
+                _DISK_HEALTH.update(ok=True, disks=disks, t=time.time())
+            else:
+                _DISK_HEALTH["ok"] = False
+                _DISK_HEALTH["disks"] = [{**d, "state": "unknown"} for d in _DISK_HEALTH["disks"]]
+                _DISK_HEALTH["last_try"] = time.time() - DISK_HEALTH_INTERVAL_S + DISK_HEALTH_RETRY_S
+        if disks is not None:      # a failed query says nothing about the disks: no log entry
+            _disk_health_log(disks)
+        status_invalidate()
+    except Exception:
+        pass
+    finally:
+        _DISK_HEALTH_LOCK.release()
+
+
+def disk_health_spawn() -> None:
+    """Beim Start und alle 6 Stunden; nicht öfter und niemals zwei Abfragen gleichzeitig."""
+    with _DISK_HEALTH_DLOCK:
+        if time.time() - _DISK_HEALTH["last_try"] < DISK_HEALTH_INTERVAL_S:
+            return
+        _DISK_HEALTH["last_try"] = time.time()
+    threading.Thread(target=disk_health_refresh, name="disk-health", daemon=True).start()
+
+
+def phys_disks_payload() -> dict:
+    """Das gecachte Hintergrund-Ergebnis für /api/status; startet niemals selbst eine Abfrage."""
+    with _DISK_HEALTH_DLOCK:
+        return {"ok": bool(_DISK_HEALTH["ok"]), "t": _DISK_HEALTH["t"],
+                "disks": [dict(d) for d in _DISK_HEALTH["disks"]]}
 
 
 def uptime_str() -> str:
@@ -2530,10 +2676,11 @@ def newest(folder: Path, pattern: str) -> Path | None:
 
 
 
-def logs_payload() -> dict:
-    items = []
+def log_sources() -> list[tuple[str, Path | None]]:
+    """Alle bekannten Protokolle als (Label, Pfad). Die WAHL geht im UI nur ueber das
+    Label, nie ueber einen Pfad aus der Anfrage (31.12., 3b)."""
     engine = newest(Path(os.path.expandvars(r"%USERPROFILE%\.cache\basalt")), "*/engine.log")
-    candidates = [
+    return [
         ("locAIdash", ACTION_LOG),
         ("Basalt (Server)", BASALT_ROOT / "basalt-server.log"),
         ("Basalt (Engine)", engine),
@@ -2543,15 +2690,35 @@ def logs_payload() -> dict:
         ("SearXNG nach Ruhemodus", TOOLS / "searxng" / "logs" / "resume-restart.log"),
         ("Strata", newest(STRATA_LOG_DIR, "*.log")),
     ]
-    for label, p in candidates:
-        try:
-            if p and p.exists() and p.stat().st_size > 0:
-                items.append({"label": label,
-                              "mtime": datetime.fromtimestamp(p.stat().st_mtime).strftime("%d.%m.%Y %H:%M"),
-                              "lines": tail_file(p, 30)})
-        except Exception:
-            pass
+
+
+def _log_item(label: str, p: Path | None) -> dict | None:
+    try:
+        if p and p.exists() and p.stat().st_size > 0:
+            return {"label": label,
+                    "mtime": datetime.fromtimestamp(p.stat().st_mtime).strftime("%d.%m.%Y %H:%M"),
+                    "lines": tail_file(p, 30)}
+    except Exception:
+        pass
+    return None
+
+
+def logs_payload() -> dict:
+    items = []
+    for label, p in log_sources():
+        it = _log_item(label, p)
+        if it:
+            items.append(it)
     return {"logs": items}
+
+
+def log_single(label: str) -> dict | None:
+    """31.12. (3b): nur das Protokoll mit einem bekannten Label; die anderen
+    Dateien werden nicht gelesen. Unbekannte Labels: None."""
+    for lab, p in log_sources():
+        if lab == label:
+            return _log_item(lab, p)
+    return None
 
 
 # ================================================================ locAIdash additions
@@ -2627,6 +2794,493 @@ def hist_load() -> None:
             HIST_META.update({k: d.get(k) for k in HIST_META})
     except Exception:
         pass
+    long_load()
+    outages_load()
+
+
+# ---------------------------------------------------------------- long history + energy (31.12.)
+# One row per 10 minutes for 31 days. The first six columns match HIST, so the same charts can
+# draw both. Energy is the measured GPU power times the time between two samples; longer gaps
+# (standby, locAIdash not running) are not counted.
+LONG_FILE = DATA_DIR / "metrics-long.json"
+LONG_STEP = 600
+LONG_DAYS = 31
+# [epoch, temp, power_w, util, vram_mib, ram_pct, temp_max, power_max, util_max, wh, samples, cpu_wh, base_wh]
+LONG: list[list] = []
+_LONG_PREV = {"t": 0.0}
+
+
+def long_load() -> None:
+    d = _data_dict(LONG_FILE)
+    cutoff = time.time() - LONG_DAYS * 86400
+    rows = d.get("rows") if isinstance(d.get("rows"), list) else []
+    rows = [r + [0.0, 0.0] if isinstance(r, list) and len(r) == 11 else r for r in rows]   # before CPU + allowance
+    rows = [r for r in rows if isinstance(r, list) and len(r) == 13
+            and all(v is None or isinstance(v, (int, float)) for v in r)
+            and r[0] is not None and r[0] >= cutoff and r[9] is not None and r[10]
+            and r[11] is not None and r[12] is not None]
+    with _HIST_LOCK:
+        LONG[:] = rows
+
+
+def _long_rows() -> list[list]:
+    """Rounded copy; call with _HIST_LOCK held."""
+    return [[round(v, 2) if isinstance(v, float) else v for v in r] for r in LONG]
+
+
+def long_save() -> None:
+    with _HIST_LOCK:
+        d = {"step_s": LONG_STEP, "rows": _long_rows()}
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = LONG_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, separators=(",", ":")), encoding="utf-8")
+        os.replace(tmp, LONG_FILE)
+    except Exception:
+        pass
+
+
+class _PdhRaw(ctypes.Structure):
+    _fields_ = [("status", ctypes.c_uint32), ("time", ctypes.c_uint32 * 2), ("first", ctypes.c_int64),
+                ("second", ctypes.c_int64), ("multi", ctypes.c_uint32)]
+
+
+_CPU_PDH: dict = {}
+
+
+def cpu_energy_wh() -> float | None:
+    """Running energy total of the CPU package in Wh, or None. Windows counter "Energy Meter"
+    (picowatt hours), readable without administrator rights; not every PC has it."""
+    try:
+        if not _CPU_PDH:
+            pdh, vp = ctypes.WinDLL("pdh"), ctypes.c_void_p
+            pdh.PdhOpenQueryW.argtypes = [ctypes.c_wchar_p, ctypes.c_size_t, ctypes.POINTER(vp)]
+            pdh.PdhAddEnglishCounterW.argtypes = [vp, ctypes.c_wchar_p, ctypes.c_size_t, ctypes.POINTER(vp)]
+            pdh.PdhCollectQueryData.argtypes = pdh.PdhCloseQuery.argtypes = [vp]
+            pdh.PdhGetRawCounterValue.argtypes = [vp, vp, ctypes.POINTER(_PdhRaw)]
+            query, counter = vp(), vp()
+            if pdh.PdhOpenQueryW(None, 0, ctypes.byref(query)):
+                return None
+            if pdh.PdhAddEnglishCounterW(query, r"\Energy Meter(RAPL_Package0_PKG)\Energy", 0, ctypes.byref(counter)):
+                pdh.PdhCloseQuery(query)
+                return None
+            _CPU_PDH.update(pdh=pdh, query=query, counter=counter)
+        raw, pdh = _PdhRaw(), _CPU_PDH["pdh"]
+        if (pdh.PdhCollectQueryData(_CPU_PDH["query"])
+                or pdh.PdhGetRawCounterValue(_CPU_PDH["counter"], None, ctypes.byref(raw)) or raw.status > 1):
+            return None
+        return raw.first / 1e12
+    except Exception:
+        return None
+
+
+def long_add(row: list, cpu_total: float | None = None) -> None:
+    """Merge one HIST row into its 10-minute row; call with _HIST_LOCK held.
+    cpu_total = running CPU energy total in Wh (None = not available)."""
+    now = row[0]
+    dt = now - _LONG_PREV["t"]
+    _LONG_PREV["t"] = now
+    counted = 0 < dt <= HIST_INTERVAL * 3      # a longer gap is standby or a restart
+    wh = row[2] * dt / 3600 if row[2] is not None and counted else 0.0
+    base_wh = POWER_BASE_W * dt / 3600 if counted else 0.0
+    cpu_prev, _LONG_PREV["cpu"] = _LONG_PREV.get("cpu"), cpu_total
+    cpu_wh = 0.0
+    if counted and cpu_total is not None and cpu_prev is not None:
+        diff = cpu_total - cpu_prev
+        cpu_wh = diff if 0 <= diff <= 1000 * dt / 3600 else 0.0      # counter reset or nonsense: skip
+    start = now - now % LONG_STEP
+    if not LONG or LONG[-1][0] != start:
+        LONG.append([start, *row[1:6], row[1], row[2], row[3], wh, 1, cpu_wh, base_wh])
+        cutoff = now - LONG_DAYS * 86400
+        while LONG and LONG[0][0] < cutoff:
+            del LONG[0]
+        return
+    cur = LONG[-1]
+    n = cur[10] + 1
+    for i in range(1, 6):
+        if row[i] is not None:
+            cur[i] = row[i] if cur[i] is None else cur[i] + (row[i] - cur[i]) / n
+    for i in (1, 2, 3):
+        if row[i] is not None:
+            cur[i + 5] = row[i] if cur[i + 5] is None else max(cur[i + 5], row[i])
+    cur[9] += wh
+    cur[10] = n
+    cur[11] += cpu_wh
+    cur[12] += base_wh
+
+
+def long_payload() -> dict:
+    with _HIST_LOCK:
+        return {"interval_s": LONG_STEP, "now": int(time.time()), "samples": _long_rows(), **HIST_META}
+
+
+def energy_payload() -> dict:
+    """kWh for today, 7 and 30 days: GPU and CPU measured, plus the fixed allowance.
+    scope says what is included; full_since = when CPU or allowance joined the GPU values."""
+    now = time.time()
+    midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    with _HIST_LOCK:
+        rows = [(r[0], r[9] + r[11] + r[12]) for r in LONG]
+        cpu = any(r[11] for r in LONG)
+        full = next((r[0] for r in LONG if r[11] or r[12]), None)
+
+    def kwh(since: float) -> float:
+        return round(sum(w for t, w in rows if t >= since) / 1000, 3)
+    return {"today": kwh(midnight), "d7": kwh(now - 7 * 86400), "d30": kwh(now - 30 * 86400),
+            "since": rows[0][0] if rows else None, "price_ct": POWER_PRICE_CT or None,
+            "scope": "pc" if POWER_BASE_W else "cpu" if cpu else "gpu",
+            "full_since": full if full and full != rows[0][0] else None}
+
+
+# ---------------------------------------------------------------- limit warnings (31.12.)
+# A warning appears once a value stayed at its limit for ALERT_HOLD_S and disappears when it
+# falls 3 below the limit, so a value right at the limit does not flicker.
+_ALERTS: dict[str, dict] = {}
+_ALERT_LOG = {"ram": ("RAM", "%"), "vram": ("VRAM", "%"), "temp": ("GPU-Temperatur", "Grad C")}
+
+
+def alerts_check(m: dict, now: float | None = None) -> None:
+    now = time.time() if now is None else now
+    g, r = m.get("gpu") or {}, m.get("ram") or {}
+    ok = bool(g.get("ok"))
+    vals = {"ram": r.get("pct"), "temp": g.get("temp_c") if ok else None,
+            "vram": 100 * g["used_mib"] / g["total_mib"] if ok and g.get("total_mib") else None}
+    for key, limit in ALERT_LIMITS.items():
+        v, a = vals[key], _ALERTS.get(key)
+        if not limit or v is None or v < limit - (3 if a and a["on"] else 0):
+            _ALERTS.pop(key, None)
+            continue
+        if a is None:
+            a = _ALERTS[key] = {"t": now, "on": False}
+        a["value"] = round(v)
+        if not a["on"] and now - a["t"] >= ALERT_HOLD_S:
+            a["on"] = True
+            name, unit = _ALERT_LOG[key]
+            log_action(f"Warnung: {name} bei {a['value']} {unit} (Grenze {limit:g}).")
+
+
+def alerts_payload() -> list[dict]:
+    return [{"key": k, "value": a["value"], "limit": ALERT_LIMITS[k]} for k, a in list(_ALERTS.items()) if a["on"]]
+
+
+# ---------------------------------------------------------------- service outages (31.12.)
+# Once a minute the listening ports are compared with the previous check. Only a change from
+# "on" to "off" is stored. "dash" = locAIdash itself acted on that service shortly before.
+# Strata is not covered: its port is not fixed.
+OUTAGE_FILE = DATA_DIR / "service-outages.json"
+OUTAGE_KEEP = 200
+OUTAGES: list[dict] = []          # {id, down, up (None = still off, -1 = end unknown), dash}
+_OUTAGE_PREV: dict[str, bool] = {}
+_SERVICE_ACT: dict[str, float] = {}
+
+# 31.12. (2a, Modellvergleich): eine kleine Tabelle pro Modell fuer den Modellvergleich auf dem
+# Verlauf-Tab. Gespeichert in data/model-compare.json: {"models": {"<engine>|<model>": {tok_s,
+# ttft_ms, approx, at, load_s, note}}}. Nur lokale Werte, nichts verlaesst den PC.
+MODEL_COMPARE_FILE = DATA_DIR / "model-compare.json"
+COMPARE_KEEP = 100
+_MODEL_COMPARE_LOCK = threading.Lock()
+
+
+def outage_ports() -> dict[str, int]:
+    return {"basalt": PORTS["basalt"], "owui": 3000, "searxng": 8888, "opencode": 4096}
+
+
+def service_act_mark(action: str) -> None:
+    """Remember that locAIdash is acting on a service, so its stop is not shown as an outage."""
+    if action == "stop_all" or action.startswith("power_"):
+        ids = list(outage_ports())
+    elif action in ("model_start", "engine_load", "engine_unload"):
+        ids = ["basalt"]
+    else:
+        ids = [i for i in outage_ports() if action in (f"{i}_start", f"{i}_stop", f"{i}_restart",
+                                                       f"{i}_switch", f"{i}_reset", f"{i}_update")]
+    for i in ids:
+        _SERVICE_ACT[i] = time.time()
+
+
+def outages_load() -> None:
+    rows = _data_dict(OUTAGE_FILE).get("events")
+    cutoff = time.time() - 30 * 86400
+    good = [e for e in (rows if isinstance(rows, list) else [])
+            if isinstance(e, dict) and e.get("id") in outage_ports()
+            and isinstance(e.get("down"), (int, float)) and e["down"] >= cutoff
+            and (e.get("up") is None or isinstance(e.get("up"), (int, float)))]
+    with _HIST_LOCK:
+        OUTAGES[:] = good[-OUTAGE_KEEP:]
+        _OUTAGE_PREV.clear()
+
+
+def outages_check(lis: dict, now: float | None = None) -> None:
+    if not lis:
+        return   # the port query failed; an empty list is never a real state
+    now = time.time() if now is None else now
+    changed = False
+    with _HIST_LOCK:
+        for sid, port in outage_ports().items():
+            up, prev = port in lis, _OUTAGE_PREV.get(sid)
+            _OUTAGE_PREV[sid] = up
+            still_off = next((e for e in reversed(OUTAGES) if e["id"] == sid and e["up"] is None), None)
+            if up and still_off:
+                still_off["up"] = -1 if prev is None else int(now)
+                changed = True
+            elif prev and not up:
+                OUTAGES.append({"id": sid, "down": int(now), "up": None,
+                                "dash": now - _SERVICE_ACT.get(sid, 0) < 180})
+                del OUTAGES[:-OUTAGE_KEEP]
+                changed = True
+        data = {"events": [dict(e) for e in OUTAGES]}
+    if changed:
+        _data_dict_write(OUTAGE_FILE, data)
+
+
+def outages_payload() -> list[dict]:
+    with _HIST_LOCK:
+        return [dict(e) for e in reversed(OUTAGES[-20:])]
+
+
+# ---------------------------------------------------------------- Modellvergleich (31.12., 2a)
+def _compare_key(engine, model) -> str:
+    """Der Schluessel einer Zeile: "<engine>|<model>", Engine klein geschrieben."""
+    return f"{str(engine or '').lower()}|{str(model or '')}"
+
+
+def compare_load() -> dict:
+    """Die gespeicherte Tabelle (data/model-compare.json). Fehlt sie oder ist sie kaputt -> {}."""
+    m = _data_dict(MODEL_COMPARE_FILE).get("models")
+    return m if isinstance(m, dict) else {}
+
+
+def compare_update(key: str, **fields) -> None:
+    """Ein Eintrag anlegen oder erweitern; None-Werte lassen Vorhandenes stehen.
+    Hoechstens COMPARE_KEEP Eintraege (Einfuege-Reihenfolge, atomic ueber _data_dict_write)."""
+    with _MODEL_COMPARE_LOCK:
+        models = compare_load()
+        entry = models.get(key)
+        entry = dict(entry) if isinstance(entry, dict) else {}
+        for k, v in fields.items():
+            if v is not None:
+                entry[k] = v
+        models[key] = entry
+        if len(models) > COMPARE_KEEP:
+            drop = set(list(models)[:len(models) - COMPARE_KEEP])
+            models = {k: v for k, v in models.items() if k not in drop}
+        _data_dict_write(MODEL_COMPARE_FILE, {"models": models})
+
+
+def engine_load_record(engine: str, model: str) -> None:
+    """31.12. (2a): Ladezeit eines Starts festhalten, der wirklich ein Modell geladen hat.
+    Wird nur im Erfolgszweig der Start-Code aufgerufen (nie bei Ablehnung, Fehler oder
+    Dry-Run); misst seit engine_starting() den Start begann."""
+    with ENGINE_START_LOCK:
+        eng, t = _ENGINE_START["engine"], _ENGINE_START["t"]
+    if eng != engine or not t:
+        return
+    try:
+        compare_update(_compare_key(engine, model), load_s=round(max(0.0, time.monotonic() - t), 1))
+    except OSError as e:
+        # the model is loaded; a failed write must not turn the start into an error
+        log_action(f"Modellvergleich: Ladezeit nicht gespeichert ({e}).")
+
+
+def _compare_vram_mib(engine: str, model: str) -> int | None:
+    """Vorhandene VRAM-Schaetzung fuer ein bekanntes Modell (die UI kennzeichnet sie als
+    Schaetzung); unbekannte Namen -> None, nie erfinden."""
+    mdl = str(model or "").lower()
+    if not mdl:
+        return None
+    if engine == "basalt":
+        for m in basalt_models_cached():
+            if mdl in (str(m.get("file", "")).lower(), str(m.get("alias", "")).lower()):
+                try:
+                    size = (BASALT_MODELS / m["file"]).stat().st_size
+                except OSError:
+                    size = 0
+                est, _src = vram_estimate(m["file"], size)
+                return est
+    elif engine == "strata":
+        for m in strata_models_all():
+            if mdl in (str(m.get("id", "")).lower(), str(m.get("label", "")).lower()):
+                est, _src = _strata_model_est(m)
+                return est
+    return None
+
+
+def _compare_last_tests() -> dict[str, dict]:
+    """Latest stored speed test per table key (tests from before the table existed count too)."""
+    return {_compare_key(x.get("engine"), x.get("model")): x for x in speed_history()
+            if isinstance(x, dict) and x.get("model")}
+
+
+def model_compare_payload() -> list[dict]:
+    """Die Tabelle fuer GET /api/modelcompare: gespeicherte Eintraege, Luecken aus der
+    Speed-Historie gefuellt, VRAM-Schaetzung fuer bekannte Modelle. Fehlende Werte bleiben
+    None (die UI zeigt dann einen Gedankenstrich)."""
+    last = _compare_last_tests()
+    stored = {k: e for k, e in compare_load().items() if isinstance(e, dict)}
+    rows = []
+    for key in list(stored) + [k for k in last if k not in stored]:
+        e = stored.get(key, {})
+        eng, _, mdl = str(key).partition("|")
+        row = {"key": key, "engine": eng, "model": mdl, "tok_s": e.get("tok_s"),
+               "ttft_ms": e.get("ttft_ms"), "approx": bool(e.get("approx")), "at": e.get("at") or "",
+               "load_s": e.get("load_s"), "note": e.get("note") or ""}
+        h = last.get(key)
+        if row["tok_s"] is None and h:   # all values of one test belong together
+            row.update(tok_s=h.get("tok_s"), ttft_ms=h.get("ttft_ms"), approx=bool(h.get("approx")),
+                       at=str(h.get("at") or ""))
+        row["est_mib"] = _compare_vram_mib(eng, mdl)
+        rows.append(row)
+    rows.sort(key=lambda r: (r["model"].lower(), r["engine"]))
+    return rows
+
+
+def model_note_set(body: dict) -> dict:
+    """31.12. (2a): Notiz pro Modellzeile, nur fuer Admins (Rolle + CSRF prueft der Handler).
+    Text: String, getrimmt, Zeilenumbrueche werden Leerzeichen, hoechstens 200 Zeichen;
+    der Schluessel muss in der Tabelle existieren. Leere Notiz entfernt die vorhandene."""
+    key, note = body.get("key"), body.get("note")
+    if not isinstance(key, str) or not isinstance(note, str):
+        return {"ok": False, "message": "Ungueltige Eingabe."}
+    key, note = key.strip(), re.sub(r"\s+", " ", note).strip()
+    if len(note) > 200:
+        return {"ok": False, "message": "Notiz ist zu lang (max. 200 Zeichen)."}
+    with _MODEL_COMPARE_LOCK:
+        models = compare_load()
+        entry = models.get(key)
+        if not isinstance(entry, dict):
+            if key not in _compare_last_tests():
+                return {"ok": False, "message": "Unbekanntes Modell."}
+            entry = {}
+        entry = dict(entry)
+        if note:
+            entry["note"] = note
+        else:
+            entry.pop("note", None)
+        models[key] = entry
+        _data_dict_write(MODEL_COMPARE_FILE, {"models": models})
+    return {"ok": True, "message": "Notiz gespeichert."}
+
+
+# ---------------------------------------------------------------- Eigene Links (31.12., 3a)
+# Lesezeichen des Nutzers, gespeichert in data/links.json: {"links": [{id, name, url, family}]}.
+# Verwaltung nur durch Admins auf der Quellen-Seite; das Dashboard zeigt sie auf dem
+# Steuerung-Tab. Geraete der Familie erhalten nur Eintraege mit family=true (Serverfilter).
+# Die Adressen werden nie abgerufen - sie gehen nur an den Browser zurueck.
+OWN_LINKS_FILE = DATA_DIR / "links.json"
+OWN_LINKS_MAX = 20
+_OWN_LINKS_LOCK = threading.Lock()
+
+
+def own_links_load() -> list[dict]:
+    """Die gespeicherten Links (data/links.json). Fehlt die Datei oder ist sie kaputt -> []."""
+    rows = _data_dict(OWN_LINKS_FILE).get("links")
+    out = []
+    for e in rows if isinstance(rows, list) else []:
+        if (isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"]
+                and isinstance(e.get("name"), str) and isinstance(e.get("url"), str)):
+            out.append({"id": e["id"], "name": e["name"][:40], "url": e["url"],
+                        "family": bool(e.get("family"))})
+    return out
+
+
+def own_links_file_ok() -> bool:
+    """False if links.json exists but cannot be read as a link list: then nothing may overwrite it."""
+    if not OWN_LINKS_FILE.exists():
+        return True
+    return isinstance(_data_dict(OWN_LINKS_FILE).get("links"), list)
+
+
+def own_links_visible(role: str) -> list[dict]:
+    """Was GET /api/links zurueckgibt: Admins alles, Familie nur family=true. Eine von Hand
+    eingetragene ungueltige Adresse geht nie an den Browser."""
+    rows = [r for r in own_links_load() if own_links_url_ok(r["url"])]
+    return rows if role == "admin" else [r for r in rows if r["family"]]
+
+
+def own_links_url_ok(u) -> bool:
+    """http(s):// mit Host, max. 500 Zeichen, ohne Benutzerdaten, ohne Leerzeichen oder
+    Steuerzeichen, ohne Backslashes. Alles andere wird abgelehnt."""
+    if not isinstance(u, str) or not (8 <= len(u) <= 500):
+        return False
+    low = u.lower()
+    if low.startswith("https://"):
+        rest = u[8:]
+    elif low.startswith("http://"):
+        rest = u[7:]
+    else:
+        return False
+    if "\\" in u or any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in u):
+        return False
+    hostport = rest.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    if not hostport or "@" in hostport:
+        return False
+    if hostport.startswith("["):                       # IPv6 in eckigen Klammern
+        end = hostport.find("]")
+        if end < 0 or not re.fullmatch(r"[0-9A-Fa-f:.]+", hostport[1:end]):
+            return False
+        after = hostport[end + 1:]                     # optional :Port hinter der Klammer
+        return (not after) or (after[0] == ":" and after[1:].isdigit())
+    host = hostport.split(":", 1)[0]
+    if ":" in hostport and not hostport[len(host) + 1:].isdigit():
+        return False
+    return bool(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9.\-_]*[A-Za-z0-9])?", host))
+
+
+def own_links_set(body: dict) -> dict:
+    """31.12. (3a): Links anlegen, aendern, loeschen und sortieren; nur Admins schreiben
+    (Rolle + CSRF prueft der Handler). Bei Erfolg wird atomar geschrieben, bei einem
+    Fehler bleibt die Datei unveraendert. Eine echte Aenderung ist Pflicht: unveraenderte
+    Bearbeitungen schreiben nichts."""
+    op = body.get("op")
+    with _OWN_LINKS_LOCK:
+        if not own_links_file_ok():
+            return {"ok": False, "message": "Die Link-Datei ist nicht lesbar. Es wurde nichts geaendert."}
+        rows = own_links_load()
+        if op == "add":
+            name, url, family = body.get("name"), body.get("url"), body.get("family", False)
+            if not isinstance(name, str) or not isinstance(url, str) or not isinstance(family, bool):
+                return {"ok": False, "message": "Ungueltige Eingabe."}
+            name, url = name.strip(), url.strip()
+            if not (1 <= len(name) <= 40):
+                return {"ok": False, "message": "Name muss 1 bis 40 Zeichen lang sein."}
+            if not own_links_url_ok(url):
+                return {"ok": False, "message": "Link braucht http:// oder https:// mit Host, max. 500 Zeichen, ohne Leerzeichen und ohne Benutzerdaten."}
+            if len(rows) >= OWN_LINKS_MAX:
+                return {"ok": False, "message": "Maximal 20 Links."}
+            rows.append({"id": secrets.token_hex(6), "name": name, "url": url, "family": family})
+        elif op in ("edit", "delete"):
+            link = next((r for r in rows if r["id"] == body.get("id")), None)
+            if link is None:
+                return {"ok": False, "message": "Unbekannter Link."}
+            if op == "delete":
+                rows.remove(link)
+            else:
+                name, url, family = body.get("name"), body.get("url"), body.get("family")
+                if not isinstance(name, str) or not isinstance(url, str) or not isinstance(family, bool):
+                    return {"ok": False, "message": "Ungueltige Eingabe."}
+                name, url = name.strip(), url.strip()
+                if not (1 <= len(name) <= 40):
+                    return {"ok": False, "message": "Name muss 1 bis 40 Zeichen lang sein."}
+                if not own_links_url_ok(url):
+                    return {"ok": False, "message": "Link braucht http:// oder https:// mit Host, max. 500 Zeichen, ohne Leerzeichen und ohne Benutzerdaten."}
+                if (name, url, family) == (link["name"], link["url"], link["family"]):
+                    return {"ok": True, "message": "Links gespeichert."}   # unveraendert -> nichts schreiben
+                link.update(name=name, url=url, family=family)
+        elif op == "order":
+            order = body.get("order")
+            if (not isinstance(order, list) or len(order) != len(rows)
+                    or not all(isinstance(i, str) for i in order)
+                    or sorted(order) != sorted(r["id"] for r in rows)):
+                return {"ok": False, "message": "Ungueltige Eingabe."}
+            pos = {i: k for k, i in enumerate(order)}
+            rows.sort(key=lambda r: pos[r["id"]])
+        else:
+            return {"ok": False, "message": "Ungueltige Eingabe."}
+        try:
+            _data_dict_write(OWN_LINKS_FILE, {"links": rows})
+        except OSError:
+            return {"ok": False, "message": "Links konnten nicht gespeichert werden."}
+    return {"ok": True, "message": "Links gespeichert."}
 
 
 def hist_save() -> None:
@@ -2653,9 +3307,11 @@ def hist_sample(m: dict | None = None) -> list | None:
            g.get("util_pct") if g.get("ok") else None,
            g.get("used_mib") if g.get("ok") else None,
            r.get("pct")]
+    cpu_total = cpu_energy_wh()
     with _HIST_LOCK:
         HIST.append(row)
         del HIST[:-hist_max()]
+        long_add(row, cpu_total)
         if g.get("ok"):
             HIST_META["vram_total_mib"] = g.get("total_mib")
         if r.get("total_gib"):
@@ -2685,11 +3341,18 @@ def hist_loop() -> None:
     last = time.time()
     while True:
         try:
-            _wake_gap_log(last, time.time())
-            hist_sample()
+            if _wake_gap_log(last, time.time()):
+                _OUTAGE_PREV.clear()   # after standby: take a new first look, no outage
+            m = metrics()
+            hist_sample(m)
+            alerts_check(m)
             n += 1
+            if n % 2 == 0:
+                outages_check(listeners())
+            disk_health_spawn()   # 3d: eigene Daemon-Threads, nie in diesem Loop selbst (sekundenlang)
             if n % 10 == 0:
                 hist_save()
+                long_save()
         except Exception:
             pass
         last = time.time()
@@ -2697,24 +3360,28 @@ def hist_loop() -> None:
 
 
 def history_payload() -> dict:
+    extra = {"energy": energy_payload(), "outages": outages_payload()}
     with _HIST_LOCK:
         return {"interval_s": HIST_INTERVAL, "hours": HIST_HOURS, "now": int(time.time()),
-                "samples": list(HIST), **HIST_META}
+                "samples": list(HIST), **HIST_META, **extra}
 
 
 def metrics(lang: str = "de") -> dict:
     now = time.time()
     with _MET_LOCK:
-        if _MET["data"] is not None and now - _MET["t"] < 2.0:
-            return _MET["data"]
-        gpu = gpu_metrics()
-        data = {"time": now_str(), "gpu": gpu, "ram": ram_status(), "cpu_pct": cpu_pct()}
-        _MET.update(t=now, data=data)
+        # Cached values still get the live fields below, otherwise the banners would flicker
+        # as soon as two devices ask within two seconds.
+        data = _MET["data"]
+        if data is None or now - _MET["t"] >= 2.0:
+            data = {"time": now_str(), "gpu": gpu_metrics(), "ram": ram_status(), "cpu_pct": cpu_pct()}
+            _MET.update(t=now, data=data)
+        gpu = data["gpu"]
     out = dict(data)
     warn = False
     if STATE["stop_all_at"] and now - STATE["stop_all_at"] < 1800 and gpu.get("ok"):
         warn = gpu["used_mib"] > VRAM_WARN_MIB
     out["vram_warn"] = warn
+    out["alerts"] = alerts_payload()
     p = STATE["power"]
     if p and p["until"] > now:
         out["power"] = {"kind": p["kind"], "left": int(p["until"] - now)}
@@ -2776,9 +3443,12 @@ def basalt_ran_add(file: str) -> None:
 
 BASALT_ORIG_FILE = DATA_DIR / "basalt-original.json"
 BASALT_VRAM_FILE = DATA_DIR / "basalt-vram.json"
-BASALT_LEVERS = ("vision", "max-context", "max-running", "reasoning-effort")
+BASALT_LEVERS = ("vision", "max-context", "max-running", "reasoning-effort", "idle-unload")
 # 29.12.: thinking level for requests that name none (Basalt 0.4.1+). A level sent by the client wins.
 BASALT_EFFORTS = ("none", "low", "high", "max")
+# 31.12.: seconds of inactivity after which Basalt unloads the model (Basalt 0.12.0
+# "idle-unload"); a missing key means off. The server and its port stay up.
+BASALT_IDLE_UNLOAD = (900, 1800, 3600, 7200)
 
 
 def basalt_effort_options(model_file: str) -> tuple:
@@ -2863,6 +3533,7 @@ def status_payload(max_age: float = 8.0) -> dict:
         data = {"time": now_str(), "services": sv, "lock": holders, "exclusive": ENGINE_EXCLUSIVE, "model": model, "engines": engines,
                 "tiles": tiles_status(),
                 "basalt_models": basalt_models_cached(), "disks": disk_status(), "uptime": uptime_str(),
+                "phys_disks": phys_disks_payload(),
                 "started_at": int(DASH_START_EPOCH),
                 "chat_access": chat_access_get(), "update_running": update_running()}
         _ST.update(t=time.time(), data=data)
@@ -3727,6 +4398,9 @@ def speed_record(res: dict) -> None:
         tmp = SPEED_FILE.with_suffix(".tmp")
         tmp.write_text(json.dumps(h, indent=1, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, SPEED_FILE)
+        # 31.12. (2a): der letzte Speed-Test pro Modell steht auch in der Vergleichstabelle
+        compare_update(_compare_key(entry["engine"], entry["model"]), tok_s=entry.get("tok_s"),
+                       ttft_ms=entry.get("ttft_ms"), approx=bool(entry.get("approx")), at=entry.get("at"))
 
 
 # Benchmark kinds (27.12.): one user-triggered probe per call, fixed prompts only.
@@ -3842,7 +4516,9 @@ def run_action_ex(name: str, body: dict, client: str) -> dict:
         STATE["stop_all_at"] = 0.0
         with _MET_LOCK:
             _MET["t"] = 0.0
+    service_act_mark(name)
     res = run_action(name, body, client)
+    service_act_mark(name)
     if name == "stop_all":
         STATE["stop_all_at"] = time.time()
         with _MET_LOCK:
@@ -4330,6 +5006,7 @@ def _basalt_start_checked(model_file: str, config_changes: dict | None) -> dict:
         code, w, raw = basalt_helper("wait", "--alias", alias, "--timeout", "240", timeout=300)
         if code == 0 and w.get("ok") is True:
             basalt_vram_remember(model_file, vram_before, gpu_used_mib())
+            engine_load_record("basalt", alias or model_file)   # 31.12. (2a): nur bei echtem Erfolg
             return {"ok": True, "message": f"Basalt gestartet, Modell {alias} geladen (PID {pid})."}
         return {"ok": False, "message": "Basalt: Modell wurde nicht geladen. Der Startversuch wurde beendet."}
     return {"ok": False, "message": f"Basalt lauscht nach 180 s nicht auf Port {PORTS['basalt']} (PID {pid}). Log in {LOG_DIR} pruefen."}
@@ -4633,7 +5310,8 @@ def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
     if the write fails. Skipped in dry_run."""
     if DRY_RUN:
         return {"ok": True, "dry_run": True, "changed": sorted(changes)}
-    allowed = {"vision": ("off", "dynamic"), "max-context": None, "max-running": None, "reasoning-effort": None}
+    allowed = {"vision": ("off", "dynamic"), "max-context": None, "max-running": None,
+               "reasoning-effort": None, "idle-unload": None}
     for k, v in changes.items():
         if k not in allowed:
             return {"ok": False, "message": f"Unbekannte Config-Aenderung: {k}"}
@@ -4644,6 +5322,9 @@ def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
             return {"ok": False, "message": "Vision dynamic braucht eine Modelldatei mit Bild-Teil."}
         if k == "reasoning-effort" and v not in basalt_effort_options(model_file):
             return {"ok": False, "message": "Unbekannte Stufe fuer das Nachdenken."}
+        # 31.12.: "off" removes the key again; numbers must be whole and one of the four choices
+        if k == "idle-unload" and v != "off" and not (type(v) is int and v in BASALT_IDLE_UNLOAD):
+            return {"ok": False, "message": "idle-unload muss aus oder 900, 1800, 3600 oder 7200 sein."}
         # 28.12.: type(v) is int, not isinstance(v, int) - booleans must not pass as numbers
         if k in ("max-context", "max-running") and type(v) is not int:
             return {"ok": False, "message": f"{k} muss eine ganze Zahl sein."}
@@ -4660,7 +5341,15 @@ def apply_basalt_config_changes(model_file: str, changes: dict) -> dict:
         for k in changes:
             orig.setdefault(k, entry.get(k))    # only the very first value counts
         _data_dict_write(BASALT_ORIG_FILE, store)    # before the config: no change without a way back
-        dest = _basalt_write_entry(cfg_path, model_file, lambda e: e.update(changes))
+
+        def apply(e):
+            for k, v in changes.items():
+                if k == "idle-unload" and v == "off":
+                    e.pop(k, None)    # "off" removes the key again
+                else:
+                    e[k] = v
+
+        dest = _basalt_write_entry(cfg_path, model_file, apply)
     except OSError as ex:
         return {"ok": False, "message": f"Config konnte nicht geschrieben werden ({ex})."}
     return {"ok": True, "changed": sorted(changes), "backup": str(dest)}
@@ -4714,6 +5403,12 @@ def basalt_model_settings(model_file: str) -> list[dict]:
     out.append({"key": "reasoning-effort", "current": effort or "not_set", "to": None, "apply": True,
                 "options": [v for v in basalt_effort_options(model_file) if v != effort],
                 "default": basalt_effort_default(model_file), "effect": "effort_choice"})
+    # 31.12.: unload after idle time; a missing key is Basalt's off, so "off" is the current
+    # value then and is not offered again. A value outside the four choices stays visible.
+    idle = entry.get("idle-unload")
+    idle_opts = (["off"] if idle is not None else []) + list(BASALT_IDLE_UNLOAD)
+    out.append({"key": "idle-unload", "current": "off" if idle is None else idle, "to": None, "apply": True,
+                "options": [v for v in idle_opts if v != idle], "effect": "idle_choice"})
     if entry.get("kv"):
         out.append({"key": "kv", "current": entry.get("kv"), "to": None, "apply": False,
                     "effect": "info_only"})
@@ -8672,6 +9367,7 @@ def _strata_start_script(model: str | None, opts: dict | None = None) -> dict:
     if not waited["ok"]:
         return {"ok": True, "message": "Strata-Startskript ausgerefuehrt, aber die API hat innerhalb von 12 Minuten "
                                        "nicht mit einem geladenen Modell geantwortet. Logs des Startskripts pruefen."}
+    engine_load_record("strata", waited["model"])   # 31.12. (2a): nur wenn die API das Modell bestaetigt
     prefix = f"Strata gestartet, Modell {waited['model']} geladen"
     note = refresh_after_strata(oc_was_up, owui_was_up)
     return {"ok": True, "message": prefix + "; " + note + "."}
@@ -8696,6 +9392,7 @@ def _strata_start_desktop() -> dict:
         return {"ok": True, "message": "Strata-App gestartet, aber die API hat innerhalb von 12 Minuten nicht "
                                        "mit einem geladenen Modell geantwortet. Modell in der Strata-App laden, "
                                        "dann OpenCode Phone und Open WebUI bei Bedarf selbst neu starten."}
+    engine_load_record("strata", waited["model"])   # 31.12. (2a): nur wenn die API das Modell bestaetigt
     prefix = f"Strata gestartet, Modell {waited['model']} geladen"
     note = refresh_after_strata(oc_was_up, owui_was_up)
     return {"ok": True, "message": prefix + "; " + note + "."}
@@ -9603,6 +10300,8 @@ MSG_EN: list[tuple[str, str]] = [
     (r"Modellauswahl fehlgeschlagen \(Code (-?\d+)\)\.", r"Model selection failed (code \1)."),
     (r"Basalt laeuft bereits mit (.+?)\.", r"Basalt is already running with \1."),
     (r"Unbekannte Stufe fuer das Nachdenken\.", "Unknown thinking level."),
+    (r"idle-unload muss aus oder 900, 1800, 3600 oder 7200 sein\.",
+     "idle-unload must be off, 900, 1800, 3600 or 7200."),
     (r"Basalt laeuft noch mit (.+?)\. Bitte zuerst stoppen, dann (.+?) starten\.",
      r"Basalt is still running with \1. Please stop it first, then start \2."),
     (r"Basalt laeuft bereits, hat aber kein Modell geladen\. Falls es gerade laedt, bitte warten, sonst zuerst stoppen und dann neu starten\.",
@@ -9924,6 +10623,19 @@ MSG_EN: list[tuple[str, str]] = [
     (r"wuerde gestoppt", "would be stopped"),
     (r"wuerde gestartet", "would be started"),
     (r"Modell", "model"),
+    # Modellvergleich (31.12., 2a)
+    (r"Notiz gespeichert\.", "Note saved."),
+    (r"Notiz ist zu lang \(max\. 200 Zeichen\)\.", "Note is too long (max. 200 characters)."),
+    # Eigene Links (31.12., 3a)
+    (r"Name muss 1 bis 40 Zeichen lang sein\.", "Name must be 1 to 40 characters long."),
+    (r"Link braucht http:// oder https:// mit Host, max\. 500 Zeichen, ohne Leerzeichen und ohne Benutzerdaten\.",
+     "Link needs http:// or https:// with a host, max. 500 characters, without spaces and without user data."),
+    (r"Maximal 20 Links\.", "Maximum 20 links."),
+    (r"Unbekannter Link\.", "Unknown link."),
+    (r"Links gespeichert\.", "Links saved."),
+    (r"Links konnten nicht gespeichert werden\.", "Links could not be saved."),
+    (r"Die Link-Datei ist nicht lesbar\. Es wurde nichts geaendert\.",
+     "The links file cannot be read. Nothing was changed."),
 ]
 _MSG_EN_RE = [(re.compile(a), b) for a, b in MSG_EN]
 
@@ -9938,6 +10650,157 @@ def tr(text: str, lang: str) -> str:
             line = rx.sub(rep, line)
         out.append(line)
     return "\n".join(out)
+
+
+# 31.12. (3c): "Hilfe zu Meldungen" on the Sources page. Each msg is a fixed part of a message
+# that really exists here or in ui/index.html ("…" stands for a value); the explanations only
+# state causes and steps the code or the docs show. Rendered client-side with textContent.
+MSG_HELP: list[dict] = [
+    {"de": {"msg": "Gesperrt: Basalt laeuft.",
+            "meaning": "Die Sperre ist an: nur eine Engine darf ein Modell im VRAM halten. Basalt hält gerade eines, deshalb startet Strata nicht.",
+            "where": "Knopf „Starten“ auf der Strata-Karte auf der Hauptseite.",
+            "what": "Zuerst Basalt stoppen („Stoppen“), dann Strata starten."},
+     "en": {"msg": "Locked: Basalt is running.",
+            "meaning": "The lock is on: only one engine may hold a model in the VRAM. Basalt holds one right now, so Strata does not start.",
+            "where": "The “Start” button on the Strata card on the home page.",
+            "what": "Stop Basalt first (“Stop”), then start Strata."}},
+    {"de": {"msg": "Basalt laeuft noch mit",
+            "meaning": "Basalt läuft schon und hält ein anderes Modell. Ein Wechsel im laufenden Betrieb ist bewusst abgeschaltet.",
+            "where": "Start eines Basalt-Modells auf der Hauptseite.",
+            "what": "Basalt stoppen („Stoppen“), dann das gewünschte Modell starten."},
+     "en": {"msg": "Basalt is still running with",
+            "meaning": "Basalt is already running and holds a different model. Switching while it runs is deliberately switched off.",
+            "where": "Starting a Basalt model on the home page.",
+            "what": "Stop Basalt (“Stop”), then start the model you want."}},
+    {"de": {"msg": "Basalt lauscht nach 180 s nicht auf Port",
+            "meaning": "basalt.exe wurde gestartet, aber der Port hat sich innerhalb von 180 Sekunden nicht geöffnet.",
+            "where": "Start eines Basalt-Modells auf der Hauptseite.",
+            "what": "Das Log im Log-Ordner prüfen; der Pfad steht in der Meldung."},
+     "en": {"msg": "is not listening on port",
+            "meaning": "basalt.exe was started, but the port did not open within 180 seconds.",
+            "where": "Starting a Basalt model on the home page.",
+            "what": "Check the log in the log folder; the message contains the path."}},
+    {"de": {"msg": "Open WebUI-Startskript nicht gefunden",
+            "meaning": "Im Open-WebUI-Ordner fehlt das Startskript start-owui.ps1.",
+            "where": "Startknopf für Open WebUI.",
+            "what": "Vorlage templates/open-webui/start-owui.ps1 aus dem locAIdash-Ordner in den Open-WebUI-Ordner kopieren (siehe AGENTS.md)."},
+     "en": {"msg": "Open WebUI start script not found",
+            "meaning": "The start script start-owui.ps1 is missing in the Open WebUI folder.",
+            "where": "The start button for Open WebUI.",
+            "what": "Copy the template templates/open-webui/start-owui.ps1 from the locAIdash folder into the Open WebUI folder (see AGENTS.md)."}},
+    {"de": {"msg": "Hilfsskript basalt-model.py nicht gefunden",
+            "meaning": "Im Basalt-Ordner fehlt das Hilfsskript basalt-model.py. Es gehört nicht zu locAIdash.",
+            "where": "Start eines Basalt-Modells auf der Hauptseite.",
+            "what": "basalt-model.py in den Basalt-Ordner (basalt_root) legen; eine neutrale Vorlage liegt in templates/basalt."},
+     "en": {"msg": "helper script basalt-model.py not found",
+            "meaning": "The helper script basalt-model.py is missing from the Basalt folder. It is not part of locAIdash.",
+            "where": "Starting a Basalt model on the home page.",
+            "what": "Put basalt-model.py into the Basalt folder (basalt_root); a neutral template is in templates/basalt."}},
+    {"de": {"msg": "Warnung: VRAM knapp: belegt",
+            "meaning": "Nur eine Warnung, der Start läuft weiter: belegter VRAM plus Schätzung des Modells sind mehr als die GPU hat. Erscheint nur, wenn die Sperre aus ist.",
+            "where": "Laden eines Modells, wenn die Sperre (nur eine Engine hält ein Modell) ausgeschaltet ist.",
+            "what": "Andere Modelle entladen oder ein kleineres Modell laden; sonst kann es langsam werden."},
+     "en": {"msg": "Warning: VRAM tight:",
+            "meaning": "Only a warning, the load continues: VRAM in use plus the model estimate exceed the GPU. Shown only when the lock is off.",
+            "where": "Loading a model while the lock (only one engine holds a model) is off.",
+            "what": "Unload other models or load a smaller one; otherwise it may get slow."}},
+    {"de": {"msg": "MiB VRAM, die GPU hat",
+            "meaning": "Nur eine Warnung: die Schätzung des Modells ist größer als der gesamte VRAM der GPU. Teile können im RAM laufen, dann wird es langsamer.",
+            "where": "Start eines großen Modells, wenn die Sperre an ist.",
+            "what": "Ein kleineres Modell oder eine kleinere Quantisierung wählen."},
+     "en": {"msg": "MiB VRAM, the GPU has",
+            "meaning": "Only a warning: the model estimate is larger than the whole VRAM of the GPU. Parts may run in RAM, then it gets slower.",
+            "where": "Starting a large model while the lock is on.",
+            "what": "Choose a smaller model or a smaller quantization."}},
+    {"de": {"msg": "DRY-RUN: Speed-Test",
+            "meaning": "dry_run ist in config.json an: es wird nichts gesendet und nichts gemessen.",
+            "where": "Knopf „Speed-Test“ im Tab „Benchmark“.",
+            "what": "Für einen echten Test \"dry_run\" in config.json auf false setzen und locAIdash neu starten."},
+     "en": {"msg": "DRY-RUN: speed test",
+            "meaning": "dry_run is on in config.json: nothing is sent and nothing is measured.",
+            "where": "The “Speed test” button on the “Benchmark” tab.",
+            "what": "For a real test set \"dry_run\" to false in config.json and restart locAIdash."}},
+    {"de": {"msg": "Sicherungsskript nicht konfiguriert oder nicht gefunden.",
+            "meaning": "In config.json ist backup.script nicht gesetzt, oder das Skript fehlt.",
+            "where": "Knopf „Sicherung starten“.",
+            "what": "backup.script in config.json auf das Sicherungsskript setzen."},
+     "en": {"msg": "Backup script not configured or not found.",
+            "meaning": "backup.script is not set in config.json, or the script is missing.",
+            "where": "The “Start backup” button.",
+            "what": "Set backup.script in config.json to your backup script."}},
+    {"de": {"msg": "bitte zuerst beenden, dann aktualisieren.",
+            "meaning": "Die Engine läuft noch; ein Update im laufenden Betrieb ist abgeschaltet.",
+            "where": "Update-Knopf für Basalt oder Strata.",
+            "what": "Die Engine zuerst stoppen („Stoppen“), dann das Update starten."},
+     "en": {"msg": "please stop it first, then update.",
+            "meaning": "The engine is still running; updating while it runs is switched off.",
+            "where": "The update button for Basalt or Strata.",
+            "what": "Stop the engine first (“Stop”), then run the update."}},
+    {"de": {"msg": "bitte zuerst abwarten.",
+            "meaning": "Es läuft bereits ein Update (zur Zeit immer nur eines); ein zweites Update und Engine-Starts werden abgelehnt.",
+            "where": "Jeder Engine-Start oder ein zweites Update, solange ein Update läuft.",
+            "what": "Warten, bis das laufende Update fertig ist."},
+     "en": {"msg": "please wait for it to finish.",
+            "meaning": "An update is already running (always only one at a time); a second update and engine starts are refused.",
+            "where": "Any engine start or a second update while an update runs.",
+            "what": "Wait until the running update finishes."}},
+    {"de": {"msg": "Zu viele Fehlversuche.",
+            "meaning": "Es gab zu viele falsche Passworteingaben; die Anmeldung ist für kurze Zeit gesperrt.",
+            "where": "Anmeldeseite (Passwort-Eingabe).",
+            "what": "Die angezeigten Minuten abwarten und es dann noch einmal versuchen."},
+     "en": {"msg": "Too many failed attempts.",
+            "meaning": "There were too many wrong password entries; sign-in is locked for a short time.",
+            "where": "The sign-in page (password entry).",
+            "what": "Wait the minutes shown, then try again."}},
+    {"de": {"msg": "Falsches Passwort.",
+            "meaning": "Das eingegebene Passwort stimmt nicht mit dem in der Passwort-Datei überein.",
+            "where": "Anmeldeseite (Passwort-Eingabe).",
+            "what": "Die Passwort-Datei aus password_file in config.json selbst öffnen und die Eingabe prüfen."},
+     "en": {"msg": "Wrong password.",
+            "meaning": "The entered password does not match the password in the password file.",
+            "where": "The sign-in page (password entry).",
+            "what": "Open the password file from password_file in config.json yourself and check the entry."}},
+    {"de": {"msg": "Nur direkt am PC (127.0.0.1).",
+            "meaning": "Diese Aktion ist nur vom PC selbst aus erlaubt, nicht von einem anderen Gerät im Netzwerk.",
+            "where": "Zum Beispiel Quellen bearbeiten, Sicherung wiederherstellen oder den Chat-Ordner öffnen.",
+            "what": "Die Aktion direkt am PC ausführen."},
+     "en": {"msg": "Only directly at the PC (127.0.0.1).",
+            "meaning": "This action is only allowed from the PC itself, not from another device on the network.",
+            "where": "For example editing sources, restoring a backup or opening the chat folder.",
+            "what": "Run the action directly on the PC."}},
+    {"de": {"msg": "Der Phone-Server lauscht nur auf diesem PC",
+            "meaning": "Der OpenCode-Server lauscht nur auf 127.0.0.1 bzw. ::1; von einem Phone im Netzwerk kann er so nicht erreicht werden.",
+            "where": "Knopf „Am Phone anmelden“ (OpenCode-Karte).",
+            "what": "Das Startskript in tools_dir prüfen: der Server muss auf einer LAN-Adresse dieses PCs lauschen, nicht nur auf 127.0.0.1."},
+     "en": {"msg": "The phone server only listens on this PC",
+            "meaning": "The OpenCode server only listens on 127.0.0.1 or ::1; a phone on the network cannot reach it this way.",
+            "where": "The “Sign in on phone” button (OpenCode card).",
+            "what": "Check the start script in tools_dir: the server must listen on a LAN address of this PC, not only on 127.0.0.1."}},
+    {"de": {"msg": "VRAM zu … % belegt (Grenze … %).",
+            "meaning": "Der Speicher der Grafikkarte liegt seit einiger Zeit über der Grenze. Solche Warnungen gibt es auch für den Arbeitsspeicher und die GPU-Temperatur.",
+            "where": "Warnung oben im Dashboard. Sie verschwindet von selbst, wenn der Wert wieder sinkt.",
+            "what": "Ein nicht benötigtes Modell stoppen oder ein kleineres wählen. Die Grenzen stehen in config.json unter alerts."},
+     "en": {"msg": "VRAM is … % full (limit … %).",
+            "meaning": "The memory of the graphics card has been above its limit for a while. The same kind of warning exists for RAM and GPU temperature.",
+            "where": "Warning at the top of the dashboard. It disappears by itself when the value drops again.",
+            "what": "Stop a model you do not need or choose a smaller one. The limits are in config.json under alerts."}},
+    {"de": {"msg": "…: aus seit …",
+            "meaning": "Der Dienst lief und antwortet seit dieser Zeit nicht mehr auf seinem Port. „nicht über locAIdash“ heißt: locAIdash hat ihn kurz davor weder gestartet noch gestoppt.",
+            "where": "Liste „Dienste-Ausfälle“ im Tab „Verlauf + Protokoll“. Geprüft wird einmal pro Minute; Strata ist nicht dabei.",
+            "what": "War das nicht gewollt: im selben Tab das Protokoll des Dienstes ansehen und ihn dann neu starten."},
+     "en": {"msg": "…: off since …",
+            "meaning": "The service was running and has not answered on its port since that time. “not via locAIdash” means that locAIdash neither started nor stopped it shortly before.",
+            "where": "The “Service outages” list on the “History + Logs” tab. It is checked once a minute; Strata is not included.",
+            "what": "If this was not intended: look at the log of the service on the same tab, then start it again."}},
+    {"de": {"msg": "Verbindung fehlgeschlagen.",
+            "meaning": "Der Browser hat von locAIdash keine brauchbare Antwort bekommen.",
+            "where": "Überall im Dashboard, zum Beispiel wenn der PC schläft oder locAIdash gerade neu startet.",
+            "what": "Prüfen, ob der PC an ist, locAIdash läuft und das Phone im Heimnetz oder VPN ist. Dann die Seite neu laden."},
+     "en": {"msg": "Connection failed.",
+            "meaning": "The browser did not get a usable answer from locAIdash.",
+            "where": "Anywhere in the dashboard, for example while the PC sleeps or locAIdash restarts.",
+            "what": "Check that the PC is on, locAIdash is running and the phone is on the home network or VPN. Then reload the page."}},
+]
 
 
 # ---------------------------------------------------------------- sources (settings page)
@@ -10612,7 +11475,16 @@ T = {
         "set_hide_hint": "Häkchen = Bereich wird auf der Hauptseite ausgeblendet (gilt für alle Geräte, sofort). Die linke Leiste mit Modell, Tempo und AI Full Stop sowie die Meldungen bleiben immer sichtbar.",
         "set_sec_engines": "KI-Engines", "set_sec_services": "Dienste", "set_sec_tiles": "Eigene Kacheln",
         "set_sec_updates": "Updates und Version", "set_sec_view": "Ansicht", "set_tiles_empty": "Noch keine eigenen Kacheln.",
-        "set_hide_steuerung": "Steuerung", "set_hide_chat": "Chat",
+        "set_sec_links": "Eigene Links",
+        "set_links_hint": "Diese Links erscheinen auf dem Steuerung-Tab des Dashboards. Geräte der Familie sehen nur Einträge, die für die Familie freigegeben sind. Der Server ruft die Links nie selbst ab.",
+        "set_links_empty": "Noch keine eigenen Links.", "set_links_add": "Link anlegen",
+        "set_links_family": "Auch für Familie sichtbar", "set_links_edit": "Link bearbeiten",
+        "set_links_url": "Adresse (http:// oder https://)", "set_links_del_c": "Link „{n}“ entfernen?",
+        "set_sec_help": "Hilfe zu Meldungen",
+        "set_help_hint": "Typische Meldungen: Bedeutung, woher sie kommen und was zu tun ist. Die Suche durchsucht alle Einträge direkt im Browser.",
+        "set_help_search": "Suchen …", "set_help_empty": "Keine Einträge gefunden.",
+        "set_help_meaning": "Bedeutung:", "set_help_where": "Wo:", "set_help_what": "Was tun:",
+        "set_hide_steuerung": "Steuerung", "set_hide_chat": "Chat", "set_hide_benchmark": "Benchmark",
         "set_hide_history": "Verlauf + Protokoll",
         "qr_title": "Per QR-Code koppeln", "qr_hint": "Mit der Phone-Kamera scannen (Phone im Heimnetz/VPN). Danach erscheint die Anfrage unten und muss hier freigegeben werden.",
         "qr_ttl": "Einmal-Code, gültig noch ca. {m} min. Nach dem Scannen wird ein neuer erzeugt.",
@@ -10666,7 +11538,16 @@ T = {
         "set_hide_hint": "Checked = area is hidden on the home page (applies to all devices, immediately). The left rail with model, speed and AI Full Stop, and the messages, always stay visible.",
         "set_sec_engines": "AI engines", "set_sec_services": "Services", "set_sec_tiles": "Custom tiles",
         "set_sec_updates": "Updates and version", "set_sec_view": "View", "set_tiles_empty": "No custom tiles yet.",
-        "set_hide_steuerung": "Controls", "set_hide_chat": "Chat",
+        "set_sec_links": "Own links",
+        "set_links_hint": "These links appear on the dashboard's Controls tab. Family devices only see entries marked \"for family\". The server never fetches the links itself.",
+        "set_links_empty": "No own links yet.", "set_links_add": "Add link",
+        "set_links_family": "Also visible to family", "set_links_edit": "Edit link",
+        "set_links_url": "Address (http:// or https://)", "set_links_del_c": "Remove link “{n}”?",
+        "set_sec_help": "Help for messages",
+        "set_help_hint": "Typical messages: what they mean, where they come from and what to do. The search looks through all entries directly in the browser.",
+        "set_help_search": "Search …", "set_help_empty": "No entries found.",
+        "set_help_meaning": "Meaning:", "set_help_where": "Where:", "set_help_what": "What to do:",
+        "set_hide_steuerung": "Controls", "set_hide_chat": "Chat", "set_hide_benchmark": "Benchmark",
         "set_hide_history": "History + Logs",
         "qr_title": "Pair with a QR code", "qr_hint": "Scan with the phone camera (phone on your home network/VPN). The request then shows up below and must be approved here.",
         "qr_ttl": "One-time code, valid for about {m} more min. A new one is created after scanning.",
@@ -10954,9 +11835,16 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             "set_key", "set_add", "set_del", "set_del_c", "set_sugg", "set_take", "set_eng_edit", "set_engine",
             "set_reach", "set_unreach", "set_noload", "set_ex_off_c", "set_tile", "set_target", "set_expect",
             "set_hide_hint", "set_hide_steuerung",
-            "set_hide_chat", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process")
+            "set_hide_chat", "set_hide_benchmark", "set_hide_history", "tt_http", "tt_tcp", "tt_service", "tt_process",
+            "set_sec_links", "set_links_hint", "set_links_empty", "set_links_add", "set_links_family",
+            "set_links_edit", "set_links_url", "set_links_del_c",
+            "set_sec_help", "set_help_hint", "set_help_search", "set_help_empty",
+            "set_help_meaning", "set_help_where", "set_help_what")
     msgs = json.dumps({k: t[k] for k in keys}, ensure_ascii=False).replace("</", "<\\/")
-    # 29.12.: the page is grouped into five collapsible sections (state per section in
+    # 31.12. (3c): help entries for the current language, escaped like msgs.
+    help_json = json.dumps([{k: e[lang][k] for k in ("msg", "meaning", "where", "what")}
+                            for e in MSG_HELP], ensure_ascii=False).replace("</", "<\\/")
+    # 29.12.: the page is grouped into collapsible sections (state per section in
     # localStorage "aib_src_sec"); the message bar stays visible at the bottom while scrolling.
     # Checkboxes and arrows save at once, only the forms with typed values have a save button.
     body = (f'<h1 style="margin-bottom:6px">{t["set_title"]}</h1><p>{t["set_hint"]}</p>'
@@ -10976,6 +11864,10 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             + (f'<h2>{t["set_tile_t"]}</h2><p>{t["set_tile_hint"]}</p>'
                f'<form class="edit" id="tilef"></form>' if local else '')
             + '</details>'
+            + f'<details class="sec" id="sec-links"><summary><h2>{t["set_sec_links"]}</h2></summary>'
+            + f'<p>{t["set_links_hint"]}</p><div id="list-links"></div>'
+            + f'<p id="links-empty" hidden>{t["set_links_empty"]}</p>'
+            + f'<h2>{t["set_links_add"]}</h2><form class="edit" id="linkf"></form></details>'
             + f'<details class="sec" id="sec-updates"><summary><h2>{t["set_sec_updates"]}</h2></summary>'
             + f'<h2>{t["set_upd_t"]}</h2><label class="chk"><input type="checkbox" id="updChk">'
             + f' {t["set_upd_on"]}</label><p>{t["set_upd_hint"]}</p>'
@@ -10985,6 +11877,10 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
             + f'<strong>Commit:</strong> <code>{commit}</code></p></div></details>'
             + f'<details class="sec" id="sec-view"><summary><h2>{t["set_sec_view"]}</h2></summary>'
             + f'<p>{t["set_hide_hint"]}</p><div id="hidebox"></div></details>'
+            + f'<details class="sec" id="sec-help"><summary><h2>{t["set_sec_help"]}</h2></summary>'
+            + f'<p>{t["set_help_hint"]}</p>'
+            + f'<input id="help-q" type="search" placeholder="{t["set_help_search"]}" aria-label="{t["set_help_search"]}" maxlength="60">'
+            + f'<div id="list-help"></div><p id="help-empty" hidden>{t["set_help_empty"]}</p></details>'
             + f'<div class="savebar"><div class="err" id="msg" role="status"></div></div>'
             + f'<a class="btn" href="/">{t["back"]}</a>')
     script = ("var M=" + msgs + ",CS=" + json.dumps(csrf) + ",D=null;"
@@ -11005,7 +11901,7 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "document.getElementById('updBasaltChk').addEventListener('change',async function(){var c=this;"
               "try{var j=await post('/api/updates/toggle',{basalt:c.checked});msg(j.message,j.ok);if(!j.ok)c.checked=!c.checked;}catch(e){c.checked=!c.checked;msg('error');}});"
               "fetch('/api/updates',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){var c=document.getElementById('updChk');if(c)c.checked=!!j.enabled;var b=document.getElementById('updBasaltChk');if(b)b.checked=j.basalt!==false;}).catch(function(){});"
-              "var HT=[['steuerung','set_hide_steuerung'],['chat','set_hide_chat'],['history','set_hide_history']];"
+              "var HT=[['steuerung','set_hide_steuerung'],['chat','set_hide_chat'],['benchmark','set_hide_benchmark'],['history','set_hide_history']];"
               "function renderHide(h){var HB=document.getElementById('hidebox');HB.innerHTML='';"
               "HT.forEach(function(p){var lab=el('label','chk');var cb=el('input');cb.type='checkbox';cb.checked=h.indexOf(p[0])>=0;cb.dataset.tab=p[0];"
               "cb.addEventListener('change',async function(){var hs=[];Array.prototype.forEach.call(HB.querySelectorAll('input'),function(x){if(x.checked)hs.push(x.dataset.tab);});"
@@ -11076,6 +11972,38 @@ def settings_page(lang: str, nonce: str, csrf: str, local: bool) -> str:
               "(function(){var st={};try{st=JSON.parse(localStorage.getItem('aib_src_sec'))||{};}catch(e){}"
               "document.querySelectorAll('details.sec').forEach(function(d){if(Object.prototype.hasOwnProperty.call(st,d.id))d.open=!!st[d.id];"
               "d.addEventListener('toggle',function(){st[d.id]=d.open;try{localStorage.setItem('aib_src_sec',JSON.stringify(st));}catch(e){}});});})();"
+              # 31.12. (3a): Eigene Links - Liste, Anlegen, Bearbeiten, Loeschen, Sortieren
+              "var LL=[];"
+              "function linksRender(){var L=document.getElementById('list-links');L.innerHTML='';LL.forEach(function(s,i){var r=el('div','row');var g=el('div','grow',s.name);g.appendChild(el('small',null,s.url+(s.family?' · '+M.set_links_family:'')));r.appendChild(g);"
+              "var up=el('button',null,'↑');up.type='button';up.title=M.set_up;up.disabled=i===0;up.addEventListener('click',function(){LL.splice(i-1,0,LL.splice(i,1)[0]);linksRender();linksOrder();});"
+              "var dn=el('button',null,'↓');dn.type='button';dn.title=M.set_down;dn.disabled=i===LL.length-1;dn.addEventListener('click',function(){LL.splice(i+1,0,LL.splice(i,1)[0]);linksRender();linksOrder();});"
+              "var ed=el('button',null,'✎');ed.type='button';ed.title=M.set_links_edit;ed.addEventListener('click',function(){linksEdit(s,r);});"
+              "var db=el('button','red',M.set_del);db.type='button';db.addEventListener('click',async function(){if(!confirm(fm(M.set_links_del_c,{n:s.name})))return;try{var j=await post('/api/links',{op:'delete',id:s.id});msg(j.message,j.ok);if(j.ok)linksLoad();}catch(e){msg('error');}});"
+              "r.appendChild(up);r.appendChild(dn);r.appendChild(ed);r.appendChild(db);L.appendChild(r);});document.getElementById('links-empty').hidden=LL.length>0;}"
+              "function linksFields(f,s){var ni=inp(f,'name',M.set_name,s?s.name:'');ni.maxLength=40;var ui=inp(f,'url',M.set_links_url,s?s.url:'','https://');ui.maxLength=500;"
+              "var w=el('label','chk');var c=el('input');c.type='checkbox';c.name='family';c.checked=!!(s&&s.family);w.appendChild(c);w.appendChild(document.createTextNode(' '+M.set_links_family));f.appendChild(w);return c;}"
+              "function linksEdit(s,r){var o=document.getElementById('linkEdit'),same=o&&o.previousSibling===r;if(o)o.remove();if(same)return;var f=el('form','edit');f.appendChild(el('small',null,M.set_links_edit+' · '+s.name));var c=linksFields(f,s);var sb=el('button','green',M.set_save);sb.type='submit';f.appendChild(sb);"
+              "f.addEventListener('submit',async function(ev){ev.preventDefault();var b={op:'edit',id:s.id,family:c.checked,name:f.querySelector('[name=name]').value,url:f.querySelector('[name=url]').value};"
+              "try{var j=await post('/api/links',b);msg(j.message,j.ok);if(j.ok)linksLoad();}catch(e){msg('error');}});"
+              "var d=fold(f);d.id='linkEdit';d.open=true;r.after(d);}"
+              "function renderLinkAdd(){var f=document.getElementById('linkf');if(!f)return;f.innerHTML='';var c=linksFields(f,null);var sb=el('button','green',M.set_add);sb.type='submit';f.appendChild(sb);"
+              "f.onsubmit=async function(ev){ev.preventDefault();var b={op:'add',family:c.checked,name:f.querySelector('[name=name]').value,url:f.querySelector('[name=url]').value};"
+              "try{var j=await post('/api/links',b);msg(j.message,j.ok);if(j.ok)linksLoad();}catch(e){msg('error');}};}"
+              "var LQ=Promise.resolve();function linksOrder(){var o=LL.map(function(x){return x.id;});LQ=LQ.then(function(){return post('/api/links',{op:'order',order:o});}).then(function(j){msg(j.message,j.ok);if(!j.ok)linksLoad();}).catch(function(){msg('error');});}"
+              "function linksLoad(){return fetch('/api/links',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){LL=(j&&j.links)||[];linksRender();});}"
+              "renderLinkAdd();linksLoad();"
+              # 31.12. (3c): Hilfe zu Meldungen - clientseitige Suche, kein Request, kein innerHTML.
+              "var MH=" + help_json + ";"
+              "function helpNorm(s){return s.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').replace(/ß/g,'ss');}"
+              "function helpRender(){var q=helpNorm((document.getElementById('help-q').value||'').trim());"
+              "var L=document.getElementById('list-help');L.innerHTML='';var n=0;"
+              "MH.forEach(function(e){var hay=helpNorm(e.msg+' '+e.meaning+' '+e.where+' '+e.what);"
+              "if(q&&hay.indexOf(q)<0)return;n++;"
+              "var d=el('div','row');var g=el('div','grow');"
+              "g.appendChild(el('strong',null,e.msg));g.appendChild(el('small',null,M.set_help_meaning+' '+e.meaning));"
+              "g.appendChild(el('small',null,M.set_help_where+' '+e.where));g.appendChild(el('small',null,M.set_help_what+' '+e.what));"
+              "d.appendChild(g);L.appendChild(d);});document.getElementById('help-empty').hidden=n>0;}"
+              "document.getElementById('help-q').addEventListener('input',helpRender);helpRender();"
               "load().then(function(j){if(j.restart_needed)msg(M.set_restart,true);});")
     return page_shell(lang, t["set_title"], body, nonce, script, wide=True)
 
@@ -13064,6 +13992,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, metrics(lang))
         elif path == "/api/history":
             self.send_json(200, history_payload())
+        elif path == "/api/historylong":
+            self.send_json(200, long_payload())
         elif path in ("/settings", "/api/sources"):
             if ctx_role(ctx) != "admin":
                 self.send_html(403, T[lang]["only_admin"]) if path == "/settings" else self.send_json(403, {"ok": False})
@@ -13100,6 +14030,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, updates_payload())
         elif path == "/api/speedhistory":
             self.send_json(200, {"items": speed_history()})
+        elif path == "/api/modelcompare":
+            # 31.12. (2a): Modellvergleich-Tabelle; lesen darf jedes Geraet mit Sitzung
+            self.send_json(200, {"items": model_compare_payload()})
+        elif path == "/api/links":
+            # 31.12. (3a): Eigene Links; Familie bekommt nur family=true (Serverfilter)
+            self.send_json(200, {"ok": True, "links": own_links_visible(ctx_role(ctx))})
         elif path == "/api/chat/memory":
             # memory list (admin only; family entries live in the device's localStorage)
             if ctx_role(ctx) != "admin":
@@ -13195,7 +14131,17 @@ class Handler(BaseHTTPRequestHandler):
             if ctx_role(ctx) != "admin":
                 self.send_json(403, {"ok": False})
                 return
-            self.send_json(200, logs_payload())
+            # 31.12. (3b): ?label= liefert nur das gewaehlte, bekannte Protokoll;
+            # ohne Label bleibt es der volle Ueberblick wie bisher.
+            label = (parse_qs(urlsplit(self.path).query).get("label") or [""])[0][:200]
+            if label:
+                it = log_single(label)
+                if it is None:
+                    self.send_json(404, {"ok": False, "message": "not_found"})
+                    return
+                self.send_json(200, {"logs": [it]})
+            else:
+                self.send_json(200, logs_payload())
         elif path in ("/devices", "/api/pending-count"):
             if not ctx["local"]:
                 self.send_html(403, T[lang]["only_local"])
@@ -13382,6 +14328,36 @@ class Handler(BaseHTTPRequestHandler):
             if res.get("dry_run"):
                 res["message"] = tr(res["message"], lang)
             self.send_json(200, res)
+            return
+        if path == "/api/modelcompare/note":
+            # 31.12. (2a): Notiz per Modell; nur Admins schreiben (CSRF ist oben global geprueft)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            res = model_note_set(body)
+            res["message"] = tr(res.get("message", ""), lang)
+            self.send_json(200 if res.get("ok") else 400, res)
+            return
+        if path == "/api/links":
+            # 31.12. (3a): Links verwalten; nur Admins schreiben (CSRF ist oben global geprueft)
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            try:
+                body = json.loads(body_raw or b"{}")
+            except Exception:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            res = own_links_set(body)
+            res["message"] = tr(res.get("message", ""), lang)
+            self.send_json(200 if res.get("ok") else 400, res)
             return
         if path == "/api/chat/send":
             try:

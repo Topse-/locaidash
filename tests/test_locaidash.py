@@ -3,6 +3,7 @@
 """Offline unit tests (standard library only). Nothing is started, stopped or sent:
 platform helpers are replaced with stubs and dry_run is on.
 Run:  python -m unittest discover -s tests -v"""
+import atexit
 import importlib
 import importlib.util
 import inspect
@@ -33,6 +34,7 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 TMP = Path(tempfile.mkdtemp(prefix="locaidash-test-"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)   # large sample files: leave nothing behind
 (TMP / "pw.txt").write_text(secrets.token_urlsafe(24), encoding="utf-8")
 (TMP / "basalt" / "models").mkdir(parents=True)
 CFG = {"port": 8097, "bind": "127.0.0.1", "password_file": str(TMP / "pw.txt"),
@@ -603,6 +605,130 @@ class T(unittest.TestCase):
             L.hist_sample()
         self.assertEqual(len(L.HIST), L.hist_max())
 
+    def test_model_compare_review_fixes(self):
+        """31.12.: old speed tests appear, notes work for them, a failed write never breaks a start."""
+        old = (L.SPEED_FILE.read_bytes() if L.SPEED_FILE.exists() else None,
+               L.MODEL_COMPARE_FILE.read_bytes() if L.MODEL_COMPARE_FILE.exists() else None)
+
+        def restore():
+            for p, raw in zip((L.SPEED_FILE, L.MODEL_COMPARE_FILE), old):
+                p.unlink(missing_ok=True) if raw is None else p.write_bytes(raw)
+        self.addCleanup(restore)
+        L.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        L.MODEL_COMPARE_FILE.unlink(missing_ok=True)
+        L.SPEED_FILE.write_text(json.dumps([
+            {"at": "a", "engine": "Basalt", "model": "Alt-1", "tok_s": 10, "ttft_ms": 5},
+            {"at": "b", "engine": "Basalt", "model": "Alt-1", "tok_s": 20, "ttft_ms": 6, "approx": True}]), encoding="utf-8")
+        row = L.model_compare_payload()[0]
+        self.assertEqual((row["key"], row["tok_s"], row["ttft_ms"], row["approx"]), ("basalt|Alt-1", 20, 6, True))
+        self.assertTrue(L.model_note_set({"key": "basalt|Alt-1", "note": "gut"})["ok"])
+        rows = L.model_compare_payload()
+        self.assertEqual([(r["note"], r["tok_s"]) for r in rows], [("gut", 20)])
+        with unittest.mock.patch.dict(L._ENGINE_START, {"engine": "basalt", "model": "x", "t": 1.0}), \
+                unittest.mock.patch.object(L, "_data_dict_write", side_effect=OSError("voll")):
+            L.engine_load_record("basalt", "Alt-1")
+        html = (Path(L.__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("if (input === null) return;", html)   # cancel keeps the note
+
+    def test_energy_counts_cpu_and_allowance(self):
+        L.LONG.clear()
+        self.addCleanup(L.LONG.clear)
+        self.addCleanup(setattr, L, "POWER_BASE_W", L.POWER_BASE_W)
+        self.addCleanup(L._LONG_PREV.pop, "cpu", None)
+        L._LONG_PREV.pop("cpu", None)
+        base = int(time.time()) // L.LONG_STEP * L.LONG_STEP - 3 * L.LONG_STEP
+        old = [base - L.LONG_STEP, 50, 100, 20, 4000, 30, 50, 100, 20, 5.0, 20]          # stored before this feature
+        L.LONG_FILE.write_text(json.dumps({"rows": [old]}), encoding="utf-8")
+        L.long_load()
+        self.assertEqual(L.LONG[0][9:], [5.0, 20, 0.0, 0.0])
+        self.assertEqual((L.energy_payload()["scope"], L.energy_payload()["full_since"]), ("gpu", None))
+        L.POWER_BASE_W = 0.0
+        L._LONG_PREV["t"] = base - 30
+        #  120 W GPU for 4 x 30 s = 4 Wh; CPU total 100.0 -> 100.5 -> reset -> 7.5
+        for i, cpu in enumerate((100.0, 100.5, 7.0, 7.5)):
+            L.long_add([base + i * 30, 50, 120, 20, 4000, 30], cpu)
+        self.assertAlmostEqual(L.LONG[1][9], 4.0)
+        self.assertAlmostEqual(L.LONG[1][11], 1.0)            # the reset adds nothing
+        self.assertEqual(L.LONG[1][12], 0.0)
+        e = L.energy_payload()
+        self.assertEqual((e["scope"], e["full_since"], e["d7"]), ("cpu", base, 0.01))
+        L.POWER_BASE_W = 60.0
+        L.long_add([base + 120, None, None, None, None, 30], None)                       # no GPU, no CPU value
+        self.assertAlmostEqual(L.LONG[1][12], 0.5)            # 60 W for 30 s
+        L.long_add([base + 120 + 3600, 50, 120, 20, 4000, 30], 900.0)                    # standby: nothing is added
+        self.assertEqual((L.LONG[2][9], L.LONG[2][11], L.LONG[2][12]), (0.0, 0.0, 0.0))
+        self.assertEqual(L.energy_payload()["scope"], "pc")
+
+    def test_long_history_and_energy(self):
+        L.LONG.clear()
+        self.addCleanup(L.LONG.clear)
+        base = int(time.time()) // L.LONG_STEP * L.LONG_STEP - 2 * L.LONG_STEP
+        L._LONG_PREV["t"] = base - 30
+        for i, watt in enumerate((100, 200)):
+            L.long_add([base + i * 30, 50 + i * 10, watt, 20, 4000, 30])
+        self.assertEqual(len(L.LONG), 1)
+        row = L.LONG[0]
+        self.assertEqual((row[1], row[2], row[6], row[7], row[10]), (55, 150, 60, 200, 2))
+        self.assertAlmostEqual(row[9], 300 * 30 / 3600)
+        # a long gap (standby) opens a new row and adds no energy; missing GPU values are fine
+        L.long_add([base + L.LONG_STEP, 50, 300, 20, 4000, 30])
+        L.long_add([base + L.LONG_STEP + 30, None, None, None, None, 40])
+        self.assertEqual((len(L.LONG), L.LONG[1][9], L.LONG[1][2], L.LONG[1][5]), (2, 0.0, 300, 35))
+        L.long_save()
+        L.LONG.clear()
+        L.long_load()
+        self.assertEqual(len(L.LONG), 2)
+        e = L.energy_payload()
+        self.assertEqual((e["d7"], e["since"], e["price_ct"]), (0.003, base, None))
+        self.assertEqual(len(L.long_payload()["samples"][0]), 13)
+        L.LONG_FILE.write_text('{"rows": [1, ["x"], null]}', encoding="utf-8")
+        L.long_load()
+        self.assertEqual(L.LONG, [])
+
+    def test_limit_alerts(self):
+        L._ALERTS.clear()
+        self.addCleanup(L._ALERTS.clear)
+
+        def m(ram, temp=50):
+            return {"gpu": {"ok": True, "temp_c": temp, "used_mib": 4000, "total_mib": 16000}, "ram": {"pct": ram}}
+        L.alerts_check(m(95), 1000)
+        self.assertEqual(L.alerts_payload(), [])             # not long enough yet
+        L.alerts_check(m(95), 1000 + L.ALERT_HOLD_S)
+        self.assertEqual(L.alerts_payload(), [{"key": "ram", "value": 95, "limit": 92}])
+        L.alerts_check(m(90), 1100)
+        self.assertEqual(len(L.alerts_payload()), 1)         # just below the limit: stays
+        L.alerts_check(m(80), 1130)
+        self.assertEqual(L.alerts_payload(), [])
+        L.alerts_check({"gpu": {"ok": False}, "ram": {}}, 1200)
+        self.assertEqual(L.alerts_payload(), [])
+        with unittest.mock.patch.dict(L.ALERT_LIMITS, {"ram": 0}):
+            L.alerts_check(m(99), 2000)
+            L.alerts_check(m(99), 3000)
+            self.assertEqual(L.alerts_payload(), [])         # 0 = off
+
+    def test_service_outages(self):
+        for d in (L.OUTAGES, L._OUTAGE_PREV, L._SERVICE_ACT):
+            d.clear()
+            self.addCleanup(d.clear)
+        t0 = time.time()
+        on, off = {3000: [], 8888: []}, {8888: []}
+        L.outages_check(off, t0)                             # first look: off is no outage
+        L.outages_check(on, t0 + 60)
+        L.outages_check({}, t0 + 90)                         # failed query is ignored
+        self.assertEqual(L.OUTAGES, [])
+        L.outages_check(off, t0 + 120)
+        self.assertEqual([(e["id"], e["up"], e["dash"]) for e in L.OUTAGES], [("owui", None, False)])
+        L.outages_check(on, t0 + 300)
+        self.assertEqual(L.OUTAGES[0]["up"], int(t0 + 300))
+        L.service_act_mark("owui_stop")
+        L.outages_check(off, t0 + 60)
+        self.assertTrue(L.OUTAGES[1]["dash"])
+        L.outages_load()                                     # restart while the service is off
+        self.assertEqual(len(L.OUTAGES), 2)
+        L.outages_check(on, t0 + 400)
+        self.assertEqual(L.OUTAGES[1]["up"], -1)             # came back unseen: end unknown
+        self.assertEqual(L.history_payload()["outages"][0]["id"], "owui")
+
     def test_speed_history(self):
         for i in range(L.SPEED_KEEP + 3):
             L.speed_record({"at": "x", "engine": "Basalt", "model": "m", "tok_s": i, "tokens": 10, "ttft_ms": 5})
@@ -710,9 +836,10 @@ class T(unittest.TestCase):
         try:
             L.basalt_config_files = lambda: [cfg]
             s = L.basalt_model_settings("a.basalt")
-            self.assertEqual([x["key"] for x in s], ["vision", "max-context", "max-running", "reasoning-effort", "kv", "spec"])
-            self.assertEqual([x["apply"] for x in s], [True, True, True, True, False, False])
+            self.assertEqual([x["key"] for x in s], ["vision", "max-context", "max-running", "reasoning-effort", "idle-unload", "kv", "spec"])
+            self.assertEqual([x["apply"] for x in s], [True, True, True, True, True, False, False])
             self.assertEqual((s[3]["current"], s[3]["options"]), ("not_set", ["none", "low", "high", "max"]))
+            self.assertEqual((s[4]["current"], s[4]["options"]), ("off", [900, 1800, 3600, 7200]))
         finally:
             L.basalt_config_files = old
         ss = L.strata_model_settings({"id": "x", "family": "qwen", "model": "q2_0", "context": "128k"},
@@ -771,6 +898,51 @@ class T(unittest.TestCase):
         self.assertTrue(L.act_basalt_reset("Mistral-5-x.basalt")["ok"])      # was not set -> key is gone again
         self.assertNotIn(key, entries()[0])
         self.assertEqual(entries()[1][key], "none")
+
+    def test_basalt_idle_unload(self):
+        """31.12.: "Bei Inaktivitaet entladen" writes idle-unload in seconds; "off" removes
+        the key; a value outside the choices stays visible and survives other changes."""
+        cfg = TMP / "basalt_idle.json"
+        cfg.write_text(json.dumps({"models": [{"model": "models/i.basalt", "idle-unload": 1200,
+                                               "max-context": 32768},
+                                              {"model": "models/j.basalt"}]}), encoding="utf-8")
+        saved = (L.basalt_config_files, L.BASALT_ORIG_FILE, L.DRY_RUN)
+        self.addCleanup(lambda: (setattr(L, "basalt_config_files", saved[0]),
+                                 setattr(L, "BASALT_ORIG_FILE", saved[1]), setattr(L, "DRY_RUN", saved[2])))
+        L.basalt_config_files = lambda: [cfg]
+        L.BASALT_ORIG_FILE = TMP / "basalt-original-idle.json"
+        L.DRY_RUN = False
+        entries = lambda: json.loads(cfg.read_text(encoding="utf-8"))["models"]
+        key = "idle-unload"
+        html = (Path(L.__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('return nf(n / 60, n % 60 ? 1 : 0) + " min";', html)   # seconds are shown as minutes
+        # an unlisted existing value is shown as the current value, not offered as a choice
+        s = {x["key"]: x for x in L.basalt_model_settings("i.basalt")}[key]
+        self.assertEqual((s["current"], s["options"]), (1200, ["off", 900, 1800, 3600, 7200]))
+        # invalid values are rejected with a translated message and the file stays unchanged
+        for bad in (True, "x", "", 0, 1200, 900.0, None, ["off"], -900):
+            r = L.apply_basalt_config_changes("i.basalt", {key: bad})
+            self.assertFalse(r["ok"], bad)
+            self.assertEqual(L.tr(r["message"], "en"), "idle-unload must be off, 900, 1800, 3600 or 7200.")
+        self.assertEqual(entries()[0][key], 1200)
+        # each choice writes the right value; "off" removes the key again
+        for v in L.BASALT_IDLE_UNLOAD:
+            self.assertTrue(L.apply_basalt_config_changes("i.basalt", {key: v})["ok"])
+            self.assertEqual(entries()[0][key], v)
+        self.assertTrue(L.apply_basalt_config_changes("i.basalt", {key: "off"})["ok"])
+        self.assertNotIn(key, entries()[0])
+        # other keys and other model entries stay untouched
+        self.assertEqual(entries()[0]["max-context"], 32768)
+        self.assertNotIn(key, entries()[1])
+        # not set means off, and "off" is not offered again then
+        s = {x["key"]: x for x in L.basalt_model_settings("j.basalt")}[key]
+        self.assertEqual((s["current"], s["options"]), ("off", [900, 1800, 3600, 7200]))
+        # reset restores "was not set" (j) and the previous number 1200 (i, first value wins)
+        self.assertTrue(L.apply_basalt_config_changes("j.basalt", {key: 1800})["ok"])
+        self.assertTrue(L.act_basalt_reset("j.basalt")["ok"])
+        self.assertNotIn(key, entries()[1])
+        self.assertTrue(L.act_basalt_reset("i.basalt")["ok"])
+        self.assertEqual(entries()[0][key], 1200)
 
     def test_basalt_originals_and_reset(self):
         cfg = TMP / "basalt_reset.json"
@@ -1682,13 +1854,16 @@ console.log("ok");
             # Sperre-Anzeige lebt seit 16.12. unter Engines (nicht admin-only); lastAction entfaellt
             self.assertIn('id="lockBar"', html)
             self.assertNotIn('id="lockBar" data-admin', html)
+            self.assertIn('<details class="lock" id="lockBar" hidden><summary>', html)   # foldable, closed at first
 
-    def test_home_uses_three_tabs(self):
-        """19.12. layout: three tabs (Steuerung, Chat, Verlauf+Protokoll) next to the left
+    def test_home_uses_four_tabs(self):
+        """19.12./31.12. layout: tabs (Steuerung, Chat, Benchmark, Verlauf+Protokoll) next to the left
         rail. Engines + Dienste merged into "steuerung"; the system block lives in the rail."""
         html = L.main_page("n", "csrf", True, "127.0.0.1", "admin")
         self.assertIn('class="tabs"', html)
-        for tab in ("steuerung", "chat", "history"):
+        self.assertEqual(L.UI_TABS, ("steuerung", "chat", "benchmark", "history"))
+        self.assertIn("const TABS = " + json.dumps(list(L.UI_TABS)) + ";", html)   # same list on both sides
+        for tab in L.UI_TABS:
             self.assertIn('data-tab="%s"' % tab, html, tab)
             self.assertIn('id="pane-%s"' % tab, html, tab)
         # the old four-tab names are gone from the tab row
@@ -1705,6 +1880,12 @@ console.log("ok");
         # Protokoll box lives inside the merged history pane
         hist = html[html.index('id="pane-history"'):html.index('id="foot"')]
         self.assertIn('id="logBox" data-admin="1"', hist)
+        # 31.12.: speed test and model comparison live on their own tab
+        bench = html[html.index('id="pane-benchmark"'):html.index('id="pane-history"')]
+        for x in ("gSpeed", "speedKind", "speedBtn", "spList", "mcBody"):
+            self.assertIn('id="%s"' % x, bench, x)
+            self.assertEqual(html.count('id="%s"' % x), 1, x)
+        self.assertIn('id="outList"', hist)
         # 19.12.: certificate download moved into the gear menu (Topse),
         # as a plain menu item under "Geräte"
         self.assertNotIn('id="caDl"', hist)
@@ -4808,6 +4989,541 @@ class EngineStartHttp(unittest.TestCase):
         self.assertEqual(st, 200)
         self.assertEqual(data["engine_start"], {"engine": "", "model": "", "elapsed": 0})
         self.assertNotIn("engine_start", L._ST["data"])
+
+
+class ModelCompare(unittest.TestCase):
+    """31.12. (2a): Modellvergleich. Letzter Speed-Test pro Modell, Ladezeit nur bei echtem
+    Start-Erfolg, Notiz-Validierung, kaputte/fehlende Datei -> leer. Alles offline, eigene
+    Dateien in einem Test-Ordner."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._saved = {n: getattr(L, n) for n in ("MODEL_COMPARE_FILE", "SPEED_FILE",
+                                                 "basalt_models_cached", "strata_models_all")}
+        cls.dir = TMP / "modelcompare-test"
+        cls.dir.mkdir(exist_ok=True)
+        L.MODEL_COMPARE_FILE = cls.dir / "model-compare.json"
+        L.SPEED_FILE = cls.dir / "speedtests.json"
+        L.basalt_models_cached = lambda: []      # keine VRAM-Schaetzung in diesen Tests
+        L.strata_models_all = lambda: []
+
+    @classmethod
+    def tearDownClass(cls):
+        for n, v in cls._saved.items():
+            setattr(L, n, v)
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def setUp(self):
+        for f in (L.MODEL_COMPARE_FILE, L.SPEED_FILE):
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+    def test_missing_or_broken_file_is_empty(self):
+        self.assertEqual(L.compare_load(), {})                       # fehlt: leer
+        L.MODEL_COMPARE_FILE.write_text("{kein json", encoding="utf-8")
+        self.assertEqual(L.compare_load(), {})                       # kaputt: leer
+        L.compare_update("basalt|m", tok_s=1)                        # Schreiben trotz Kaputt klappt
+        self.assertEqual(L.compare_load()["basalt|m"]["tok_s"], 1)
+
+    def test_speed_record_keeps_latest_per_model(self):
+        L.speed_record({"at": "1", "engine": "Basalt", "model": "m", "tok_s": 10, "tokens": 5, "ttft_ms": 100})
+        L.speed_record({"at": "2", "engine": "basalt", "model": "m", "tok_s": 20, "tokens": 5,
+                        "ttft_ms": 90, "approx": True})
+        row = L.model_compare_payload()[0]
+        self.assertEqual((row["key"], row["engine"], row["model"]), ("basalt|m", "basalt", "m"))
+        self.assertEqual(row["tok_s"], 20)                           # nur der neueste Wert
+        self.assertEqual(row["ttft_ms"], 90)
+        self.assertTrue(row["approx"])
+        self.assertEqual(row["at"], "2")
+        self.assertEqual(len(L.model_compare_payload()), 1)          # eine Zeile pro Modell
+
+    def test_payload_fills_gaps_from_speed_history(self):
+        # Ein Eintrag mit Notiz, aber ohne Speed-Werte: tok_s/ttft kommen aus der Historie
+        L.compare_update("strata|q4", note="test")
+        L.speed_record({"at": "9", "engine": "Strata", "model": "q4", "tok_s": 7, "tokens": 3, "ttft_ms": 55})
+        row = next(r for r in L.model_compare_payload() if r["key"] == "strata|q4")
+        self.assertEqual((row["tok_s"], row["ttft_ms"], row["note"]), (7, 55, "test"))
+
+    def test_load_time_only_after_successful_start(self):
+        L.engine_load_record("basalt", "m")                          # ausserhalb: nichts
+        self.assertEqual(L.compare_load(), {})
+        with L.engine_starting("strata", "q4"):
+            L.engine_load_record("basalt", "m")                      # falsche Engine: nichts
+        self.assertEqual(L.compare_load(), {})
+        with L.engine_starting("basalt", "m.basalt"):                # echter Erfolgszweig
+            time.sleep(0.01)
+            L.engine_load_record("basalt", "m.basalt")
+        e = L.compare_load()["basalt|m.basalt"]
+        self.assertGreaterEqual(e["load_s"], 0)
+        self.assertNotIn("at", e)   # "at" is the time of the speed test, not of the start
+        with L.engine_starting("basalt", "m.basalt"):                # zweiter Start aktualisiert
+            L.engine_load_record("basalt", "m.basalt")
+        self.assertIn("load_s", L.compare_load()["basalt|m.basalt"])
+
+    def test_note_validation(self):
+        L.compare_update("basalt|m", tok_s=1)
+        r = L.model_note_set({"key": "basalt|m", "note": "  gut \n schnell  "})
+        self.assertTrue(r["ok"])
+        self.assertEqual(L.compare_load()["basalt|m"]["note"], "gut schnell")   # getrimmt, \n -> Leerzeichen
+        r = L.model_note_set({"key": "basalt|m", "note": ""})
+        self.assertTrue(r["ok"])                                      # leer entfernt die Notiz
+        self.assertNotIn("note", L.compare_load()["basalt|m"])
+        r = L.model_note_set({"key": "basalt|x", "note": "hi"})       # unbekanntes Modell
+        self.assertFalse(r["ok"])
+        r = L.model_note_set({"key": "basalt|m", "note": "x" * 201})  # zu lang
+        self.assertFalse(r["ok"])
+        self.assertIn("200", r["message"])
+        r = L.model_note_set({"key": 5, "note": "x"})                 # falscher Typ
+        self.assertFalse(r["ok"])
+
+
+class ModelCompareHttp(unittest.TestCase):
+    """31.12. (2a) HTTP: GET /api/modelcompare fuer jedes Geraet mit Sitzung;
+    POST /api/modelcompare/note nur fuer Admins (Familie bekommt 403)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import ipaddress
+        cls._saved = {n: getattr(L, n) for n in ("MODEL_COMPARE_FILE", "SPEED_FILE",
+                                                 "basalt_models_cached", "strata_models_all")}
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(ipaddress.ip_network("192.168.0.0/16"))
+        cls._own = L.own_ips
+        L.own_ips = lambda: {"192.168.1.10"}
+        cls.dir = TMP / "modelcompare-http"
+        cls.dir.mkdir(exist_ok=True)
+        L.MODEL_COMPARE_FILE = cls.dir / "model-compare.json"
+        L.SPEED_FILE = cls.dir / "speedtests.json"
+        L.basalt_models_cached = lambda: []
+        L.strata_models_all = lambda: []
+
+        class H(L.Handler):
+            def log_message(self, *a):
+                pass
+
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        cls.th = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.th.start()
+        cls.host = f"127.0.0.1:{cls.port}"
+        cls._devs = L.devices_load()                                 # Geraeteliste wiederherstellen
+        L.compare_update("basalt|m", tok_s=5, at="x")
+        cls.tok, _s = L.session_new(True, None)                      # Admin-Sitzung (lokal)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        for n, v in cls._saved.items():
+            setattr(L, n, v)
+        L.ALLOWED_NETS[:] = cls._nets
+        L.own_ips = cls._own
+        L.devices_save(cls._devs)
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def _req(self, method, path, body=None, headers=None, ip="127.0.0.1"):
+        h = {"Host": self.host, "X-Test-Client-IP": ip}
+        h.update(headers or {})
+        c = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        return r.status, data
+
+    def test_admin_gets_table(self):
+        st, data = self._req("GET", "/api/modelcompare",
+                             headers={"Cookie": f"{L.COOKIE_SESSION}={self.tok}"})
+        self.assertEqual(st, 200, data)
+        items = json.loads(data)["items"]
+        self.assertEqual([r["key"] for r in items], ["basalt|m"])
+        self.assertEqual(items[0]["tok_s"], 5)
+
+    def test_admin_saves_note(self):
+        h = {"Content-Type": "application/json", "X-CSRF-Token":
+             L.SESSIONS[self.tok]["csrf"], "Cookie": f"{L.COOKIE_SESSION}={self.tok}"}
+        st, data = self._req("POST", "/api/modelcompare/note",
+                             json.dumps({"key": "basalt|m", "note": "schnell"}).encode(), h)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(json.loads(data)["ok"])
+        self.assertEqual(L.compare_load()["basalt|m"]["note"], "schnell")
+        st, data = self._req("POST", "/api/modelcompare/note",
+                             json.dumps({"key": "basalt|fehlend", "note": "x"}).encode(), h)
+        self.assertEqual(st, 400, data)                              # unbekanntes Modell -> 400
+        self.assertFalse(json.loads(data)["ok"])
+
+    def test_family_cannot_write_note(self):
+        tok = secrets.token_urlsafe(32)
+        dev_id = secrets.token_hex(6)
+        L.devices_save({"devices": [{"id": dev_id, "label": "Tablet", "hash": L._sha(tok),
+                                     "created": "x", "created_ip": "192.168.1.20", "last_seen": "",
+                                     "last_seen_ts": 0, "last_ip": "192.168.1.20", "role": "family"}]})
+        sess, s = L.session_new(False, dev_id)
+        h = {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+             "Cookie": f"aib_device={tok}; aib_session={sess}"}
+        st, data = self._req("POST", "/api/modelcompare/note",
+                             json.dumps({"key": "basalt|m", "note": "hack"}).encode(), h,
+                             ip="192.168.1.20")
+        self.assertEqual(st, 403, data)
+        self.assertFalse(json.loads(data)["ok"])
+        self.assertNotEqual(L.compare_load()["basalt|m"].get("note"), "hack")   # nichts geschrieben
+
+
+class OwnLinks(unittest.TestCase):
+    """31.12. (3a): Eigene Links. URL-Validierung, anlegen/aendern/loeschen/sortieren,
+    Familienfilter, Maximalzahl, kaputte Datei -> leer. Alles offline in einem Test-Ordner."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls._saved = L.OWN_LINKS_FILE
+        cls.dir = TMP / "ownlinks-test"
+        cls.dir.mkdir(exist_ok=True)
+        L.OWN_LINKS_FILE = cls.dir / "links.json"
+
+    @classmethod
+    def tearDownClass(cls):
+        L.OWN_LINKS_FILE = cls._saved
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def setUp(self):
+        try:
+            L.OWN_LINKS_FILE.unlink()
+        except OSError:
+            pass
+
+    def test_url_validation(self):
+        ok = L.own_links_url_ok
+        self.assertTrue(ok("https://example.com/"))
+        self.assertTrue(ok("http://127.0.0.1:3000/pfad?a=1#x"))
+        self.assertTrue(ok("http://localhost/"))
+        self.assertTrue(ok("https://[::1]:8080/x"))
+        self.assertFalse(ok("https://[::1]:abc/x"))                 # ungueltiger Port hinter IPv6
+        self.assertFalse(ok("https://[::1/x"))                      # Klammer nicht geschlossen
+        self.assertFalse(ok("ftp://example.com/"))                   # falsches Schema
+        self.assertFalse(ok("javascript:alert(1)"))
+        self.assertFalse(ok("example.com"))                          # kein Schema
+        self.assertFalse(ok("https://"))                             # kein Host
+        self.assertFalse(ok("https:///pfad"))                        # kein Host
+        self.assertFalse(ok("https://user:pass@example.com/"))       # Benutzerdaten
+        self.assertFalse(ok("https://exa mple.com/"))                # Leerzeichen
+        self.assertFalse(ok("https://example.com/\tx"))              # Tab
+        self.assertFalse(ok("https://example.com/\x00"))             # Steuerzeichen
+        self.assertFalse(ok("https://ex\\ample.com/"))               # Backslash
+        self.assertFalse(ok("https://example.com" + "/x" * 300))     # mehr als 500 Zeichen
+        self.assertFalse(ok("https://-example.com/"))                # Host beginnt mit -
+        self.assertFalse(ok(None))
+        self.assertFalse(ok(5))
+
+    def test_add_edit_delete_order(self):
+        r = L.own_links_set({"op": "add", "name": " Wiki ", "url": " https://wiki.example/ "})
+        self.assertTrue(r["ok"], r)
+        rows = L.own_links_load()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["name"], "Wiki")                    # getrimmt
+        self.assertEqual(rows[0]["url"], "https://wiki.example/")
+        self.assertFalse(rows[0]["family"])                          # neu ist family aus
+        self.assertTrue(rows[0]["id"])
+        self.assertEqual(L.own_links_visible("family"), [])          # Familie sieht nichts
+        r = L.own_links_set({"op": "edit", "id": rows[0]["id"], "name": "Wiki",
+                             "url": "https://wiki.example/", "family": True})
+        self.assertTrue(r["ok"], r)
+        self.assertTrue(L.own_links_load()[0]["family"])
+        self.assertEqual(len(L.own_links_visible("family")), 1)
+        before = L.OWN_LINKS_FILE.read_text(encoding="utf-8")
+        r = L.own_links_set({"op": "edit", "id": rows[0]["id"], "name": "Wiki",
+                             "url": "https://wiki.example/", "family": True})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(L.OWN_LINKS_FILE.read_text(encoding="utf-8"), before)   # unveraendert: nichts geschrieben
+        L.own_links_set({"op": "add", "name": "B", "url": "https://b.example/"})
+        L.own_links_set({"op": "add", "name": "C", "url": "https://c.example/"})
+        ids = [x["id"] for x in L.own_links_load()]
+        r = L.own_links_set({"op": "order", "order": list(reversed(ids))})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual([x["id"] for x in L.own_links_load()], list(reversed(ids)))
+        self.assertFalse(L.own_links_set({"op": "order", "order": ids[:2]})["ok"])   # unvollstaendig
+        self.assertFalse(L.own_links_set({"op": "order", "order": [1, None, {}]})["ok"])   # falsche Typen
+        self.assertTrue(L.own_links_set({"op": "delete", "id": ids[0]})["ok"])
+        self.assertFalse(L.own_links_set({"op": "delete", "id": "gibtsnicht"})["ok"])
+        self.assertEqual(len(L.own_links_load()), 2)
+
+    def test_add_validation_and_limit(self):
+        self.assertFalse(L.own_links_set({"op": "add", "name": "", "url": "https://a.example/"})["ok"])
+        self.assertFalse(L.own_links_set({"op": "add", "name": "x" * 41, "url": "https://a.example/"})["ok"])
+        self.assertFalse(L.own_links_set({"op": "add", "name": "A", "url": "javascript:alert(1)"})["ok"])
+        self.assertFalse(L.own_links_set({"op": "add", "name": "A", "url": "https://a.example/", "family": "ja"})["ok"])
+        self.assertFalse(L.own_links_set({"op": "add", "name": 5, "url": "https://a.example/"})["ok"])
+        self.assertFalse(L.own_links_set({"op": "waschbrett"} )["ok"])
+        self.assertEqual(L.own_links_load(), [])                     # Fehler schreiben nichts
+        for i in range(L.OWN_LINKS_MAX):
+            self.assertTrue(L.own_links_set({"op": "add", "name": f"L{i}", "url": f"https://l{i}.example/"})["ok"])
+        self.assertFalse(L.own_links_set({"op": "add", "name": "Zuviel", "url": "https://z.example/"})["ok"])
+        self.assertEqual(len(L.own_links_load()), L.OWN_LINKS_MAX)
+
+    def test_broken_file_is_empty(self):
+        L.OWN_LINKS_FILE.write_text("{kaputt", encoding="utf-8")
+        self.assertEqual(L.own_links_load(), [])
+        self.assertEqual(L.own_links_visible("admin"), [])
+        self.assertFalse(L.own_links_set({"op": "add", "name": "A", "url": "https://a.example/"})["ok"])
+        self.assertEqual(L.OWN_LINKS_FILE.read_text(encoding="utf-8"), "{kaputt")   # never overwritten
+
+    def test_hand_edited_bad_address_is_not_sent(self):
+        L.OWN_LINKS_FILE.write_text(json.dumps({"links": [
+            {"id": "a", "name": "A", "url": "javascript:alert(1)", "family": True}]}), encoding="utf-8")
+        self.assertEqual(L.own_links_visible("admin"), [])
+        self.assertEqual(L.own_links_visible("family"), [])
+
+    def test_failed_write_is_reported(self):
+        def fail(*_a):
+            raise OSError("disk full")
+        saved, L._data_dict_write = L._data_dict_write, fail
+        self.addCleanup(setattr, L, "_data_dict_write", saved)
+        self.assertFalse(L.own_links_set({"op": "add", "name": "A", "url": "https://a.example/"})["ok"])
+
+    def test_sources_page_uses_link_texts(self):
+        page = L.settings_page("de", "n", "c", False)
+        self.assertIn("Link „{n}“ entfernen?", page)
+        self.assertIn("Auch für Familie sichtbar", page)
+        self.assertIn("M.set_links_del_c", page)
+
+
+class OwnLinksHttp(unittest.TestCase):
+    """31.12. (3a) HTTP: GET /api/links liefert Admins alles, Familie nur family=true;
+    POST /api/links nur fuer Admins (Familie bekommt 403, nichts geschrieben)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import ipaddress
+        cls._saved = dict(OWN_LINKS_FILE=L.OWN_LINKS_FILE)
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(ipaddress.ip_network("192.168.0.0/16"))
+        cls._own = L.own_ips
+        L.own_ips = lambda: {"192.168.1.10"}
+        cls.dir = TMP / "ownlinks-http"
+        cls.dir.mkdir(exist_ok=True)
+        L.OWN_LINKS_FILE = cls.dir / "links.json"
+
+        class H(L.Handler):
+            def log_message(self, *a):
+                pass
+
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        cls.th = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.th.start()
+        cls.host = f"127.0.0.1:{cls.port}"
+        cls._devs = L.devices_load()                                 # Geraeteliste wiederherstellen
+        L.own_links_set({"op": "add", "name": "Oeffentlich", "url": "https://open.example/"})
+        L.own_links_set({"op": "add", "name": "Familie", "url": "https://fam.example/", "family": True})
+        cls.tok, _s = L.session_new(True, None)                      # Admin-Sitzung (lokal)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        for n, v in cls._saved.items():
+            setattr(L, n, v)
+        L.ALLOWED_NETS[:] = cls._nets
+        L.own_ips = cls._own
+        L.devices_save(cls._devs)
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def _req(self, method, path, body=None, headers=None, ip="127.0.0.1"):
+        h = {"Host": self.host, "X-Test-Client-IP": ip}
+        h.update(headers or {})
+        c = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        return r.status, data
+
+    def _family(self):
+        tok = secrets.token_urlsafe(32)
+        dev_id = secrets.token_hex(6)
+        L.devices_save({"devices": [{"id": dev_id, "label": "Tablet", "hash": L._sha(tok),
+                                     "created": "x", "created_ip": "192.168.1.20", "last_seen": "",
+                                     "last_seen_ts": 0, "last_ip": "192.168.1.20", "role": "family"}]})
+        sess, s = L.session_new(False, dev_id)
+        return sess, tok, s
+
+    def test_admin_gets_all(self):
+        st, data = self._req("GET", "/api/links",
+                             headers={"Cookie": f"{L.COOKIE_SESSION}={self.tok}"})
+        self.assertEqual(st, 200, data)
+        self.assertEqual([x["name"] for x in json.loads(data)["links"]], ["Oeffentlich", "Familie"])
+
+    def test_family_gets_only_family_links(self):
+        sess, tok, s = self._family()
+        st, data = self._req("GET", "/api/links", ip="192.168.1.20",
+                             headers={"Cookie": f"aib_device={tok}; {L.COOKIE_SESSION}={sess}"})
+        self.assertEqual(st, 200, data)
+        self.assertEqual([x["name"] for x in json.loads(data)["links"]], ["Familie"])
+
+    def test_admin_writes_and_validation(self):
+        h = {"Content-Type": "application/json", "X-CSRF-Token":
+             L.SESSIONS[self.tok]["csrf"], "Cookie": f"{L.COOKIE_SESSION}={self.tok}"}
+        st, data = self._req("POST", "/api/links",
+                             json.dumps({"op": "add", "name": "Neu", "url": "https://neu.example/"}).encode(), h)
+        self.assertEqual(st, 200, data)
+        self.assertTrue(json.loads(data)["ok"])
+        st, data = self._req("POST", "/api/links",
+                             json.dumps({"op": "add", "name": "Schlecht", "url": "ftp://x.example/"}).encode(), h)
+        self.assertEqual(st, 400, data)
+        self.assertFalse(json.loads(data)["ok"])
+        self.assertNotIn("Schlecht", [x["name"] for x in L.own_links_load()])
+
+    def test_family_cannot_write(self):
+        sess, tok, s = self._family()
+        h = {"Content-Type": "application/json", "X-CSRF-Token": s["csrf"],
+             "Cookie": f"aib_device={tok}; {L.COOKIE_SESSION}={sess}"}
+        st, data = self._req("POST", "/api/links",
+                             json.dumps({"op": "add", "name": "Hack", "url": "https://hack.example/"}).encode(), h,
+                             ip="192.168.1.20")
+        self.assertEqual(st, 403, data)
+        self.assertNotIn("Hack", [x["name"] for x in L.own_links_load()])
+
+
+class LiveLogsHttp(unittest.TestCase):
+    """31.12. (3b) HTTP: GET /api/logs?label=... liefert nur das gewaehlte, bekannte
+    Protokoll (nur Admin, Maskierung bleibt); unbekannte Labels und fehlende Dateien:
+    404; ohne Label wie bisher die volle Liste; die anderen Dateien werden nicht gelesen."""
+
+    @classmethod
+    def setUpClass(cls):
+        import ipaddress
+        cls._saved = {n: getattr(L, n) for n in
+                      ("ACTION_LOG", "BASALT_ROOT", "OWUI_DIR", "TOOLS", "STRATA_LOG_DIR")}
+        cls._nets = list(L.ALLOWED_NETS)
+        L.ALLOWED_NETS.append(ipaddress.ip_network("192.168.0.0/16"))
+        cls._own = L.own_ips
+        L.own_ips = lambda: {"192.168.1.10"}
+        cls.dir = TMP / "livelogs-http"
+        shutil.rmtree(cls.dir, ignore_errors=True)
+        cls.dir.mkdir()
+        L.ACTION_LOG = cls.dir / "action.log"
+        L.BASALT_ROOT = cls.dir / "basalt"
+        L.OWUI_DIR = cls.dir / "owui"
+        L.TOOLS = cls.dir / "tools"
+        L.STRATA_LOG_DIR = cls.dir / "strata-logs"
+        for d in (L.BASALT_ROOT, L.TOOLS, L.STRATA_LOG_DIR):
+            d.mkdir()
+        L.ACTION_LOG.write_text("api_key=GEHEIM123\nzeile zwei\n", encoding="utf-8")
+        (L.BASALT_ROOT / "basalt-server.log").write_text("basalt-zeile\n", encoding="utf-8")
+        (L.STRATA_LOG_DIR / "strata.log").write_text("strata-zeile\n", encoding="utf-8")
+
+        class H(L.Handler):
+            def log_message(self, *a):
+                pass
+
+            def client_ip(self):
+                return (self.headers.get("X-Test-Client-IP") or super().client_ip()).strip()
+
+        cls.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        cls.srv.daemon_threads = True
+        cls.port = cls.srv.server_address[1]
+        cls.th = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.th.start()
+        cls.host = f"127.0.0.1:{cls.port}"
+        cls._devs = L.devices_load()                                 # Geraeteliste wiederherstellen
+        cls.tok, _s = L.session_new(True, None)                      # Admin-Sitzung (lokal)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        for n, v in cls._saved.items():
+            setattr(L, n, v)
+        L.ALLOWED_NETS[:] = cls._nets
+        L.own_ips = cls._own
+        L.devices_save(cls._devs)
+        shutil.rmtree(cls.dir, ignore_errors=True)
+
+    def _req(self, path, headers=None, ip="127.0.0.1"):
+        h = {"Host": self.host, "X-Test-Client-IP": ip}
+        h.update(headers or {})
+        c = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", path, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        return r.status, data
+
+    def _admin(self):
+        return {"Cookie": f"{L.COOKIE_SESSION}={self.tok}"}
+
+    def _family(self):
+        tok = secrets.token_urlsafe(32)
+        dev_id = secrets.token_hex(6)
+        L.devices_save({"devices": [{"id": dev_id, "label": "Tablet", "hash": L._sha(tok),
+                                     "created": "x", "created_ip": "192.168.1.20", "last_seen": "",
+                                     "last_seen_ts": 0, "last_ip": "192.168.1.20", "role": "family"}]})
+        sess, s = L.session_new(False, dev_id)
+        return sess, tok
+
+    def test_single_known_label(self):
+        st, data = self._req("/api/logs?label=locAIdash", self._admin())
+        self.assertEqual(st, 200, data)
+        self.assertEqual([x["label"] for x in json.loads(data)["logs"]], ["locAIdash"])
+        st, data = self._req("/api/logs?label=Strata", self._admin())
+        self.assertEqual(st, 200, data)
+        self.assertEqual([x["label"] for x in json.loads(data)["logs"]], ["Strata"])
+        self.assertIn("strata-zeile", json.loads(data)["logs"][0]["lines"])
+
+    def test_unknown_label_returns_404(self):
+        for label in ("Nope", "..%2F..%2Fetc%2Fpasswd", "locAIdash/extra", "x" * 300):
+            st, data = self._req("/api/logs?label=" + label, self._admin())
+            self.assertEqual(st, 404, (label, data))
+            self.assertFalse(json.loads(data)["ok"])
+
+    def test_known_label_without_file_returns_404(self):
+        # "Open WebUI" ist ein bekanntes Label, aber es gibt keine Log-Datei: 404, kein Lesefehler
+        st, data = self._req("/api/logs?label=Open%20WebUI", self._admin())
+        self.assertEqual(st, 404, data)
+
+    def test_no_label_returns_full_list(self):
+        st, data = self._req("/api/logs", self._admin())
+        self.assertEqual(st, 200, data)
+        labels = [x["label"] for x in json.loads(data)["logs"]]
+        for want in ("locAIdash", "Basalt (Server)", "Strata"):
+            self.assertIn(want, labels)
+
+    def test_masking_still_applied(self):
+        st, data = self._req("/api/logs?label=locAIdash", self._admin())
+        self.assertEqual(st, 200, data)
+        self.assertNotIn("GEHEIM123", data.decode())
+        self.assertIn("***", data.decode())
+        st, data = self._req("/api/logs", self._admin())             # volle Liste maskiert likewise
+        self.assertNotIn("GEHEIM123", data.decode())
+
+    def test_other_files_not_read(self):
+        calls = []
+        orig = L.tail_file
+        L.tail_file = lambda p, n=25: (calls.append(p), orig(p, n))[1]
+        try:
+            st, _d = self._req("/api/logs?label=locAIdash", self._admin())
+            self.assertEqual(st, 200)
+            self.assertEqual(calls, [L.ACTION_LOG])                  # nur die gewaehlte Datei
+            calls.clear()
+            st, _d = self._req("/api/logs?label=Strata", self._admin())
+            self.assertEqual(st, 200)
+            self.assertEqual(calls, [L.STRATA_LOG_DIR / "strata.log"])
+        finally:
+            L.tail_file = orig
+
+    def test_family_forbidden(self):
+        sess, tok = self._family()
+        h = {"Cookie": f"aib_device={tok}; {L.COOKIE_SESSION}={sess}"}
+        st, data = self._req("/api/logs?label=locAIdash", h, ip="192.168.1.20")
+        self.assertEqual(st, 403, data)
+        st, data = self._req("/api/logs", h, ip="192.168.1.20")
+        self.assertEqual(st, 403, data)
 
 
 class StrataDiscover(unittest.TestCase):
@@ -11941,6 +12657,242 @@ class UpdatesRefreshLocal(unittest.TestCase):
         L.updates_refresh_local()
         self.assertEqual(L.updates_payload()["engines"]["basalt"]["local"], "9.9")
         self.assertNotEqual(L._UPDATES_SIG["basalt"], (0, 7))
+
+
+class MsgHelp(unittest.TestCase):
+    """31.12. (3c): "Hilfe zu Meldungen" on the Sources page."""
+
+    SRC = (Path(__file__).resolve().parents[1] / "locaidash.py").read_text(encoding="utf-8")
+
+    def test_count_and_fields(self):
+        self.assertTrue(12 <= len(L.MSG_HELP) <= 18, len(L.MSG_HELP))
+        for e in L.MSG_HELP:
+            self.assertEqual(set(e), {"de", "en"})
+            for lang in ("de", "en"):
+                self.assertEqual(set(e[lang]), {"msg", "meaning", "where", "what"})
+                for k, v in e[lang].items():
+                    self.assertIsInstance(v, str)
+                    self.assertTrue(v.strip(), f"entry {e['de']['msg'][:30]!r} {lang}.{k} empty")
+
+    def test_quoted_messages_exist_in_source(self):
+        # The help block itself is cut out, otherwise every quote would find itself.
+        # MSG_EN has regex parts, so its replacements are compared as text. "…" stands for {value}.
+        a = self.SRC.index("MSG_HELP: list[dict] = [")
+        src = self.SRC[:a] + self.SRC[self.SRC.index("\n]\n", a):]
+        src += (Path(L.__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")
+        for e in L.MSG_HELP:
+            for lang in ("de", "en"):
+                rx = r"\{\w+\}".join(re.escape(x) for x in e[lang]["msg"].split("…"))
+                self.assertRegex(src, rx, f"{lang}: {e[lang]['msg']!r}")
+                self.assertNotIn("*", "".join(e[lang].values()))   # plain text, no Markdown
+
+    def test_no_risky_advice(self):
+        bad = ("0.0.0.0/0", "port weiterleiten", "port forwarding", "firewall deaktiv",
+               "disable the firewall", "switch off the firewall", "firewall rule to any")
+        for e in L.MSG_HELP:
+            for lang in ("de", "en"):
+                text = " ".join(e[lang].values()).lower()
+                for b in bad:
+                    self.assertNotIn(b, text)
+
+    def test_page_has_help_section_both_languages(self):
+        for lang in ("de", "en"):
+            s = L.settings_page(lang, "n", "c", True)
+            self.assertIn('id="sec-help"', s)
+            self.assertIn('id="help-q"', s)
+            self.assertIn('id="help-empty"', s)
+            self.assertIn("var MH=", s)
+            self.assertIn(L.MSG_HELP[0][lang]["msg"], s)   # entries reach the page as JSON
+
+    def test_search_is_client_side_case_and_umlaut_safe(self):
+        s = L.settings_page("de", "n", "c", True)
+        a = s.index("function helpRender")
+        b = s.index("addEventListener('input',helpRender)")
+        seg = s[a:b]
+        self.assertIn("helpNorm(", seg)              # upper/lower case, "läuft" also finds "laeuft"
+        self.assertIn("help-empty", seg)             # short notice for an empty result
+        self.assertNotIn("fetch(", seg)              # no request
+        self.assertNotIn("post(", seg)
+        self.assertNotIn("innerHTML+=", seg)         # text only via el() (textContent), never innerHTML
+
+
+class DiskHealth(unittest.TestCase):
+    """31.12. (3d): physische Festplatten via Get-PhysicalDisk. run() ist durch Beispiel-
+    Ausgaben ersetzt, PowerShell startet nie. Unbekannt bleibt ein eigener Zustand: nie
+    "in Ordnung" bei unbekanntem Wert, Fehlschlag oder vor dem ersten Ergebnis."""
+
+    HEALTHY = [
+        {"DeviceId": 0, "MediaType": "SSD", "HealthStatus": "Healthy", "OperationalStatus": "OK", "SizeGB": 953},
+        {"DeviceId": 1, "MediaType": "SSD", "HealthStatus": "Healthy", "OperationalStatus": "OK", "SizeGB": 953},
+        {"DeviceId": 2, "MediaType": "SSD", "HealthStatus": "Healthy", "OperationalStatus": "OK", "SizeGB": 953},
+        {"DeviceId": 3, "MediaType": "SSD", "HealthStatus": "Healthy", "OperationalStatus": "OK", "SizeGB": 932},
+    ]
+
+    def setUp(self):
+        self._saved = {n: getattr(L, n) for n in ("run", "log_action", "status_invalidate", "disk_health_refresh")}
+        self.logs = []
+        self.calls = []
+        L.log_action = self.logs.append
+        L.status_invalidate = lambda: None
+        with L._DISK_HEALTH_DLOCK:
+            L._DISK_HEALTH.update(ok=False, disks=[], t=None, last_try=0.0)
+        L._DISK_PREV.clear()
+
+    def tearDown(self):
+        for n, v in self._saved.items():
+            setattr(L, n, v)
+
+    def _feed(self, payload, code=0):
+        """run() als reine Stichprobe: liefert die uebergebene Ausgabe, zaehlt die Aufrufe."""
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+
+        def fake(cmd, timeout=120, env=None, cwd=None):
+            self.calls.append((list(cmd), timeout))
+            return code, text
+        L.run = fake
+
+    def _refresh(self):
+        L.disk_health_refresh()
+        return L.phys_disks_payload()
+
+    def test_healthy_first_result_is_not_logged(self):
+        self._feed(self.HEALTHY)
+        pd = self._refresh()
+        self.assertTrue(pd["ok"])
+        self.assertIsNotNone(pd["t"])
+        self.assertEqual([d["state"] for d in pd["disks"]], ["ok"] * 4)
+        self.assertEqual(pd["disks"][3]["size_gb"], 932)
+        self.assertEqual(pd["disks"][3]["number"], 3)
+        self.assertEqual(self.logs, [])                      # erste, gesunde Antwort: kein Eintrag
+        self.assertEqual(self.calls[0][1], L.DISK_HEALTH_TIMEOUT_S)   # Timeout 30 s
+        self.assertNotIn("Serial", " ".join(self.calls[0][0]))        # keine Seriennummern
+
+    def test_states_warning_failure_unknown(self):
+        rows = [
+            {"DeviceId": 0, "MediaType": "SSD", "HealthStatus": "Warning", "OperationalStatus": "OK", "SizeGB": 100},
+            {"DeviceId": 1, "MediaType": "SSD", "HealthStatus": "Unhealthy", "OperationalStatus": "OK", "SizeGB": 100},
+            {"DeviceId": 2, "MediaType": "HDD", "HealthStatus": "Healthy", "OperationalStatus": "Lost Communication", "SizeGB": 100},
+            {"DeviceId": 3, "MediaType": "SSD", "HealthStatus": "Healthy", "OperationalStatus": "Warning,Stressed", "SizeGB": 100},
+            {"DeviceId": 4, "MediaType": "SSD", "HealthStatus": "Weird", "OperationalStatus": "Weird", "SizeGB": 100},
+        ]
+        self._feed(rows)
+        pd = self._refresh()
+        self.assertEqual([d["state"] for d in pd["disks"]], ["warn", "fail", "fail", "warn", "unknown"])
+
+    def test_single_disk_arrives_as_json_object(self):
+        self._feed({"DeviceId": 3, "MediaType": "SSD", "HealthStatus": "Healthy", "OperationalStatus": "OK", "SizeGB": 932})
+        pd = self._refresh()
+        self.assertTrue(pd["ok"])
+        self.assertEqual(len(pd["disks"]), 1)
+        self.assertEqual(pd["disks"][0]["state"], "ok")
+
+    def test_broken_output_is_unknown_never_ok(self):
+        self._feed(self.HEALTHY)
+        self._refresh()
+        self._feed("kein json {")
+        pd = self._refresh()
+        self.assertFalse(pd["ok"])
+        self.assertEqual([d["state"] for d in pd["disks"]], ["unknown"] * 4)   # alter Zustand gilt nicht mehr
+        self.assertEqual(self.logs, [])                                      # a failed query is no disk problem
+        wait = L._DISK_HEALTH["last_try"] + L.DISK_HEALTH_INTERVAL_S - time.time()
+        self.assertTrue(0 < wait <= L.DISK_HEALTH_RETRY_S, wait)             # asks again soon
+        self._feed(self.HEALTHY)
+        self.assertEqual([d["state"] for d in self._refresh()["disks"]], ["ok"] * 4)
+        self.assertEqual(self.logs, [])
+
+    def test_timeout_is_a_failed_query(self):
+        self._feed(self.HEALTHY)
+        self._refresh()
+        self._feed("Zeitueberschreitung", code=-1)
+        pd = self._refresh()
+        self.assertFalse(pd["ok"])
+        self.assertTrue(all(d["state"] == "unknown" for d in pd["disks"]))
+
+    def test_broken_output_before_first_result(self):
+        self._feed("kaputt")
+        pd = self._refresh()
+        self.assertFalse(pd["ok"])
+        self.assertEqual(pd["disks"], [])
+        self.assertEqual(self.logs, [])
+
+    def test_log_once_per_change_per_disk(self):
+        warn = [dict(d, HealthStatus="Warning" if d["DeviceId"] == 1 else "Healthy") for d in self.HEALTHY]
+        bad = [dict(d, HealthStatus="Unhealthy" if d["DeviceId"] == 1 else "Healthy") for d in self.HEALTHY]
+        self._feed(self.HEALTHY)
+        self._refresh()
+        self.assertEqual(self.logs, [])                          # gesund: nichts
+        self._feed(warn)
+        self._refresh()
+        self._refresh()                                          # gleiche Abfrage: kein zweiter Eintrag
+        self.assertEqual(self.logs, ["Festplatte 1 (SSD): Zustand Warnung."])
+        self._feed(self.HEALTHY)
+        self._refresh()
+        self.assertEqual(len(self.logs), 1)                      # Rueckkehr ist kein "abweichender" Zustand
+        self._feed(bad)
+        self._refresh()
+        self.assertEqual(self.logs, ["Festplatte 1 (SSD): Zustand Warnung.",
+                                     "Festplatte 1 (SSD): Zustand Fehler."])
+
+    def test_only_one_query_at_a_time(self):
+        self._feed(self.HEALTHY)
+        with L._DISK_HEALTH_LOCK:
+            L.disk_health_refresh()                              # Sperr belegt: keine zweite Abfrage
+        self.assertEqual(self.calls, [])
+
+    def test_spawn_runs_at_start_and_every_six_hours(self):
+        done = threading.Event()
+        L.disk_health_refresh = lambda: done.set()
+        L.disk_health_spawn()
+        self.assertTrue(done.wait(5))
+        done2 = threading.Event()
+        L.disk_health_refresh = lambda: done2.set()
+        L.disk_health_spawn()                                    # direkt danach: noch nicht faellig
+        self.assertFalse(done2.wait(0.2))
+        with L._DISK_HEALTH_DLOCK:
+            L._DISK_HEALTH["last_try"] -= L.DISK_HEALTH_INTERVAL_S
+        L.disk_health_spawn()
+        self.assertTrue(done2.wait(5))
+
+    def test_payload_and_status_never_run_the_query(self):
+        def no_run(*a, **k):
+            self.fail("Die Abfrage darf nicht in einem Status-Request laufen")
+        L.run = no_run
+        pd = L.phys_disks_payload()
+        self.assertFalse(pd["ok"])
+        self.assertEqual(pd["disks"], [])
+        saved = {n: getattr(L, n) for n in ("service_status", "engines_status", "tiles_status",
+                                            "basalt_models_cached", "disk_status", "chat_access_get",
+                                            "update_running")}
+        try:
+            L.service_status = lambda: {"basalt": {"up": False, "model": None}, "strata": {"up": False}}
+            L.engines_status = lambda: []
+            L.tiles_status = lambda only_enabled=True: []
+            L.basalt_models_cached = lambda: []
+            L.disk_status = lambda: []
+            L.chat_access_get = lambda: {}
+            L.update_running = lambda: {}
+            L.status_invalidate = self._saved["status_invalidate"]
+            L.status_invalidate()
+            p = L.status_payload(0)
+        finally:
+            for n, v in saved.items():
+                setattr(L, n, v)
+        self.assertIn("phys_disks", p)
+        self.assertFalse(p["phys_disks"]["ok"])
+
+    def test_ui_shows_physical_disks_with_own_states(self):
+        html = (Path(L.__file__).parent / "ui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("const pd = s.phys_disks || {};", html)
+        self.assertIn("sp.textContent = parts.join(\" · \")", html)   # nur textContent
+        self.assertIn("ph_ok:\"in Ordnung\"", html)
+        self.assertIn("ph_warn:\"Warnung\"", html)
+        self.assertIn("ph_fail:\"Fehler\"", html)
+        self.assertIn("ph_unknown:\"unbekannt\"", html)
+        self.assertIn("ph_ok:\"OK\"", html)
+        self.assertIn("ph_unknown:\"unknown\"", html)
+        self.assertIn('sp.className = "ph-" + ', html)       # same names as the CSS classes below
+        self.assertIn(".ph-fail{color:var(--red)}", html)
+        self.assertIn(".ph-warn{color:var(--amber)}", html)
 
 
 if __name__ == "__main__":

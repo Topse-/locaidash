@@ -22,7 +22,8 @@ See `config.example.json` for a complete template. Important keys:
 | `roles` | `family_can_start_models`, `family_can_speedtest` (both `false` by default) |
 | `updates.enabled` | `true` (default) checks GitHub release metadata for Basalt and Strata at startup and then about once a day; `false` disables the check |
 | `updates.basalt` | `true` (default) offers Basalt updates (check + button); `false` switches off only the Basalt part, Strata stays. This only hides the update function – it does **not** make locAIdash compatible with the Basalt desktop app |
-| `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs |
+| `history` | `interval_s` (default 30) and `hours` (default 6) for the graphs; `price_ct_kwh` = electricity price in cents (euro) per kWh (default 0 = kWh only, no cost); `base_w` = fixed allowance in watts for the unmeasured rest of the PC (default 0 = none, at most 1000) |
+| `alerts` | Limits for warnings: `ram_pct` (92), `vram_pct` (97), `gpu_temp_c` (85); 0 switches that warning off. `hold_s` (60) = how long the value must last |
 | `vram_overhead_mib` | Added to the model file size for the VRAM estimate (default 1500) |
 | `vram_estimates_mib` | Optional fixed VRAM estimates per model file |
 | `backup` | `script`, `args` and `target_dir` of your own backup script or of the template `templates/backup/backup.ps1` (optional); `options` maps the backup dialog's checkboxes onto your script's switches (`basalt_all`, `qwen_skip`, `wsl`) |
@@ -39,7 +40,7 @@ See `config.example.json` for a complete template. Important keys:
 | `tiles` | Custom status tiles (experimental): list of `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normally set on the *Sources* page |
 | `engine_exclusive` | `true` (default) = only one engine holds a model; `false` = lock off, VRAM check only warns. Changeable on the home screen or the *Sources* page by an admin (including from a phone) |
 | `engines` | Added AI engines (experimental): list of `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<port>`), optional `api_key_file`; normally set on the *Sources* page |
-| `ui.hide` | Dashboard areas to hide: any of `overview`, `engines`, `services`, `history`, `logs`; empty (default) = all visible. Normally managed by an admin on the *Sources* page (card *Areas*); the hero and message banners always stay visible |
+| `ui.hide` | Dashboard areas to hide: any of `steuerung` (Controls), `chat`, `benchmark`, `history`; empty (default) = all visible. Normally managed by an admin on the *Sources* page (card *Areas*); the hero and message banners always stay visible |
 
 Notes:
 

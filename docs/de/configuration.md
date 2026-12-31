@@ -22,7 +22,8 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `roles` | `family_can_start_models`, `family_can_speedtest` (beide standardmäßig `false`) |
 | `updates.enabled` | `true` (Standard) prüft beim Start und danach etwa einmal täglich Release-Metadaten für Basalt und Strata bei GitHub; `false` schaltet die Prüfung aus |
 | `updates.basalt` | `true` (Standard) bietet Basalt-Updates an (Prüfung + Knopf); `false` schaltet nur den Basalt-Teil ab, Strata bleibt. Verbirgt nur die Update-Funktion – es macht locAIdash **nicht** kompatibel mit der Basalt-Desktop-App |
-| `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken |
+| `history` | `interval_s` (Standard 30) und `hours` (Standard 6) für die Grafiken; `price_ct_kwh` = Strompreis in Cent je kWh (Standard 0 = nur kWh, keine Kosten); `base_w` = fester Zuschlag in Watt für den nicht gemessenen Rest des PCs (Standard 0 = kein Zuschlag, höchstens 1000) |
+| `alerts` | Grenzwerte für Warnungen: `ram_pct` (92), `vram_pct` (97), `gpu_temp_c` (85); 0 schaltet die jeweilige Warnung aus. `hold_s` (60) = so lange muss der Wert anhalten |
 | `vram_overhead_mib` | Wird für die VRAM-Schätzung zur Dateigröße addiert (Standard 1500) |
 | `vram_estimates_mib` | Optionale feste VRAM-Schätzungen pro Modelldatei |
 | `backup` | `script`, `args` und `target_dir` deines eigenen Sicherungsskripts oder der Vorlage `templates/backup/backup.ps1` (optional); `options` ordnet die Haken des Sicherungs-Dialogs den Schaltern deines Skripts zu (`basalt_all`, `qwen_skip`, `wsl`) |
@@ -39,7 +40,7 @@ Eine vollständige Vorlage steht in `config.example.json`. Wichtige Schlüssel:
 | `tiles` | Eigene Status-Kacheln (experimentell): Liste mit `id`, `type` (`http`, `tcp`, `service`, `process`), `name`, `target`, optional `expect`; normalerweise über die Seite *Quellen* gesetzt |
 | `engine_exclusive` | `true` (Standard) = nur eine Engine hält ein Modell; `false` = Sperre aus, VRAM-Prüfung warnt nur. Änderbar auf dem Hauptbildschirm oder der Seite *Quellen* durch einen Admin (auch am Phone) |
 | `engines` | Hinzugefügte KI-Engines (experimentell): Liste mit `id`, `type` (`ollama`, `llamaswap`, `lmstudio`, `llamacpp`, `openai`), `name`, `base_url` (`http://127.0.0.1:<Port>`), optional `api_key_file`; normalerweise über die Seite *Quellen* gesetzt |
-| `ui.hide` | Auszublendende Dashboard-Bereiche: `overview`, `engines`, `services`, `history`, `logs`; leer (Standard) = alles sichtbar. Normalerweise über die Seite *Quellen* (Karte *Bereiche*) durch einen Admin gesetzt; Hero und Meldungsleiste bleiben immer sichtbar |
+| `ui.hide` | Auszublendende Dashboard-Bereiche: `steuerung`, `chat`, `benchmark`, `history`; leer (Standard) = alles sichtbar. Normalerweise über die Seite *Quellen* (Karte *Bereiche*) durch einen Admin gesetzt; Hero und Meldungsleiste bleiben immer sichtbar |
 
 Hinweise:
 

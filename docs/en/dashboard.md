@@ -5,8 +5,8 @@ performance rings with GPU temperature and power draw, the active model and a
 strip of the running services. Its ⚙ button opens *Display and account* —
 colour (Ember/Neon), shape (angular/rounded) and font, remembered per device and
 also used by the *Sources*, *Devices*, sign-in and pairing pages. Next to it
-(below it on the phone), **three tabs** organize the rest — **Controls (Engines +
-Services) · Chat · History + Logs**. The system block (admin only) holds AI
+(below it on the phone), **four tabs** organize the rest — **Controls (Engines +
+Services) · Chat · Benchmark · History + Logs**. The system block (admin only) holds AI
 Full Stop and the power actions and folds by its header; the backup lives in
 the ⚙ menu. One area at a time, usable at
 any window size and with more engines; the last used tab is remembered. Areas
@@ -28,9 +28,9 @@ Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
 
 - **Live performance** (`nvidia-smi`): dual rings for VRAM + RAM with the GPU
   temperature and power draw in the middle, GPU and CPU load as values below; the
-  live GPU-load line and the history graphs live on the *History + Logs* tab.
+  history graphs live on the *History + Logs* tab.
 - **Active model** shown in the header, with a built-in
-  **speed test** (tok/s) on the *History + Logs* tab. The selector offers
+  **speed test** (tok/s) on the *Benchmark* tab. The selector offers
   **Text** (the configured `speedtest.prompt`), **Chat**, **JSON** and
   **Prefill** (an assistant continuation). Each test sends one user-triggered
   request to `/v1/chat/completions`. The last 50 results are stored locally in
@@ -42,6 +42,16 @@ Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
   the PC; removable, network and optical drives are skipped. *Show storage* in
   the gear menu hides or shows this view; the choice is stored per device and
   defaults to on.
+  Below it, the view lists the **physical disks** Windows reports (number, media
+  type, size, state) as short lines, e.g. “SSD 3 · 932 GB · OK”. The query
+  (`Get-PhysicalDisk`) runs in a background thread at start and then every six
+  hours (15 minutes after a failure) with a 30-second limit; a status request never waits for it. An
+  unrecognised value, a failed query and the state before the first result show
+  *unknown*, never *OK*. A state away from *OK* is written to the action log once
+  per disk. Wear, temperature and error counts (`Get-StorageReliabilityCounter`)
+  are missing on purpose: they need administrator rights, which locAIdash does
+  not ask for. Physical disks are not drive letters; the view does not say which
+  letter belongs to which disk.
 - **Service strip** (header): a compact status of Basalt, Strata, Open WebUI,
   SearXNG and OpenCode (Phone, Desktop). Added AI engines and status tiles join
   the strip by themselves while they run; it grows with them, and from 17 entries
@@ -54,6 +64,22 @@ Related pages: [Engines and services](services.md) · [Chat](chat.md) ·
 - **Custom status tiles (experimental, new in 0.3.0)**: show the state of your
   own local services with a traffic light and response time (display only).
   See [Custom status tiles](#custom-status-tiles-experimental).
+- **Own links**: personal bookmarks on the Controls tab, managed on the *Sources*
+  page. See [Own links](#own-links).
+
+## Own links
+
+The **Controls** tab shows your personal bookmarks as a list. They are managed
+on the *Sources* page (card *Own links*; the page is admin-only): add, edit,
+reorder (↑/↓) and delete (with confirmation).
+
+- At most **20 links**. Name: 1–40 characters. Address: `http://` or `https://`
+  with a host, at most 500 characters, without spaces, control characters and
+  user data — anything else is rejected.
+- Each link can be marked as visible for **family**. Family devices only receive
+  the marked links; the server applies this filter.
+- The server **never fetches the links** — they only open in the browser
+  (new tab). They are stored in `data/links.json`.
 
 ## Custom status tiles (experimental)
 
@@ -97,12 +123,15 @@ files and ports (read-only).
   <sub><b>Sources</b> — order, visibility and the foldable paths per source (sample data)</sub>
 </p>
 
-The page is grouped into five collapsible sections: **AI engines**,
-**services**, **custom tiles**, **updates and version**, and **view** (hide
-areas). Only *AI engines* is open by default; the state is remembered in the
+The page is grouped into collapsible sections: **AI engines**,
+**services**, **custom tiles**, **own links**, **updates and version**,
+**view** (hide areas), and **help for messages**. Only *AI engines* is open by default; the state is remembered in the
 browser. The arrows move a source only within its own section. Checkboxes
 and arrows save at once, typed values (paths, ports, addresses) only with the
-save button of their form. Messages always appear at the bottom.
+save button of their form. Messages always appear at the bottom. The
+section **Help for messages** explains typical messages (what they mean, where
+they come from, what to do); a search field filters the entries directly in the
+browser.
 
 - **From any admin device (also the phone):** turn sources on or off and change
   their order. A disabled source disappears from the dashboard and its actions are
@@ -123,6 +152,19 @@ exists once. Added AI engines can have several instances (up to 10) — see
 tiles are above; dashboard areas are hidden in the *View* section (key `ui.hide`,
 see [Configuration](configuration.md)).
 
+## Benchmark
+
+The *Benchmark* tab holds the speed test and the model comparison.
+
+- **Speed-test history**: the last 50 results are stored with a small graph;
+  the list shows the last eight, newest first, with the benchmark type.
+- **Model comparison**: a table per model with the latest speed test (tok/s,
+  first token), the load time of successful Basalt/Strata starts, the VRAM
+  estimate for known models and a note per model row (admin only, max. 200
+  characters; an empty note removes it). Stored in `data/model-compare.json`,
+  at most 100 models; missing speed values are filled from the speed-test
+  history.
+
 ## History
 
 <p align="center">
@@ -135,8 +177,23 @@ see [Configuration](configuration.md)).
 - **History graphs**: GPU temperature, power, load and RAM/VRAM over the last
   1, 3 or 6 hours. Sampled every 30 s into a small ring buffer in `data/`;
   drawn as inline SVG (no chart library, nothing loaded from the internet).
-- **Speed-test history**: the last 50 results are stored with a small graph;
-  the list shows the last eight, newest first, with the benchmark type.
+- **Longer ranges**: 24 hours, 7 and 30 days. For these, locAIdash stores one
+  row per 10 minutes with averages and maximums in `data/metrics-long.json` and
+  keeps it for 31 days.
+- **Electricity**: kWh for today, 7 and 30 days, and in euros with
+  `history.price_ct_kwh`. **GPU** and **CPU** are measured (Windows counter
+  *Energy Meter*, no administrator rights; not every PC has it). The fixed
+  allowance `history.base_w` covers board, RAM, drives, fans and power-supply
+  losses; the display then says *estimated*. Find the allowance with a metering
+  plug: its value minus GPU and CPU. Standby and times without locAIdash are
+  missing.
+- **Service outages**: when Basalt, Open WebUI, SearXNG or OpenCode (Phone)
+  stopped listening, and for how long. The ports are checked once a minute, so
+  shorter outages can be missed. Each entry says whether locAIdash acted on the
+  service shortly before. Strata is not covered.
+- **Warnings**: when RAM, VRAM or GPU temperature stays at its limit for about a
+  minute, a yellow notice appears at the top (`alerts`, see
+  [Configuration](configuration.md)).
 
 ## Logs
 
@@ -149,6 +206,10 @@ see [Configuration](configuration.md)).
 
 - **Log viewer** (admin only): the action log and the service logs, secrets
   are masked.
+- **Live switch** (admin only, next to the log selection): reloads the
+  selected log every 3 seconds while this tab is open and the page is
+  visible; it is off at every page load. Only the selected log is fetched,
+  and the view scrolls to the end only if it was already at the end.
 - **Download certificate** (in the ⚙ menu, no longer in this tab): installs the
   public CA on the phone so the browser warning disappears (see
   [HTTPS](security.md#https)).

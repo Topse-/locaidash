@@ -1,6 +1,6 @@
 # Chat
 
-A native chat tab between *Controls* and *History + Logs*: it talks directly
+A native chat tab between *Controls* and *Benchmark*: it talks directly
 to the model that is loaded right now (Basalt → Strata → your added engines) —
 no Open WebUI needed. The chat uses the local model and your LAN/VPN. Its web
 search may additionally download the full text of its hits from the internet

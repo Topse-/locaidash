@@ -5,8 +5,8 @@ bleibt: die Leistungs-Ringe mit GPU-Temperatur und Aufnahme, das aktuelle
 Modell und eine Leiste der laufenden Dienste. Sein ⚙-Knopf öffnet
 *Darstellung und Konto* — Farbe (Ember/Neon), Form (eckig/rund) und Schrift, pro
 Gerät gemerkt und auch auf den Seiten *Quellen*, *Geräte*, Anmeldung und Kopplung
-verwendet. Daneben (am Phone darunter) organisieren **drei Tabs** den Rest — **Steuerung
-(Engines + Dienste) · Chat · Verlauf + Protokoll**. Der System-Block (nur
+verwendet. Daneben (am Phone darunter) organisieren **vier Tabs** den Rest — **Steuerung
+(Engines + Dienste) · Chat · Benchmark · Verlauf + Protokoll**. Der System-Block (nur
 Admin) bündelt AI Full Stop und die Energie-Aktionen und lässt sich per Kopf
 ein- und ausklappen; die Sicherung sitzt im ⚙-Menü. Ein Bereich nach dem
 anderen, bei jeder Fenstergröße und mit mehr Engines nutzbar; der zuletzt
@@ -29,9 +29,9 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
 
 - **Live-Leistung** (`nvidia-smi`): Doppelringe für VRAM + RAM mit
   GPU-Temperatur und Aufnahme in der Mitte, GPU- und CPU-Last als Werte darunter;
-  die Live-Kurve der GPU-Last und die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
+  die Verlaufs-Graphen liegen im Tab *Verlauf + Protokoll*.
 - **Aktuelles Modell** im Kopfbereich, dazu der
-  eingebaute **Speed-Test** (tok/s) im Tab *Verlauf + Protokoll*. Die Auswahl
+  eingebaute **Speed-Test** (tok/s) im Tab *Benchmark*. Die Auswahl
   bietet **Text** (den konfigurierten `speedtest.prompt`), **Chat**, **JSON**
   und **Vorfüllung** (eine Assistenten-Fortsetzung). Jeder Test sendet eine
   vom Nutzer ausgelöste Anfrage an `/v1/chat/completions`. Die letzten 50
@@ -44,6 +44,18 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
   erkannten festen Laufwerke; entfernbare, Netz- und optische Laufwerke werden
   übersprungen. Der Haken *Speicher anzeigen* im Zahnrad-Menü blendet diese
   Ansicht ein oder aus; die Auswahl wird pro Gerät gespeichert und ist standardmäßig an.
+  Darunter zeigt die Ansicht die von Windows gemeldeten **physischen Festplatten**
+  (Nummer, Medientyp, Größe, Zustand) als kurze Zeilen, zum Beispiel
+  „SSD 3 · 932 GB · in Ordnung“. Die Abfrage (`Get-PhysicalDisk`) läuft in einem
+  Hintergrund-Thread beim Start und danach alle sechs Stunden (nach einem Fehlschlag
+  nach 15 Minuten), mit 30 Sekunden Zeitlimit; ein Status-Request wartet nie darauf. Ein unbekannter Wert, eine
+  fehlgeschlagene Abfrage und der Zustand vor dem ersten Ergebnis erscheinen als
+  *unbekannt*, nie als *in Ordnung*. Weicht der Zustand von *in Ordnung* ab, wird
+  das je Festplatte einmal ins Aktionsprotokoll geschrieben. Verschleiß, Temperatur
+  und Fehlerzähler (`Get-StorageReliabilityCounter`) fehlen bewusst: sie brauchen
+  Administratorrechte, die locAIdash nicht anfordert. Physische Festplatten sind
+  keine Laufwerksbuchstaben; die Ansicht sagt nicht, welcher Buchstabe zu welcher
+  Festplatte gehört.
 - **Dienstleiste** (Kopfbereich): kompakter Zustand von Basalt, Strata,
   Open WebUI, SearXNG und OpenCode (Phone, Desktop). Hinzugefügte KI-Engines und
   Status-Kacheln erscheinen dort von selbst, solange sie laufen; die Leiste wächst
@@ -56,6 +68,23 @@ Verwandte Seiten: [Engines und Dienste](services.md) · [Chat](chat.md) ·
 - **Eigene Status-Kacheln (experimentell, neu in 0.3.0)**: zeigen den Zustand
   eigener lokaler Dienste mit Ampel und Antwortzeit (nur Anzeige). Siehe
   [Eigene Status-Kacheln](#eigene-status-kacheln-experimentell).
+- **Eigene Links**: persönliche Lesezeichen auf dem Steuerung-Tab, verwaltet auf
+  der Seite *Quellen*. Siehe [Eigene Links](#eigene-links).
+
+## Eigene Links
+
+Auf dem **Steuerung-Tab** werden eigene Lesezeichen als Liste angezeigt.
+Verwaltet werden sie auf der Seite *Quellen* (Karte *Eigene Links*; die Seite ist
+nur für Admins erreichbar): anlegen, bearbeiten, sortieren (↑/↓) und löschen
+(mit Rückfrage).
+
+- Höchstens **20 Links**. Name: 1–40 Zeichen. Adresse: `http://` oder `https://`
+  mit Host, höchstens 500 Zeichen, ohne Leerzeichen, Steuerzeichen und ohne
+  Benutzerdaten — alles andere wird abgelehnt.
+- Pro Link lässt sich einstellen, ob er für **Familie** sichtbar ist.
+  Familien-Geräte erhalten nur die markierten Links; das filtert der Server.
+- Der Server **ruft die Links nie ab** — sie öffnen sich nur im Browser
+  (neuer Tab). Gespeichert werden sie in `data/links.json`.
 
 ## Eigene Status-Kacheln (experimentell)
 
@@ -99,13 +128,15 @@ Dateien und Ports (nur lesend).
   <sub><b>Quellen</b> — Reihenfolge, Sichtbarkeit und die einklappbaren Pfade je Quelle (Beispieldaten, auf Englisch)</sub>
 </p>
 
-Die Seite ist in fünf einklappbare Abschnitte gegliedert: **KI-Engines**,
-**Dienste**, **Eigene Kacheln**, **Updates und Version** und **Ansicht**
-(Bereiche ausblenden). Nur *KI-Engines* ist standardmäßig offen; der Zustand
+Die Seite ist in einklappbare Abschnitte gegliedert: **KI-Engines**,
+**Dienste**, **Eigene Kacheln**, **Eigene Links**, **Updates und Version**,
+**Ansicht** (Bereiche ausblenden) und **Hilfe zu Meldungen**. Nur *KI-Engines* ist standardmäßig offen; der Zustand
 wird im Browser gemerkt. Die Pfeile verschieben eine Quelle nur innerhalb
 ihres Abschnitts. Häkchen und Pfeile speichern sofort, Eingetipptes (Pfade,
 Ports, Adressen) erst mit *Speichern* im jeweiligen Formular. Meldungen
-erscheinen immer am unteren Rand.
+erscheinen immer am unteren Rand. Der Abschnitt **Hilfe zu Meldungen**
+erklärt typische Meldungen (Bedeutung, woher sie kommen, was zu tun ist); ein
+Suchfeld filtert die Einträge direkt im Browser.
 
 - **Von jedem Admin-Gerät (auch vom Phone):** Quellen an- und ausschalten und die
   Reihenfolge ändern. Eine ausgeschaltete Quelle verschwindet aus dem Dashboard,
@@ -128,6 +159,19 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden im Abschnitt
 *Ansicht* ausgeblendet (Schlüssel `ui.hide`, siehe
 [Konfiguration](configuration.md)).
 
+## Benchmark
+
+Der Tab *Benchmark* enthält den Speed-Test und den Modellvergleich.
+
+- **Speed-Test-Verlauf**: die letzten 50 Ergebnisse werden mit kleinem Diagramm
+  gespeichert; die Liste zeigt die letzten acht, neueste oben, mit der Benchmark-Art.
+- **Modellvergleich**: eine Tabelle pro Modell mit dem letzten Speed-Test
+  (tok/s, erstes Token), der Ladezeit bei erfolgreichen Basalt-/Strata-Starts,
+  der VRAM-Schätzung für bekannte Modelle und einer Notiz pro Modellzeile
+  (nur Admins, max. 200 Zeichen; eine leere Notiz entfernt sie). Gespeichert
+  in `data/model-compare.json`, höchstens 100 Modelle; fehlende Speed-Werte
+  werden aus der Speed-Historie gefüllt.
+
 ## Verlauf
 
 <p align="center">
@@ -141,8 +185,23 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden im Abschnitt
   1, 3 oder 6 Stunden. Alle 30 s in einen kleinen Ringpuffer in `data/`
   geschrieben; als Inline-SVG gezeichnet (keine Diagramm-Bibliothek, nichts
   aus dem Internet).
-- **Speed-Test-Verlauf**: die letzten 50 Ergebnisse werden mit kleinem Diagramm
-  gespeichert; die Liste zeigt die letzten acht, neueste oben, mit der Benchmark-Art.
+- **Längere Zeiträume**: 24 Stunden, 7 und 30 Tage. Dafür speichert locAIdash
+  je 10 Minuten eine Zeile mit Mittel- und Höchstwerten in
+  `data/metrics-long.json` und behält sie 31 Tage.
+- **Strom**: kWh für heute, 7 und 30 Tage, mit `history.price_ct_kwh` auch in
+  Euro. Gemessen werden **GPU** und **CPU** (Windows-Zähler *Energy Meter*, ohne
+  Administratorrechte; nicht jeder PC hat ihn). Für Mainboard, RAM, Laufwerke,
+  Lüfter und Netzteil-Verluste kommt der feste Zuschlag `history.base_w` dazu; die
+  Anzeige heißt dann *geschätzt*. Den Zuschlag bestimmst du mit einer
+  Messsteckdose: deren Wert minus GPU und CPU. Standby und Zeiten ohne locAIdash
+  fehlen.
+- **Dienste-Ausfälle**: wann Basalt, Open WebUI, SearXNG oder OpenCode (Phone)
+  aufgehört haben zu antworten und wie lange. Geprüft wird einmal pro Minute, ob
+  der Port offen ist; kürzere Ausfälle können fehlen. Dabei steht, ob kurz vorher
+  eine Aktion über locAIdash lief. Strata wird nicht erfasst.
+- **Warnungen**: Bleiben RAM, VRAM oder GPU-Temperatur etwa eine Minute an ihrer
+  Grenze, erscheint oben ein gelber Hinweis (`alerts`, siehe
+  [Konfiguration](configuration.md)).
 
 ## Protokoll
 
@@ -155,6 +214,10 @@ eigenen Status-Kacheln stehen oben; Dashboard-Bereiche werden im Abschnitt
 
 - **Protokollansicht** (nur Admin): das Aktions-Protokoll und die
   Dienst-Protokolle, Geheimnisse werden maskiert.
+- **Live-Schalter** (nur Admin, neben der Log-Auswahl): lädt das gewählte
+  Protokoll alle 3 Sekunden, solange dieser Tab offen und die Seite sichtbar
+  ist; bei jedem Seitenladen ist er wieder aus. Geladen wird nur das gewählte
+  Protokoll; die Ansicht springt nur nach unten, wenn sie schon unten war.
 - **Zertifikat herunterladen** (im ⚙-Menü, nicht mehr in diesem Tab):
   installiert das öffentliche CA-Zertifikat auf dem Phone, damit die
   Browser-Warnung entfällt (siehe [HTTPS](security.md#https)).

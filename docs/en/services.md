@@ -90,6 +90,13 @@ Related pages: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   default is shown for Mistral 5 and Qwen4 (*high*). *Off* is not offered for
   Mistral 5 and Muse Glimmer, because Basalt treats it as *low* there. The choice
   applies from the next start to requests that name no level themselves.
+- **Unload when idle (Basalt)**: the *Unload when idle* selection (off, 15, 30,
+  60, 120 minutes) writes `idle-unload` to the model entry, with a backup and
+  *Original values* like the other settings. After that time without a request
+  Basalt ends the engine process and frees VRAM and RAM; the server and its port
+  stay up and the next request loads the model again. *Off* removes the key and
+  is the default. The choice applies from the next Basalt start (present in
+  Basalt 0.12.0).
 - **Context, reset, measured value**: context can be chosen from 32k, 64k and
   128k. Basalt changes are permanent. Before the first change the values are kept
   in `data/basalt-original.json`; *Original values* (admin only) writes them back.

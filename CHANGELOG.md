@@ -4,7 +4,54 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- History: ranges of 24 hours, 7 and 30 days next to 1, 3 and 6 hours,
+  stored as 10-minute averages and maximums in `data/metrics-long.json`.
+- History: electricity for today, 7 and 30 days, with the cost in euros when
+  `history.price_ct_kwh` is set. GPU and CPU are measured; `history.base_w`
+  adds a fixed allowance for the rest of the PC.
+- History: outages of Basalt, Open WebUI, SearXNG and OpenCode (Phone) with
+  start and duration, and whether locAIdash acted on the service itself.
+- Benchmark tab: model comparison table (`data/model-compare.json`) with the latest
+  speed test, the load time of successful Basalt/Strata starts, a VRAM estimate
+  for known models and a per-model note (admin only, max. 200 characters).
+- Own links: personal bookmarks (`data/links.json`, max. 20) on the Controls
+  tab, managed on the Sources page (admin only); family devices only receive
+  links marked "for family". The server never fetches the addresses.
+- Warnings at the top of the dashboard when RAM, VRAM or GPU temperature
+  stays at its limit (`alerts` in `config.json`, 0 switches one off).
+- Basalt model settings: "Unload when idle" selection (off, 15, 30, 60, 120
+  minutes) writes `idle-unload` to the model entry; *Off* removes the key. It
+  applies at the next Basalt start, and *Original values* restores it, including
+  "was not set".
+- Logs: "Live" switch next to the log selection (admin only) reloads the
+  chosen log every 3 seconds while the tab is open and the page is visible;
+  it is off at every page load. Only the selected log is fetched, by its
+  known label, and the view stays where the user left it unless they were
+  at the end.
+- Sources page: foldable "Help for messages" section with 18 German/English
+  help entries for typical locAIdash messages (meaning, where the message
+  comes from, what to do) and a client-side search field.
+- Disk health: the system card lists the physical disks Windows reports
+  (number, media type, size, state) below the drive view, queried in a
+  background thread at start and every 6 hours (`Get-PhysicalDisk`, no
+  administrator rights). Unknown values and failed queries show "unknown",
+  never "OK"; a state away from OK is written to the action log once per
+  disk. Wear, temperature and error counts
+  (`Get-StorageReliabilityCounter`) need administrator rights and are not
+  read.
+
 ### Changed
+
+- The speed test and the model comparison moved from *History + Logs* to their
+  own *Benchmark* tab. It can be hidden like the other areas.
+
+- History: electricity and service outages stand side by side on wide screens.
+  The live GPU load line is gone; the GPU load graph above it shows the same.
+
+- Engine cards: the yellow lock notice is folded to "Lock active"; a tap shows
+  the details. Each device remembers whether it was open.
 
 - Engine update check: GitHub release metadata is now requested at startup
   and then about once a day while locAIdash runs. A version changed
@@ -31,6 +78,9 @@ versioning: [SemVer](https://semver.org/).
 
 - Engine update check: a late answer from GitHub no longer replaces a
   newer local version that was read in the meantime.
+
+- Notices such as the VRAM warning and the power countdown no longer flicker
+  when several devices have the dashboard open.
 
 ## [0.30.0] - 2026-12-30
 

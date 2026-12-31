@@ -97,6 +97,13 @@ Verwandte Seiten: [Dashboard](dashboard.md) · [Chat](chat.md) ·
   angezeigt. *Aus* gibt es für Mistral 5 und Muse Glimmer nicht, weil Basalt es
   dort als *niedrig* behandelt. Die Wahl gilt ab dem nächsten Start für Anfragen,
   die selbst keine Stufe nennen.
+- **Bei Inaktivität entladen (Basalt)**: Die Auswahl *Bei Inaktivität entladen*
+  (aus, 15, 30, 60, 120 Minuten) schreibt `idle-unload` in den Modell-Eintrag, mit
+  Sicherung und *Ursprüngliche Werte* wie bei den anderen Einstellungen. Nach dieser
+  Zeit ohne Anfrage beendet Basalt den Engine-Prozess und gibt VRAM und RAM frei;
+  Server und Port bleiben, die nächste Anfrage lädt das Modell wieder. *Aus* entfernt
+  den Schlüssel und ist der Standard. Die Wahl gilt ab dem nächsten Basalt-Start
+  (in Basalt 0.12.0 vorhanden).
 - **Kontext, Zurücksetzen, Messwert**: Den Kontext wählst du aus 32k, 64k und 128k.
   Bei Basalt gelten Änderungen dauerhaft. Vor der ersten Änderung werden die Werte in
   `data/basalt-original.json` gemerkt; *Ursprüngliche Werte* (nur Admin) schreibt sie

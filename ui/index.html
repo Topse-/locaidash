@@ -151,7 +151,6 @@ body.chat-full .foot{display:none}
 .b-red{background:#2a1218;border:1px solid #7a2a3a;border-left:3px solid var(--red);color:#f3c2cc}.b-red strong{color:#ff8fa0}
 .b-info{background:rgba(var(--acc-rgb),.08);border:1px solid rgba(var(--acc-rgb),.25);color:var(--text)}
 .arc{transition:stroke-dasharray .6s ease}
-.spark-svg{width:100%;height:28px;display:block}
 /* Meldungsleiste (26.12., Topse): fester, schmaler Platz ganz unten - in allen Reitern und im
    Vollbild-Chat. Neueste Meldung oben, aeltere per Scrollen. Hoehe: --msgH. */
 :root{--msgH:calc(44px + env(safe-area-inset-bottom))}
@@ -171,6 +170,7 @@ body.chat-full .foot{display:none}
 .tabs{display:flex;gap:8px;margin:10px 0 16px;overflow-x:auto;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
 .tab{flex:none;min-width:max-content;min-height:38px;padding:9px 16px;border-radius:999px;border:1px solid var(--line2);background:var(--btn);color:var(--muted);font-size:14px;font-weight:500;white-space:nowrap}
+@media (max-width:600px){.tabs{gap:6px}.tab{padding:9px 11px;font-size:13px}}
 .tab.on{background:var(--inner);border-color:var(--line);color:var(--text)}
 .pane{display:flex;flex-direction:column;gap:10px}
 .sec-h{display:flex;align-items:baseline;gap:8px;font-size:17px;font-weight:500;color:var(--text);margin-bottom:12px}
@@ -183,6 +183,8 @@ body.chat-full .foot{display:none}
 .sys-card:not(.folded) .sys-head::after{transform:rotate(90deg)}
 .lock{font-size:12px;color:#d7c4a0;background:rgba(var(--amber-rgb),.1);border:1px solid rgba(var(--amber-rgb),.25);border-radius:var(--r);padding:8px 10px;margin-bottom:8px}
 .lock strong{color:var(--amber)}
+.lock>summary{cursor:pointer;min-height:24px;line-height:24px}
+.lock[open]>summary{margin-bottom:4px}
 .chk{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#d7c4a0;margin:0 0 10px;padding:0 2px}
 .chk input{width:20px;min-height:20px;margin:0;flex:none}
 .chk input:disabled{opacity:.45}
@@ -211,6 +213,12 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 #pane-steuerung .btn-red,.power-btns .btn-red,.power-btns .btn-warn{background:var(--btn);border-color:var(--line2)}
 #pane-steuerung .btn-red{color:var(--text)}
 #pane-steuerung .btn-red:focus-visible,.power-btns .btn-red:focus-visible{background:rgba(var(--red-rgb),.12);color:#ff8fa0;border-color:rgba(var(--red-rgb),.35)}
+/* 31.12. (3a): eigene Links auf dem Steuerung-Tab */
+#linkList{display:flex;flex-direction:column;gap:6px}
+#linkList a{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--line2);border-radius:var(--ri);color:var(--text);text-decoration:none;min-width:0}
+#linkList a:hover{border-color:rgba(var(--acc-rgb),.35)}
+#linkList a span,#linkList a small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#linkList a small{color:var(--muted);font-size:11.5px}
 @media (hover:hover){
  .btn:hover:not(:disabled){border-color:rgba(var(--acc-rgb),.35)}
  #pane-steuerung .btn-red:hover:not(:disabled),.power-btns .btn-red:hover:not(:disabled){background:rgba(var(--red-rgb),.12);color:#ff8fa0;border-color:rgba(var(--red-rgb),.35)}
@@ -296,7 +304,7 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .sp-h{display:flex;align-items:center;gap:12px;margin-top:16px;font-size:14px;font-weight:500;color:var(--text)}
 #speedKind{flex:none;min-height:34px;border-radius:var(--ri);background:var(--btn);border:1px solid var(--line2);padding:0 10px;font-size:12px;font-weight:400;color:var(--text)}
 .sp-h svg{flex:1;height:22px;min-width:0}
-.disk-view{margin-top:10px}.disk-row{margin-bottom:8px}.disk-row .dl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.disk-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:4px}.disk-bar i{display:block;height:100%;background:var(--cyan)}.rec{font-size:12px;color:var(--muted);margin:-2px 0 8px;font-variant-numeric:tabular-nums}.rec b{color:var(--cyan);font-weight:600}.sp-list{font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
+.disk-view{margin-top:10px}.disk-row{margin-bottom:8px}.disk-row .dl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.disk-bar{height:6px;border-radius:99px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:4px}.disk-bar i{display:block;height:100%;background:var(--cyan)}.ph-ok{color:var(--green)}.ph-warn{color:var(--amber)}.ph-fail{color:var(--red)}.ph-unknown{color:var(--muted)}.rec{font-size:12px;color:var(--muted);margin:-2px 0 8px;font-variant-numeric:tabular-nums}.rec b{color:var(--cyan);font-weight:600}.sp-list{font-size:13px;color:var(--muted);margin-top:8px;font-variant-numeric:tabular-nums}
 .sp-list div{display:flex;gap:8px;padding:3px 0;border-top:1px solid rgba(154,164,173,.07)}.sp-list div:first-child{border-top:0}
 .sp-list .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sp-list b{color:var(--cyan)}
 .ch-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-top:4px;font-variant-numeric:tabular-nums}
@@ -561,9 +569,9 @@ body.chat-full .chat-input-wrap{width:100%;max-width:860px;margin-inline:auto}
     faellt nicht mehr hoch/runter. Steuerung: letztes Kaertchen fuellt den
     Ueberraum. Verlauf: das Protokoll-Kaertchen waechst oder schrumpft mit,
     das Log bleibt innen scrollbar - nichts wird aussen abgeschnitten. */
- #pane-steuerung,#pane-history{height:var(--paneH,auto);overflow-y:auto;scrollbar-width:thin}
- #pane-steuerung>.card,#pane-history>.card{flex:none}
- #pane-steuerung>.card:last-child{flex:1 0 auto}
+ #pane-steuerung,#pane-benchmark,#pane-history{height:var(--paneH,auto);overflow-y:auto;scrollbar-width:thin}
+ #pane-steuerung>.card,#pane-benchmark>.card,#pane-history>.card{flex:none}
+ #pane-steuerung>.card:last-child,#pane-benchmark>.card:last-child{flex:1 0 auto}
  #pane-history>.card:last-child{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
  #pane-history>.card:last-child .logs{max-height:none;flex:1;min-height:80px}
  /* 19.12. (2.): auch die Chat-Panne auf dieselbe feste Hoehe - die Karte fuellt
@@ -674,6 +682,24 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
 .ch-x{font-size:11px}
 .sp-h{margin-top:0;padding-top:10px;min-height:44px;font-weight:400;font-size:13px;color:var(--muted)}
 .ch-x+.sp-h{margin-top:12px;border-top:1px solid var(--line2)}
+.h-energy{display:grid;grid-template-columns:repeat(3,max-content);gap:0 14px;font-size:12px;color:var(--muted);line-height:1.5;font-variant-numeric:tabular-nums}
+.h-energy .all,.h-energy .h-tt{grid-column:1/-1}
+.h-energy:empty{display:none}
+.h-tri{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px 20px;align-items:start;margin-top:12px}
+.h-tri>*{min-width:0}
+.h-tt{font-size:13px;font-weight:500;color:var(--text);line-height:1.5;margin-bottom:3px}
+.h-energy b{font-weight:400;color:var(--text);text-align:right}
+.out-list{font-size:12px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+.out-list .bad{color:var(--amber)}
+/* Modellvergleich (31.12., 2a): kleine Tabelle, auf schmalen Geraeten horizontal scrollbar */
+.mc-wrap{overflow-x:auto;margin-top:4px;scrollbar-width:thin}
+.mc{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.mc th,.mc td{text-align:left;padding:3px 12px 3px 0;border-top:1px solid rgba(154,164,173,.07);white-space:nowrap;vertical-align:top}
+.mc thead th{border-top:0;color:var(--muted);font-weight:500}
+.mc td small{display:block;color:var(--muted);font-size:11px;font-weight:400}
+.mc .mc-note{white-space:normal;overflow-wrap:anywhere;min-width:96px}
+.mc .mc-none{color:var(--muted)}
+.mc .btn{min-height:28px;padding:1px 8px;font-size:11px;margin-left:6px}
 .sp-h>span{flex:none;min-width:104px}
 .sp-h .btn{min-height:32px;font-size:12px;font-weight:400}
 .sp-list{margin-top:4px}.sp-list div{border-top:0;padding:2px 0}.sp-list b{color:var(--text);font-weight:400}
@@ -681,6 +707,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
 @media (max-width:700px){.ch-h{flex-wrap:wrap;gap:2px 6px}.ch-h b{flex:1 0 100%}.ch-h small{float:right;margin:3px 0 0}.sp-h>span{min-width:92px}}
 .logbar{flex:1;min-width:220px;max-width:420px;margin:0 0 0 auto}
 .logbar select{min-height:34px;border-radius:var(--ri);font-size:13px}
+.logbar .chk{margin:0;flex:none;min-height:34px}
 .logbar .btn{min-height:34px;font-size:12px;font-weight:400}
 .logs{background:var(--inner);font-size:12.5px;line-height:1.6;scrollbar-width:thin}
 </style>
@@ -766,6 +793,10 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
 <main class="main">
 
   <div class="banners">
+    <div class="banner b-warn" id="alertWarn" role="status" hidden>
+      <div class="txt"><strong data-i18n="al_t">Warnung</strong><span id="alertTxt"></span></div>
+      <button class="btn sm" type="button" id="alertHide" data-i18n="al_hide">Ausblenden</button>
+    </div>
     <div class="banner b-warn" id="vramWarn" hidden>
       <div class="txt"><strong data-i18n="vram_warn_t">VRAM nach „AI Full Stop“ noch belegt</strong><span id="vramWarnTxt"></span></div>
       <button class="btn btn-warn sm" type="button" data-act="stop_all" data-dlg="fsDlg" data-i18n="again">Erneut stoppen</button>
@@ -790,6 +821,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
   <nav class="tabs" id="tabs" aria-label="Bereiche">
     <button class="tab" type="button" data-tab="steuerung" data-i18n="tab_steuerung">Steuerung</button>
     <button class="tab" type="button" data-tab="chat" data-i18n="tab_chat">Chat</button>
+    <button class="tab" type="button" data-tab="benchmark" data-i18n="tab_benchmark">Benchmark</button>
     <button class="tab" type="button" data-tab="history" data-i18n="tab_history">Verlauf + Protokoll</button>
   </nav>
 
@@ -806,7 +838,7 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
       </div>
       <label class="chk" id="exRow"><input type="checkbox" id="exLock"> <span data-i18n="lock_chk">Mehrere Engines gleichzeitig erlauben</span></label>
       <!-- Sperre-Anzeige (16.12.): aus der Uebersicht hierher gezogen; sichtbar nur, solange die Sperre greift -->
-      <div class="lock" id="lockBar" hidden><strong data-i18n="lock_t">Sperre:</strong> <span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></div>
+      <details class="lock" id="lockBar" hidden><summary><strong data-i18n="lock_t">Sperre aktiv</strong></summary><span data-i18n="lock_txt">Nur eine Engine darf ein Modell im VRAM halten.</span> <span id="lockState"></span></details>
       <div class="engine" id="engBasalt">
         <!-- Update-Hinweis (27.12., 29.12.): Knopf installiert das neueste Release (mit Sicherung),
              die Release-Seite bleibt als Info-Knopf daneben -->
@@ -876,6 +908,11 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
           <button class="btn sm" type="button" data-act="opencode_restart" data-confirm="c_oc_restart" data-i18n="restart">Neustart</button>
           <button class="btn sm btn-red" type="button" data-act="opencode_stop" data-confirm="c_oc_stop" data-i18n="stop">Stoppen</button>
         </div></div>
+    </div>
+    <!-- 31.12. (3a): eigene Links; unsichtbar, solange fuer dieses Geraet keiner existiert -->
+    <div class="card" id="cardLinks" hidden>
+      <div class="sec-h"><span data-i18n="lnk_t">Eigene Links</span> <span class="hint" id="hLinks"></span></div>
+      <div id="linkList"></div>
     </div>
   </section>
 
@@ -990,9 +1027,20 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
     </div>
   </section>
 
+  <!-- 31.12. (Topse): Speed-Test und Modellvergleich in einem eigenen Reiter -->
+  <section class="pane" id="pane-benchmark">
+    <div class="card">
+      <div class="sec-h"><span data-i18n="bench_t">Modell-Benchmark</span></div>
+      <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg><select id="speedKind" aria-label="Prüffrage"><option value="text" data-i18n="sp_kind_text">Text</option><option value="chat" data-i18n="sp_kind_chat">Gespräch</option><option value="json" data-i18n="sp_kind_json">JSON</option><option value="prefill" data-i18n="sp_kind_prefill">Vorfüllung</option></select><button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button></div>
+      <div class="sp-list" id="spList"></div>
+      <div class="sp-h"><span data-i18n="mc_title">Modellvergleich</span></div>
+      <div class="mc-wrap"><table class="mc"><thead><tr><th data-i18n="mc_model">Modell</th><th data-i18n="mc_speed">Tempo</th><th data-i18n="mc_ttft">1. Token</th><th data-i18n="mc_load">Ladezeit</th><th data-i18n="mc_vram">VRAM</th><th data-i18n="mc_note">Notiz</th></tr></thead><tbody id="mcBody"></tbody></table></div>
+    </div>
+  </section>
+
   <section class="pane" id="pane-history">
     <div class="card">
-      <div class="sec-h"><span data-i18n="history">Verlauf</span> <span class="hint" id="gpuName"></span><div class="rng" id="rng"><button type="button" class="btn sm" data-h="1">1 h</button><button type="button" class="btn sm" data-h="3">3 h</button><button type="button" class="btn sm" data-h="6">6 h</button></div></div>
+      <div class="sec-h"><span data-i18n="history">Verlauf</span> <span class="hint" id="gpuName"></span><div class="rng" id="rng"><button type="button" class="btn sm" data-h="1">1 h</button><button type="button" class="btn sm" data-h="3">3 h</button><button type="button" class="btn sm" data-h="6">6 h</button><button type="button" class="btn sm" data-h="24">24 h</button><button type="button" class="btn sm" data-h="168" data-i18n="h_d7">7 T</button><button type="button" class="btn sm" data-h="720" data-i18n="h_d30">30 T</button></div></div>
       <div class="charts">
         <div class="chart"><div class="ch-h"><span data-i18n="temp">Temperatur</span><b id="gTempV">–</b></div><svg id="gTemp" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
         <div class="chart"><div class="ch-h"><span data-i18n="power">Aufnahme</span><b id="gPowV">–</b></div><svg id="gPow" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
@@ -1000,17 +1048,15 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
         <div class="chart"><div class="ch-h"><span class="ch-leg"><i style="background:var(--ram)"></i>RAM<i style="background:var(--vram)"></i>VRAM</span><b id="gMemV">–</b></div><svg id="gMem" viewBox="0 0 300 60" preserveAspectRatio="none" aria-hidden="true"></svg></div>
       </div>
       <div class="ch-x"><span id="gFrom"></span><span id="gTo"></span></div>
-      <div class="sp-h"><span data-i18n="gpu_live">GPU-Last live</span>
-      <svg class="spark-svg" viewBox="0 0 240 28" preserveAspectRatio="none" aria-hidden="true">
-        <polygon id="sparkFill" fill="rgba(var(--gpu-rgb),.18)" points="0,28 240,28"/>
-        <polyline id="sparkLine" fill="none" stroke="var(--gpu)" stroke-width="1.6" points=""/>
-      </svg>
+      <!-- 31.12. (Topse): Strom und Ausfaelle nebeneinander; auf dem Phone untereinander -->
+      <div class="h-tri">
+      <div class="h-energy" id="gEnergy"></div>
+      <div><div class="h-tt" data-i18n="out_t">Dienste-Ausfälle</div>
+      <div class="out-list" id="outList"></div></div>
       </div>
-      <div class="sp-h"><span data-i18n="sp_hist">Speed-Tests</span><svg id="gSpeed" viewBox="0 0 300 30" preserveAspectRatio="none" aria-hidden="true"></svg><select id="speedKind" aria-label="Prüffrage"><option value="text" data-i18n="sp_kind_text">Text</option><option value="chat" data-i18n="sp_kind_chat">Gespräch</option><option value="json" data-i18n="sp_kind_json">JSON</option><option value="prefill" data-i18n="sp_kind_prefill">Vorfüllung</option></select><button class="btn btn-cyan sm" id="speedBtn" type="button" data-i18n="speed">Speed-Test</button></div>
-      <div class="sp-list" id="spList"></div>
     </div>
     <div class="card">
-      <div class="sec-h log-h"><span data-i18n="logs">Protokoll</span><div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div></div>
+      <div class="sec-h log-h"><span data-i18n="logs">Protokoll</span><div class="logbar" data-admin="1"><select id="logSel" aria-label="Log"></select><label class="chk"><input type="checkbox" id="logLive"> <span data-i18n="log_live">Live</span></label><button class="btn sm" id="logBtn" type="button" data-i18n="load">Laden</button></div></div>
       <div class="logs" id="logBox" data-admin="1"></div>
     </div>
   </section>
@@ -1373,15 +1419,18 @@ input[type=checkbox],input[type=radio],.dlg-row input,.chat-actions-row .chk inp
 "use strict";
 const BOOT = __BOOT__;
 const I18N = {
- de:{devices:"Geräte",logout:"Abmelden",vram_warn_t:"VRAM nach „AI Full Stop“ noch belegt",again:"Erneut stoppen",cancel:"Abbrechen",
+ de:{al_t:"Warnung",al_hide:"Ausblenden",al_ram:"Arbeitsspeicher zu {v} % belegt (Grenze {l} %).",al_vram:"VRAM zu {v} % belegt (Grenze {l} %).",al_temp:"GPU ist {v} °C heiß (Grenze {l} °C).",
+   h_d7:"7 T",h_d30:"30 T",en_gpu:"Strom (nur GPU)",en_cpu:"Strom (GPU + CPU)",en_pc:"Strom (PC, geschätzt)",en_full:"CPU und Rest ab {d}",en_today:"Heute",en_d7:"7 Tage",en_d30:"30 Tage",en_since:"erfasst seit {d}",
+   out_t:"Dienste-Ausfälle",out_none:"Keine Ausfälle erfasst.",out_open:"{n}: aus seit {a}",out_done:"{n}: aus von {a} bis {b} ({m} Min.)",out_unk:"{n}: aus ab {a}, Ende unbekannt",out_dash:"über locAIdash",out_ext:"nicht über locAIdash",
+   devices:"Geräte",logout:"Abmelden",vram_warn_t:"VRAM nach „AI Full Stop“ noch belegt",again:"Erneut stoppen",cancel:"Abbrechen",
   gpu_load:"GPU-Last",cpu_load:"CPU-Last",temp:"Temperatur",power:"Aufnahme",speed:"Speed-Test",
-  stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre:",
+  stop_hint:"Entlädt Modelle und stoppt alle AI-Dienste · fürs Spielen",engines:"AI-Engines",lock_t:"Sperre aktiv",
   lock_txt:"Nur eine Engine darf ein Modell im VRAM halten.",start:"Starten",switch:"Wechseln",stop:"Stoppen",restart:"Neustart",
   btn_running:"Läuft",run_hint:"Dieses Modell läuft. Für andere Einstellungen oder ein anderes Modell zuerst stoppen.",
   services:"Dienste",proj:"Projekt",system:"System",confirm_needed:"Bestätigung nötig",sys_fold:"System-Block ein-/ausklappen",
   dash_started:"Zuletzt gestartet",dash_running:"läuft seit",dash_days:"{d} T {h} Std {m} Min",dash_hm:"{h} Std {m} Min",
   
-  standby:"Standby",sd_delay:"in 30 s",power_fold:"Standby, Neustart, Herunterfahren",msg_title:"Meldungen",gpu_live:"GPU-Last live",chip_rag_only:"Nur Bibliothek",chip_quellen:"Quellenangabe",msg_clear:"Meldungen leeren",msg_none:"Keine Meldungen",msg_back:"Verbindung wieder da.",reboot:"Neustart",shutdown:"Herunterfahren",logs:"Protokoll",load:"Laden",
+  standby:"Standby",sd_delay:"in 30 s",power_fold:"Standby, Neustart, Herunterfahren",msg_title:"Meldungen",chip_rag_only:"Nur Bibliothek",chip_quellen:"Quellenangabe",msg_clear:"Meldungen leeren",msg_none:"Keine Meldungen",msg_back:"Verbindung wieder da.",reboot:"Neustart",shutdown:"Herunterfahren",logs:"Protokoll",load:"Laden",log_live:"Live",
   running:"läuft",stopped:"aus",loading:"lädt …",active:"Aktiv",locked:"Gesperrt",off:"Aus",app_only:"App läuft, kein Modell",
   no_model:"Kein Modell geladen",server_idle:"Server läuft, kein Modell geladen",ctx:"Kontext",n_running:"{n} laufen",basalt_holds:"Strata ist gesperrt, solange Basalt läuft.",basalt_ext:"Basalt läuft außerhalb von locAIdash",
   strata_holds:"Basalt ist gesperrt, solange Strata läuft.",both_free:"Beide Engines sind frei.",strata_in_app:"Modell wählst du in der Strata-App",
@@ -1444,6 +1493,7 @@ const I18N = {
   dlg_cancel:"Abbrechen",
   set_t:"Modell-Einstellungen",set_ctx_choice:"Kleiner = weniger VRAM",set_unchanged:"unverändert",set_unchanged_v:"unverändert ({v})",set_nopref:"keine Vorgabe",set_perm:"Änderungen gelten dauerhaft (Basalt-Datei).",set_once:"Gilt nur für den jeweiligen Start. Deine Wahl wird auf diesem Gerät gemerkt.",set_remembered:"{n} gemerkt",set_measured:"Beim letzten Start belegt: etwa {g} GB VRAM",set_orig:"Ursprünglich: {n}",set_reset:"Ursprüngliche Werte",set_reset_c:"Ursprüngliche Werte für dieses Modell wiederherstellen?",set_apply:"Übernehmen beim Start",set_info:"Nur zur Info",set_not_set:"nicht gesetzt",set_ran:"bereits gelaufen",set_loaded:"läuft gerade",set_fit:"passt",set_nofit:"passt nicht",set_locked:"Gesperrt: Basalt läuft",upd_avail:"Update verfügbar",upd_do:"Aktualisieren",upd_open:"Release-Seite öffnen",upd_busy:"Strata läuft – bitte zuerst beenden",upd_busy_b:"Basalt läuft – bitte zuerst beenden",upd_engine_app:"Engine aktuell · Desktop-App: v{v} in der Strata-App aktualisieren",c_upd_strata:"Strata jetzt aktualisieren? Das kann eine Weile dauern.",upd_running:"Update läuft",c_upd_basalt:"Basalt jetzt aktualisieren? Es wird vorher eine Sicherung angelegt. Das kann eine Weile dauern.",upd_strata_info_btn:"Hinweis zur Desktop-App",upd_strata_info_t:"Strata-Update",upd_strata_info:"Der Knopf oben aktualisiert Engine und Control. Die Desktop-App aktualisierst du separat in der Strata-App.",
   "set_reasoning-effort":"Nachdenken",set_effort_choice:"Weniger = schneller, oft ungenauer",set_default:"Standard: {v}",set_default_o:"{v} (Standard)",
+  "set_idle-unload":"Bei Inaktivität entladen",set_idle_choice:"Gilt ab dem nächsten Basalt-Start",
   eff_none:"aus",eff_off:"aus",eff_low:"niedrig",eff_medium:"mittel",eff_high:"hoch",eff_xhigh:"sehr hoch",eff_max:"maximal",
   set_vision:"Bilder lesen",set_maxcontext:"Kontext",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Kontext",set_parallel:"Parallel",set_mtp:"MTP",
@@ -1462,9 +1512,11 @@ const I18N = {
   loaded:"geladen",est_cfg:"Schätzung aus Konfiguration",est_size:"Schätzung: Dateigröße + {o} GB",
   history:"Verlauf",sp_hist:"Speed-Tests",sp_none:"Noch keine Speed-Tests gespeichert.",sp_dry:"Testmodus: {m}",h_none:"Noch keine Messwerte – der Verlauf füllt sich alle {s} s.",settings:"Quellen",role_family:"Familie",logs_empty:"Keine Logs gefunden.",err_conn:"Verbindung fehlgeschlagen.",session_gone:"Sitzung abgelaufen.",
   disk_show_title:"Speicher",disk_show:"Speicher anzeigen",
-  disk_free:"{f} von {t} GB frei",rec_fit:"Empfehlung: {a} · ≈ {e} GB VRAM · verfügbar {f} GB",rec_fit_speed:"Empfehlung: {a} · ≈ {e} GB VRAM · verfügbar {f} GB · gemessen {v} tok/s",rec_held:"Basalt hält gerade {m}",rec_none:"Kein Basalt-Modell passt in die verfügbaren {f} GB VRAM.",rec_unknown:"Kein VRAM-Wert – Empfehlung nicht möglich.",
+  disk_free:"{f} von {t} GB frei",ph_title:"Physische Festplatten",ph_ok:"in Ordnung",ph_warn:"Warnung",ph_fail:"Fehler",ph_unknown:"unbekannt",rec_fit:"Empfehlung: {a} · ≈ {e} GB VRAM · verfügbar {f} GB",rec_fit_speed:"Empfehlung: {a} · ≈ {e} GB VRAM · verfügbar {f} GB · gemessen {v} tok/s",rec_held:"Basalt hält gerade {m}",rec_none:"Kein Basalt-Modell passt in die verfügbaren {f} GB VRAM.",rec_unknown:"Kein VRAM-Wert – Empfehlung nicht möglich.",
   sp_kind_text:"Text",sp_kind_chat:"Gespräch",sp_kind_json:"JSON",sp_kind_prefill:"Vorfüllung",
-  tab_steuerung:"Steuerung",tab_chat:"Chat",tab_history:"Verlauf + Protokoll",
+  mc_title:"Modellvergleich",mc_none:"Noch keine Modelle in der Tabelle – der erste Start oder Speed-Test füllt sie.",mc_model:"Modell",mc_speed:"Tempo",mc_ttft:"1. Token",mc_load:"Ladezeit",mc_vram:"VRAM",mc_note:"Notiz",mc_note_edit:"Notiz bearbeiten",mc_note_ph:"Notiz (max. 200 Zeichen)",mc_note_saved:"Notiz gespeichert.",mc_note_fail:"Notiz konnte nicht gespeichert werden.",
+  lnk_t:"Eigene Links",lnk_manage:"Verwalten auf der Seite Quellen",
+  tab_steuerung:"Steuerung",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Modell-Benchmark",tab_history:"Verlauf + Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
   chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_rag_on:"RAG",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_rag_only:"Nur aus der Bibliothek antworten",chat_quellen:"Antworten mit Quellenangabe",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zur Steuerung",chat_refresh:"Mit anderen Geräten synchronisieren",chat_pin:"Anheften",chat_unpin:"Losheften",chat_ctx_n:"{n} Nachrichten",
@@ -1542,15 +1594,18 @@ const I18N = {
     chat_rag_doc_rename_ph:"Neuer Name für dieses Dokument:",
     chat_rag_sum:"Bibliothek: {n} Dokumente · {mb} MB",
    chat_rag_hits:"Bibliothek: {n} Treffer",theme_title:"Darstellung",theme_color:"Farbe",theme_shape:"Form",shape_sharp:"Eckig",shape_round:"Rund",theme_font:"Schrift",font_jost:"Jost",font_system:"System",font_roboto:"Roboto",font_segoe:"Segoe UI",font_arial:"Arial",font_georgia:"Georgia",font_cambria:"Cambria",font_consolas:"Consolas",font_trebuchet:"Trebuchet MS",font_verdana:"Verdana",font_calibri:"Calibri",theme_close:"Schließen",gear_open:"Darstellung und Konto",gear_account:"Konto",chat_off_all:"Chat für alle aus",chat_off_family:"Chat für Familie aus",chat_access_saved:"Chat-Einstellung gespeichert.",svc_more_show:"+{n} weitere anzeigen",svc_more_less:"Weniger anzeigen",chat_full:"Vollbild",chat_full_exit:"Vollbild beenden",fold_ca:"Zertifikat installieren",fold_mem:"Kurz zum Memory",fold_src:"Kurz zu den Domains",fold_temp:"Kurz zur Temperatur",fold_rag:"Kurz zu den Dokumenten",fold_bk:"Was immer gesichert wird",fold_bkexp:"Kurz zur Auswahl",fold_fs:"Kurz zum Ankreuzen",fold_oc:"Kurz zum Link",help_msgs:"Meldungen",help_msgs_t:"Was bedeuten die Meldungen?",help_msgs_txt:"Meldungen stehen in der Leiste ganz unten, die neueste oben. Rot heißt: eine Aktion ist fehlgeschlagen – der Text nennt meist den Grund und den Dienst (Basalt, Strata, Open WebUI, SearXNG, OpenCode oder System). Ein grüner Punkt heißt: hat geklappt, ein gelber: läuft noch. Kommt ein Fehler immer wieder, hilft oft ein Neustart des betreffenden Dienstes in der Steuerung.",install_app:"Als App installieren",install_hint:"locAIdash als App hinzufügen – schneller Start, eigenes Fenster.",sw_update:"Neue Version verfügbar.",reload:"Neu laden"},
- en:{devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
+ en:{al_t:"Warning",al_hide:"Hide",al_ram:"Memory is {v} % full (limit {l} %).",al_vram:"VRAM is {v} % full (limit {l} %).",al_temp:"GPU is at {v} °C (limit {l} °C).",
+   h_d7:"7 d",h_d30:"30 d",en_gpu:"Electricity (GPU only)",en_cpu:"Electricity (GPU + CPU)",en_pc:"Electricity (PC, estimated)",en_full:"CPU and rest from {d}",en_today:"Today",en_d7:"7 days",en_d30:"30 days",en_since:"recorded since {d}",
+   out_t:"Service outages",out_none:"No outages recorded.",out_open:"{n}: off since {a}",out_done:"{n}: off from {a} to {b} ({m} min)",out_unk:"{n}: off from {a}, end unknown",out_dash:"via locAIdash",out_ext:"not via locAIdash",
+   devices:"Devices",logout:"Sign out",vram_warn_t:"VRAM still in use after “AI Full Stop”",again:"Stop again",cancel:"Cancel",
   gpu_load:"GPU load",cpu_load:"CPU load",temp:"Temperature",power:"Power",speed:"Speed test",
-  stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock:",
+  stop_hint:"Unloads models and stops all AI services · for gaming",engines:"AI engines",lock_t:"Lock active",
   lock_txt:"Only one engine may hold a model in VRAM.",start:"Start",switch:"Switch",stop:"Stop",restart:"Restart",
   btn_running:"Running",run_hint:"This model is running. Stop it first to use other settings or another model.",
   services:"Services",proj:"Project",system:"System",confirm_needed:"Confirmation required",sys_fold:"Collapse or expand the system block",
   dash_started:"Last started",dash_running:"running for",dash_days:"{d} d {h} h {m} min",dash_hm:"{h} h {m} min",
   
-  standby:"Sleep",sd_delay:"in 30 s",power_fold:"Sleep, restart, shut down",msg_title:"Messages",gpu_live:"GPU load, live",chip_rag_only:"Library only",chip_quellen:"Citations",msg_clear:"Clear messages",msg_none:"No messages",msg_back:"Connection restored.",reboot:"Restart",shutdown:"Shut down",logs:"Logs",load:"Load",
+  standby:"Sleep",sd_delay:"in 30 s",power_fold:"Sleep, restart, shut down",msg_title:"Messages",chip_rag_only:"Library only",chip_quellen:"Citations",msg_clear:"Clear messages",msg_none:"No messages",msg_back:"Connection restored.",reboot:"Restart",shutdown:"Shut down",logs:"Logs",load:"Load",log_live:"Live",
   running:"running",stopped:"off",loading:"loading …",active:"Active",locked:"Locked",off:"Off",app_only:"App running, no model",
   no_model:"No model loaded",server_idle:"Server running, no model loaded",ctx:"Context",n_running:"{n} running",basalt_holds:"Strata is locked while Basalt is running.",basalt_ext:"Basalt is running outside of locAIdash",
   strata_holds:"Basalt is locked while Strata is running.",both_free:"Both engines are free.",strata_in_app:"Pick the model in the Strata app",
@@ -1613,6 +1668,7 @@ const I18N = {
   dlg_cancel:"Cancel",
   set_t:"Model settings",set_ctx_choice:"Smaller = less VRAM",set_unchanged:"unchanged",set_unchanged_v:"unchanged ({v})",set_nopref:"no preference",set_perm:"Changes are permanent (Basalt file).",set_once:"Applies to that start only. Your choice is remembered on this device.",set_remembered:"{n} remembered",set_measured:"Used at the last start: about {g} GB VRAM",set_orig:"Originally: {n}",set_reset:"Original values",set_reset_c:"Restore the original values for this model?",set_apply:"Apply on start",set_info:"Info only",set_not_set:"not set",set_ran:"ran before",set_loaded:"running now",set_fit:"fits",set_nofit:"does not fit",set_locked:"Locked: Basalt is running",upd_avail:"Update available",upd_do:"Update",upd_open:"Open release page",upd_busy:"Strata is running – stop it first",upd_busy_b:"Basalt is running – stop it first",upd_engine_app:"Engine up to date · Desktop app: update to v{v} in the Strata app",c_upd_strata:"Update Strata now? This may take a while.",upd_running:"Update running",c_upd_basalt:"Update Basalt now? A backup is made first. This may take a while.",upd_strata_info_btn:"Desktop app note",upd_strata_info_t:"Strata update",upd_strata_info:"The button above updates Engine and Control. Update the desktop app separately in the Strata app.",
   "set_reasoning-effort":"Thinking",set_effort_choice:"Less = faster, often less accurate",set_default:"default: {v}",set_default_o:"{v} (default)",
+  "set_idle-unload":"Unload when idle",set_idle_choice:"Takes effect at the next Basalt start",
   eff_none:"off",eff_off:"off",eff_low:"low",eff_medium:"medium",eff_high:"high",eff_xhigh:"very high",eff_max:"maximum",
   set_vision:"Read images",set_maxcontext:"Context",set_maxrunning:"max-running",set_kv:"KV",set_spec:"spec",
   set_context:"Context",set_parallel:"Parallel",set_mtp:"MTP",
@@ -1631,9 +1687,11 @@ const I18N = {
   loaded:"loaded",est_cfg:"estimate from config",est_size:"estimate: file size + {o} GB",
   history:"History",sp_hist:"Speed tests",sp_none:"No speed tests stored yet.",sp_dry:"Test mode: {m}",h_none:"No samples yet – the history fills every {s} s.",settings:"Sources",role_family:"Family",logs_empty:"No logs found.",err_conn:"Connection failed.",session_gone:"Session expired.",
   disk_show_title:"Storage",disk_show:"Show storage",
-  disk_free:"{f} of {t} GB free",rec_fit:"Recommendation: {a} · ≈ {e} GB VRAM · available {f} GB",rec_fit_speed:"Recommendation: {a} · ≈ {e} GB VRAM · available {f} GB · measured {v} tok/s",rec_held:"Basalt is currently holding {m}",rec_none:"No Basalt model fits in the available {f} GB VRAM.",rec_unknown:"No VRAM reading – no recommendation possible.",
+  disk_free:"{f} of {t} GB free",ph_title:"Physical disks",ph_ok:"OK",ph_warn:"Warning",ph_fail:"Failure",ph_unknown:"unknown",rec_fit:"Recommendation: {a} · ≈ {e} GB VRAM · available {f} GB",rec_fit_speed:"Recommendation: {a} · ≈ {e} GB VRAM · available {f} GB · measured {v} tok/s",rec_held:"Basalt is currently holding {m}",rec_none:"No Basalt model fits in the available {f} GB VRAM.",rec_unknown:"No VRAM reading – no recommendation possible.",
   sp_kind_text:"Text",sp_kind_chat:"Chat",sp_kind_json:"JSON",sp_kind_prefill:"Prefill",
-  tab_steuerung:"Controls",tab_chat:"Chat",tab_history:"History + Logs",
+  mc_title:"Model comparison",mc_none:"No models in the table yet – the first start or speed test fills it.",mc_model:"Model",mc_speed:"Speed",mc_ttft:"First token",mc_load:"Load time",mc_vram:"VRAM",mc_note:"Note",mc_note_edit:"Edit note",mc_note_ph:"Note (max. 200 characters)",mc_note_saved:"Note saved.",mc_note_fail:"Note could not be saved.",
+  lnk_t:"Own links",lnk_manage:"Manage on the Sources page",
+  tab_steuerung:"Controls",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Model benchmark",tab_history:"History + Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
   chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_rag_on:"RAG",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_rag_only:"Answer from library only",chat_quellen:"Cite sources",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to controls",chat_refresh:"Sync with other devices",chat_pin:"Pin",chat_unpin:"Unpin",chat_ctx_n:"{n} messages",
@@ -1723,7 +1781,7 @@ const nf = (n, d) => (n == null || isNaN(n)) ? "–" : Number(n).toLocaleString(
 // damit Ember/Neon durchschlagen. Gelesen wird von <body>, dort sitzt auch die Neon-Variable.
 const cssVar = n => getComputedStyle(document.body).getPropertyValue(n).trim();
 const rgbaVar = (n, a) => "rgba(" + cssVar(n) + "," + a + ")";
-let lastM = null, lastS = null, logsData = null, hist = [];
+let lastM = null, lastS = null, logsData = null;
 
 function applyI18n(){
   document.documentElement.lang = lang;
@@ -1732,7 +1790,7 @@ function applyI18n(){
   document.querySelectorAll("[data-i18n-title]").forEach(el => { el.title = t(el.dataset.i18nTitle); el.setAttribute("aria-label", el.title); });
   $("langBtn").textContent = lang === "de" ? "English" : "Deutsch";
   msgRender();
-  if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist(); if (bkSelItems && !$("bkSel").hidden) bkSelRender(); if (chatInited && !chatCtrl) chatRenderLog();
+  if (lastM) renderM(lastM); if (lastS) renderS(lastS); if (logsData) renderLogs(); if (histData) renderHist(); if (mdl) renderPicker(); if (bkData) renderBackup(); if (spData) renderSpeedHist(); if (mcData) renderModelCompare(); if (lnkData) renderLinks(); if (bkSelItems && !$("bkSel").hidden) bkSelRender(); if (chatInited && !chatCtrl) chatRenderLog();
   startBtns();   // 30.12.: Knopf-Text sofort in der neuen Sprache (startBtns verlaesst sich auf leere lastS/mdl)
 }
 function setLang(l){
@@ -1800,8 +1858,21 @@ function msgRender(){
 $("msgClear").addEventListener("click", () => { uiMsgs = []; msgRender(); });
 function setArc(id, pct){ const p = Math.max(0, Math.min(100, pct || 0)); $(id).setAttribute("stroke-dasharray", p.toFixed(1) + " 100"); }
 
+// Sperre-Hinweis (31.12.): zugeklappt, bis man ihn oeffnet; der Zustand bleibt pro Geraet gemerkt.
+try { $("lockBar").open = localStorage.getItem("aib_lock_open") === "1"; } catch(e) {}
+$("lockBar").addEventListener("toggle", () => { try { localStorage.setItem("aib_lock_open", $("lockBar").open ? "1" : "0"); } catch(e) {} });
+// Grenzwert-Warnungen (31.12.): "Ausblenden" gilt, bis eine andere Warnung dazukommt oder alle weg sind.
+let alertHidden = [];
+function renderAlerts(list){
+  if (!list.length) alertHidden = [];
+  $("alertWarn").hidden = !list.some(a => !alertHidden.includes(a.key));
+  $("alertTxt").textContent = " " + list.map(a => t("al_" + a.key, {v: a.value, l: a.limit})).join(" ");
+}
+$("alertHide").addEventListener("click", () => { alertHidden = ((lastM && lastM.alerts) || []).map(a => a.key); $("alertWarn").hidden = true; });
+
 function renderM(m){
   lastM = m;
+  renderAlerts(m.alerts || []);
   const g = m.gpu || {}, r = m.ram || {};
   // Kopf-Ringe (17.12.):groessere Doppel-Ringe - aussen VRAM/GPU, innen RAM/CPU; Temperatur+Watt als kleine Werte
   if (g.ok) {
@@ -1824,15 +1895,6 @@ function renderM(m){
   // Letzte Aktion (16.12.): keine Separate-Anzeige mehr - set_last schreibt ohnehin ins Aktions-Log
   $("live").classList.remove("stale"); $("live").title = m.time;
 }
-function pushHist(v){
-  if (v == null) return; hist.push(v); if (hist.length > 60) hist.shift();
-  const n = hist.length; if (n < 2) return;
-  const pts = hist.map((y, i) => ((i/(60-1))*240).toFixed(1) + "," + (27 - y*0.26).toFixed(1));
-  const off = (240 - ((n-1)/(60-1))*240);
-  const shifted = hist.map((y, i) => (off + (i/(60-1))*240).toFixed(1) + "," + (27 - y*0.26).toFixed(1));
-  $("sparkLine").setAttribute("points", shifted.join(" "));
-  $("sparkFill").setAttribute("points", off.toFixed(1) + ",28 " + shifted.join(" ") + " 240,28");
-}
 function setRun(id, v){ $(id).dataset.run = v; }
 function disksShown(){ try { return localStorage.getItem("aib_disks_show") !== "0"; } catch(e) { return true; } }
 function renderDisks(s){
@@ -1849,6 +1911,30 @@ function renderDisks(s){
     const fill = document.createElement("i"); fill.style.width = Math.min(100, Math.max(0, (1 - d.free_gib / d.total_gib) * 100)) + "%";
     bar.appendChild(fill); row.append(lab, bar); box.appendChild(row);
   });
+  // 31.12. (3d): physische Festplatten aus dem Hintergrund-Check (Get-PhysicalDisk).
+  // Nur gecachte Werte; unbekannt ist ein eigener Zustand, nie "in Ordnung".
+  const pd = s.phys_disks || {};
+  const meds = {ssd: "SSD", hdd: "HDD", scm: "SCM"};
+  const states = {ok: "ph_ok", warn: "ph_warn", fail: "ph_fail", unknown: "ph_unknown"};
+  (pd.disks || []).forEach(d => {
+    if (!d) return;
+    const row = document.createElement("div"); row.className = "disk-row";
+    const lab = document.createElement("div"); lab.className = "dl";
+    const sp = document.createElement("span"); sp.className = "ph-" + (states[d.state] ? d.state : "unknown");
+    const parts = [(meds[String(d.media || "").toLowerCase()] || t("ph_unknown")) + (d.number != null ? " " + d.number : "")];
+    if (d.size_gb != null) parts.push(nf(d.size_gb, 0) + " GB");
+    parts.push(t(states[d.state] || "ph_unknown"));
+    sp.textContent = parts.join(" · ");
+    lab.appendChild(sp); row.appendChild(lab); box.appendChild(row);
+  });
+  if (pd.ok === false && !(pd.disks || []).length) {
+    // fehlgeschlagene Abfrage vor dem ersten Ergebnis: unbekannt, nichts Echtes behaupten
+    const row = document.createElement("div"); row.className = "disk-row";
+    const lab = document.createElement("div"); lab.className = "dl";
+    const sp = document.createElement("span"); sp.className = "ph-unknown";
+    sp.textContent = t("ph_title") + ": " + t("ph_unknown");
+    lab.appendChild(sp); row.appendChild(lab); box.appendChild(row);
+  }
 }
 // Engine-Start-Sichtbarkeit (29.12.): Direkt nach dem Start-Klick zeigt die Engine-Karte
 // "startet … <Modell> · seit m:ss" mit Spinner, die andere Engine erscheint sofort auf allen
@@ -2124,23 +2210,66 @@ function renderSvcStrip(sv){
   more.textContent = svcMoreOpen ? t("svc_more_less") : t("svc_more_show", {n: rest.length});
   lastSvc = sv;
 }
-function renderLogs(){
-  const sel = $("logSel"), cur = sel.value, items = (logsData && logsData.logs) || [];
-  sel.innerHTML = ""; items.forEach((l, i) => { const o = document.createElement("option"); o.value = i; o.textContent = l.label + " · " + l.mtime; sel.appendChild(o); });
-  if (cur && cur < items.length) sel.value = cur;
-  const it = items[sel.value || 0];
-  $("logBox").textContent = it ? it.lines.join("\n") : t("logs_empty");
-  $("logBox").scrollTop = 1e9;
+let logShown = null;   // Label des angezeigten Protokolls
+function logShow(it, toEnd){
+  // 3b: zum Ende nur, wenn man schon dort war oder ein anderes Protokoll waehlt; sonst Position behalten.
+  // Unveraenderter Text bleibt stehen, damit eine Markierung nicht verloren geht.
+  const box = $("logBox"), txt = it ? it.lines.join("\n") : t("logs_empty"), label = it ? it.label : null;
+  const end = toEnd || label !== logShown || box.scrollHeight - box.scrollTop - box.clientHeight < 8, top = box.scrollTop;
+  if (box.textContent !== txt) box.textContent = txt;
+  logShown = label;
+  box.scrollTop = end ? 1e9 : top;
 }
-async function loadLogs(){ try { logsData = await api("/api/logs"); renderLogs(); } catch(e) {} }
+const logOptText = l => l.label + " · " + l.mtime;
+function renderLogs(){
+  const sel = $("logSel"), items = (logsData && logsData.logs) || [];
+  const at = Math.max(0, items.findIndex(l => l.label === logShown));   // gleiche Wahl, auch wenn die Liste sich aendert
+  sel.innerHTML = ""; items.forEach((l, i) => { const o = document.createElement("option"); o.value = i; o.textContent = logOptText(l); sel.appendChild(o); });
+  if (items.length) sel.value = at;
+  logShow(items[at]);
+}
+async function loadLogs(){ try { logsData = await api("/api/logs"); renderLogs(); $("logBox").scrollTop = 1e9; } catch(e) {} }
 $("logBtn").addEventListener("click", loadLogs);
-$("logSel").addEventListener("change", renderLogs);
+$("logSel").addEventListener("change", () => logShow(logLiveSel(), true));
+// 3b: Live-Schalter (bei jedem Seitenladen aus). Anfragen laufen nur, solange der
+// Schalter an ist, der Tab offen und die Seite sichtbar; immer nur eine Anfrage.
+// Nach einem Fehler bleibt es still bis zur naechsten Runde (3 s), keine Meldungen.
+let liveTimer = null, liveBusy = false;
+function logLiveSel(){ const items = (logsData && logsData.logs) || []; return items[+$("logSel").value || 0] || null; }
+async function loadLiveLog(){
+  if (liveBusy) return;                                    // eine Anfrage nach der anderen
+  const cur = logLiveSel();
+  if (!cur) return;
+  const label = cur.label;                                 // bekanntes Label vom Server, nie ein Pfad
+  liveBusy = true;
+  try {
+    const d = await api("/api/logs?label=" + encodeURIComponent(label));
+    if (!d || !Array.isArray(d.logs) || !d.logs.length) return;   // Fehler: still bis zur naechsten Runde
+    const arr = (logsData && logsData.logs) || [];
+    const i = arr.findIndex(x => x.label === label);
+    if (i < 0) return;
+    logsData.logs[i] = d.logs[0];                          // nur das gewaehlte Protokoll ersetzen
+    const still = logLiveSel();
+    // nur den Text dieses Eintrags aendern: ein Neuaufbau wuerde ein offenes Auswahlmenue zuklappen
+    const o = $("logSel").options[i], ot = logOptText(d.logs[0]);
+    if (o && o.textContent !== ot) o.textContent = ot;
+    if (still && still.label === label) logShow(still);    // eine spaete Antwort ueberschreibt die gewechselte Auswahl nicht
+  } catch(e) {}
+  finally { liveBusy = false; }
+}
+function logLiveApply(){
+  const on = $("logLive").checked && !document.hidden && !$("pane-history").hidden;
+  if (liveTimer && !on) { clearInterval(liveTimer); liveTimer = null; }
+  if (!liveTimer && on) liveTimer = setInterval(loadLiveLog, 3000);
+}
+$("logLive").addEventListener("change", () => { logLiveApply(); if ($("logLive").checked) loadLiveLog(); });
+document.addEventListener("visibilitychange", logLiveApply);
 
 // ---- history graphs (inline SVG, no libraries)
-let histData = null, histH = 6;
+let histData = null, longData = null, longAt = 0, histH = 6;
 try { histH = +(localStorage.getItem("aib_hist_h") || 6); } catch(e) {}
 const SVGNS = $("gTemp").namespaceURI;  // SVG namespace taken from the inline SVG (no URL literal)
-function drawChart(id, rows, series, lo, hi){
+function drawChart(id, rows, series, lo, hi, step){
   const svg = $(id); while (svg.firstChild) svg.removeChild(svg.firstChild);
   if (!rows.length) return;
   const t0 = rows[0][0], t1 = Math.max(rows[rows.length-1][0], t0 + 1);
@@ -2151,7 +2280,7 @@ function drawChart(id, rows, series, lo, hi){
     let seg = [], segs = [], prev = null;
     rows.forEach(r => {
       const v = r[col];
-      if (v == null || (prev != null && r[0] - prev > (histData.interval_s || 30) * 3)) { if (seg.length) segs.push(seg); seg = []; }
+      if (v == null || (prev != null && r[0] - prev > (step || 30) * 3)) { if (seg.length) segs.push(seg); seg = []; }
       if (v != null) seg.push([((r[0]-t0)/(t1-t0))*300, 58 - Math.max(0, Math.min(1, (v-lo)/((hi-lo)||1)))*56]);
       prev = r[0];
     });
@@ -2171,24 +2300,54 @@ function mm(rows, col){ let a = null, b = null; rows.forEach(r => { const v = r[
 function renderHist(){
   document.querySelectorAll("#rng .btn").forEach(b => b.classList.toggle("on", +b.dataset.h === histH));
   if (!histData) return;
-  const cut = histData.now - histH * 3600, rows = (histData.samples || []).filter(r => r[0] >= cut);
-  const vt = histData.vram_total_mib || 0;
+  renderEnergy(); renderOutages();
+  // Laengere Zeitraeume kommen aus dem 10-Minuten-Verlauf; dort stehen die Hoechstwerte 5 Spalten weiter.
+  const long = histH > histData.hours, src = long ? longData : histData;
+  if (!src) return;
+  const step = src.interval_s, mc = c => long ? c + 5 : c;
+  const cut = src.now - histH * 3600, rows = (src.samples || []).filter(r => r[0] >= cut);
+  const vt = src.vram_total_mib || 0;
   const mrows = rows.map(r => [r[0], r[5], vt && r[4] != null ? 100 * r[4] / vt : null]);
-  const [tlo, thi] = mm(rows, 1), [, phi] = mm(rows, 2);
-  drawChart("gTemp", rows, [[1, cssVar("--amber"), rgbaVar("--amber-rgb", .12)]], Math.min(30, tlo ?? 30), Math.max(90, thi ?? 90));
-  drawChart("gPow", rows, [[2, cssVar("--cyan"), rgbaVar("--acc-rgb", .12)]], 0, Math.max(100, Math.ceil((phi || 0) / 50) * 50));
-  drawChart("gUtil", rows, [[3, cssVar("--gpu"), rgbaVar("--gpu-rgb", .14)]], 0, 100);
-  drawChart("gMem", mrows, [[1, cssVar("--ram"), null], [2, cssVar("--vram"), null]], 0, 100);
+  const [tlo, thi] = mm(rows, 1), [, phi] = mm(rows, 2), rnd = v => Math.round(v);
+  drawChart("gTemp", rows, [[1, cssVar("--amber"), rgbaVar("--amber-rgb", .12)]], Math.min(30, tlo ?? 30), Math.max(90, thi ?? 90), step);
+  drawChart("gPow", rows, [[2, cssVar("--cyan"), rgbaVar("--acc-rgb", .12)]], 0, Math.max(100, Math.ceil((phi || 0) / 50) * 50), step);
+  drawChart("gUtil", rows, [[3, cssVar("--gpu"), rgbaVar("--gpu-rgb", .14)]], 0, 100, step);
+  drawChart("gMem", mrows, [[1, cssVar("--ram"), null], [2, cssVar("--vram"), null]], 0, 100, step);
   const last = rows[rows.length - 1];
-  const mx = (c, u, d) => { const [, b] = mm(rows, c); return b == null ? "" : "max " + nf(b, d||0) + u; };
+  const mx = (c, u, d) => { const [, b] = mm(rows, mc(c)); return b == null ? "" : "max " + nf(b, d||0) + u; };
   const put = (id, v, max) => { const el = $(id); el.textContent = v; if (max) { const sm = document.createElement("small"); sm.textContent = max; el.prepend(sm); } };
-  if (last && last[1] != null) put("gTempV", last[1] + " °C", mx(1, " °C")); else put("gTempV", "–");
+  if (last && last[1] != null) put("gTempV", rnd(last[1]) + " °C", mx(1, " °C")); else put("gTempV", "–");
   if (last && last[2] != null) put("gPowV", nf(last[2], 0) + " W", mx(2, " W")); else put("gPowV", "–");
-  if (last && last[3] != null) put("gUtilV", last[3] + " %", mx(3, " %")); else put("gUtilV", "–");
-  $("gMemV").textContent = last ? (last[5] != null ? last[5] + " %" : "–") + (vt && last[4] != null ? " · " + Math.round(100 * last[4] / vt) + " %" : "") : "–";
-  const tf = s => new Date(s * 1000).toLocaleTimeString(lang === "de" ? "de-DE" : "en-GB", {hour: "2-digit", minute: "2-digit"});
+  if (last && last[3] != null) put("gUtilV", rnd(last[3]) + " %", mx(3, " %")); else put("gUtilV", "–");
+  $("gMemV").textContent = last ? (last[5] != null ? rnd(last[5]) + " %" : "–") + (vt && last[4] != null ? " · " + Math.round(100 * last[4] / vt) + " %" : "") : "–";
+  const tf = histH > 6 ? dayTime : s => msgTime(new Date(s * 1000));
   $("gFrom").textContent = rows.length ? tf(rows[0][0]) : t("h_none", {s: histData.interval_s});
   $("gTo").textContent = rows.length ? tf(last[0]) : "";
+}
+function dayTime(s){ return new Date(s * 1000).toLocaleString(lang === "de" ? "de-DE" : "en-GB", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}); }
+function renderEnergy(){
+  const e = histData.energy, el = $("gEnergy");
+  el.textContent = "";
+  if (!e || !e.since) return;
+  const add = (tag, text, cls) => { const x = document.createElement(tag); x.textContent = text; if (cls) x.className = cls; el.appendChild(x); };
+  add("span", t("en_" + (e.scope || "gpu")), "h-tt");
+  ["today", "d7", "d30"].forEach(k => {
+    add("span", t("en_" + k)); add("b", nf(e[k], 2) + " kWh"); add("b", e.price_ct ? nf(e[k] * e.price_ct / 100, 2) + " €" : "");
+  });
+  add("span", t("en_since", {d: dayTime(e.since)}), "all");
+  if (e.full_since) add("span", t("en_full", {d: dayTime(e.full_since)}), "all");
+}
+function renderOutages(){
+  const box = $("outList"), names = {basalt: "Basalt", owui: "Open WebUI", searxng: "SearXNG", opencode: "OpenCode Phone"};
+  const list = (histData.outages || []).slice(0, 8);
+  box.textContent = list.length ? "" : t("out_none");
+  list.forEach(o => {
+    const row = document.createElement("div"), v = {n: names[o.id] || o.id, a: dayTime(o.down)};
+    if (o.up > 0) { v.b = dayTime(o.up); v.m = Math.max(1, Math.round((o.up - o.down) / 60)); }
+    row.textContent = t(o.up == null ? "out_open" : o.up > 0 ? "out_done" : "out_unk", v) + " · " + t(o.dash ? "out_dash" : "out_ext");
+    if (!o.dash) row.className = "bad";
+    box.appendChild(row);
+  });
 }
 // ---- model picker
 let mdl = null;
@@ -2289,6 +2448,12 @@ function storedOpts(k){ try { return JSON.parse(localStorage.getItem(k)) || {}; 
 // vision "cpu"/"gpu"/GPU number -> "ein (CPU)"/"ein (GPU)"/"ein (GPU n)"
 const setVal = (key, v) => {
   if (key === "reasoning-effort" && ["none", "off", "low", "medium", "high", "xhigh", "max"].includes(v)) return t("eff_" + v);
+  // 31.12.: idle-unload shows seconds as minutes; "off" (the key is removed) reads "aus"/"off"
+  if (key === "idle-unload") {
+    if (v === "off") return t("set_val_off");
+    const n = Number(v);
+    if (v !== "" && !isNaN(n)) return nf(n / 60, n % 60 ? 1 : 0) + " min";
+  }
   if (key === "vision" || key === "mtp") {
     if (v === "off") return t("set_val_off");
     if (v === "on" || v === "dynamic") return t("set_val_on");
@@ -2806,14 +2971,80 @@ function drawSpark(vals){
   s.appendChild(pl);
 }
 async function loadSpeedHist(){ try { spData = await api("/api/speedhistory"); renderSpeedHist(); } catch(e) {} }
-async function loadHist(){ try { histData = await api("/api/history"); renderHist(); } catch(e) {} }
-document.querySelectorAll("#rng .btn").forEach(b => b.addEventListener("click", () => { histH = +b.dataset.h; try { localStorage.setItem("aib_hist_h", histH); } catch(e) {} renderHist(); }));
+// Modellvergleich (31.12., 2a): Werte nur per textContent, Notiz-Button nur fuer Admins.
+let mcData = null;
+let lnkData = null;   // 31.12. (3a): eigene Links vom Server (familienfilter ist serverseitig)
+function renderModelCompare(){
+  const box = $("mcBody"); while (box.firstChild) box.removeChild(box.firstChild);
+  const items = (mcData && mcData.items) || [];
+  if (!items.length) {
+    const tr = document.createElement("tr"), td = document.createElement("td");
+    td.className = "mc-none"; td.colSpan = 6; td.textContent = t("mc_none");
+    tr.appendChild(td); box.appendChild(tr); return;
+  }
+  const admin = BOOT.role === "admin";
+  items.forEach(it => {
+    const tr = document.createElement("tr");
+    const td = (v, cls) => { const d = document.createElement("td"); if (cls) d.className = cls; d.textContent = v; tr.appendChild(d); return d; };
+    const nameTd = document.createElement("td"), nm = document.createElement("span"), en = document.createElement("small");
+    nm.textContent = it.model || "–"; en.textContent = it.engine || ""; nameTd.append(nm, en); tr.appendChild(nameTd);
+    td(it.tok_s == null ? "–" : nf(it.tok_s, 1) + " tok/s" + (it.approx ? t("approx") : ""));
+    td(it.ttft_ms == null ? "–" : nf(it.ttft_ms) + " ms");
+    td(it.load_s == null ? "–" : nf(it.load_s, 1) + " s");
+    td(it.est_mib == null ? "–" : "≈ " + nf(it.est_mib / 1024, 1) + " GB");
+    const noteTd = td(it.note || "–", "mc-note");
+    if (admin) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn sm"; b.textContent = "✎";
+      b.title = t("mc_note_edit"); b.setAttribute("aria-label", t("mc_note_edit"));
+      b.addEventListener("click", () => mcNoteEdit(it.key, it.note || ""));
+      noteTd.appendChild(b);
+    }
+    box.appendChild(tr);
+  });
+}
+async function mcNoteEdit(key, cur){
+  const input = prompt(t("mc_note_ph"), cur);
+  if (input === null) return;   // Abbrechen: die Notiz bleibt
+  try {
+    const r = await api("/api/modelcompare/note", {key: key, note: input.trim().slice(0, 200)});
+    if (r && r.ok) { msg(t("mc_note_saved"), true); loadModelCompare(); }
+    else msg((r && r.message) || t("mc_note_fail"), false);
+  } catch(e) { msg(t("err_conn"), false); }
+}
+async function loadModelCompare(){ try { mcData = await api("/api/modelcompare"); renderModelCompare(); } catch(e) {} }
+
+// 31.12. (3a): Eigene Links auf dem Steuerung-Tab. Der Server filtert nach Rolle (Familie sieht
+// nur family=true); Werte gehen nur durch textContent, Links oeffnen in einem neuen Tab.
+function renderLinks(){
+  const card = $("cardLinks"), box = $("linkList");
+  if (!lnkData || !lnkData.length) { card.hidden = true; box.textContent = ""; return; }
+  card.hidden = false;
+  $("hLinks").textContent = BOOT.role === "admin" ? t("lnk_manage") : "";
+  box.textContent = "";
+  lnkData.forEach(l => {
+    const a = document.createElement("a");
+    a.href = l.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+    const n = document.createElement("span"); n.textContent = l.name;
+    const u = document.createElement("small"); u.textContent = l.url;
+    a.appendChild(n); a.appendChild(u); box.appendChild(a);
+  });
+}
+async function loadLinks(){ try { lnkData = (await api("/api/links")).links || []; } catch(e) { return; } renderLinks(); }
+async function loadHist(){
+  try {
+    histData = await api("/api/history");
+    if (histH > histData.hours && Date.now() - longAt > 300000) { longData = await api("/api/historylong"); longAt = Date.now(); }
+    renderHist();
+  } catch(e) {}
+}
+document.querySelectorAll("#rng .btn").forEach(b => b.addEventListener("click", () => { histH = +b.dataset.h; try { localStorage.setItem("aib_hist_h", histH); } catch(e) {} renderHist(); if (histData && histH > histData.hours) loadHist(); }));
 setInterval(() => { if (!document.hidden) loadHist(); }, 30000);
 
 let mBusy = false, sBusy = false, fails = 0;
 async function pollM(){
   if (document.hidden || mBusy) return; mBusy = true;
-  try { const m = await api("/api/metrics"); if (fails > 1) msg(t("msg_back"), true); fails = 0; renderM(m); pushHist(m.gpu && m.gpu.ok ? m.gpu.util_pct : null); }
+  try { const m = await api("/api/metrics"); if (fails > 1) msg(t("msg_back"), true); fails = 0; renderM(m);  }
   catch(e) { if (++fails === 2) msg(t("err_conn"), false);
     if (fails > 1) { $("live").classList.add("stale"); $("live").title = t("stale"); } }
   finally { mBusy = false; }
@@ -2939,7 +3170,7 @@ $("speedBtn").addEventListener("click", async () => {
   try {
     const r = await api("/api/speedtest", {kind: $("speedKind").value});
     if (r.ok && r.dry_run) msg(t("sp_dry", {m: r.message}), true);
-    else if (r.ok) { loadSpeedHist(); msg(t("sp_ok", {e: r.engine + " · " + r.model, v: nf(r.tok_s,1), n: r.tokens, f: r.ttft_ms}) + (r.approx ? t("approx") : ""), true); }
+    else if (r.ok) { loadSpeedHist(); loadModelCompare(); msg(t("sp_ok", {e: r.engine + " · " + r.model, v: nf(r.tok_s,1), n: r.tokens, f: r.ttft_ms}) + (r.approx ? t("approx") : ""), true); }
     else msg(r.message === "no_engine" ? t("sp_no_engine") : r.message === "busy" ? t("sp_busy") : t("sp_fail", {m: r.message}), false);
   } catch(e) { msg(t("err_conn"), false); } finally { b.disabled = false; }
 });
@@ -2962,7 +3193,7 @@ $("chatOffFamily").addEventListener("change", function(){ chatAccessChange("fami
 // Areas hidden via config.json ("ui": {"hide"}) disappear here; if all are hidden, only the hero remains.
 // 19.12.: "engines" und "services" sind zu "steuerung" verschmolzen; TAB_ALIAS haelt
 // alte localStorage-Werte, ?tab=-Links und Manifest-Verknuepfungen lauffaehig.
-const TABS = ["steuerung", "chat", "history"];
+const TABS = ["steuerung", "chat", "benchmark", "history"];
 const TAB_ALIAS = {engines: "steuerung", services: "steuerung"};
 const HIDDEN = new Set((BOOT.ui_hide || []).map(x => TAB_ALIAS[x] || x));
 function chatAccessLocked(){
@@ -2980,10 +3211,14 @@ function showTab(id){
   if (!id) return;
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === id));
   document.querySelectorAll(".pane").forEach(p => p.hidden = p.id !== "pane-" + id);
+  // schmaler Bildschirm: den gewaehlten Reiter in der Leiste sichtbar machen (nur seitlich)
+  const tb = $("tabs"), on = tb.querySelector(".tab.on");
+  if (on) { const r = on.getBoundingClientRect(), q = tb.getBoundingClientRect(); tb.scrollLeft += r.left - q.left - (q.width - r.width) / 2; }
   // System + Sicherung bleiben auf allen Tabs in der Leiste sichtbar (19.12., Topse)
   try { localStorage.setItem("aib_tab", id); } catch(e) {}
   if (id === "history" && !logsData) loadLogs();
   if (id === "chat" && typeof chatInit === "function") { chatInit(); chatVisionUpdate(); }   // chat tab: lazy init (defined by the chat block)
+  logLiveApply();   // 3b: Live-Timer stoppt beim Tabwechsel, laeuft weiter nur im history-Tab
 }
 document.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 $("chatToEngines").addEventListener("click", () => showTab("steuerung"));
@@ -5710,7 +5945,7 @@ let t0 = "steuerung"; try { t0 = localStorage.getItem("aib_tab") || "steuerung";
 try { const qtab = new URLSearchParams(location.search).get("tab"); if (qtab && (TABS.indexOf(qtab) >= 0 || TAB_ALIAS[qtab])) t0 = qtab; } catch(e) {}
 // Kein direktes loadModels() hier: der erste Status-Poll rendert renderS, und dort laedt
 // holdKey !== mdlHoldKey die Modellliste einmal - ein direkter Aufruf holte sie doppelt.
-showTab(t0); chatAccessApply(CHAT.access || {}); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadBackup(); loadUpdates();
+showTab(t0); chatAccessApply(CHAT.access || {}); applyI18n(); pollM(); pollS(); loadHist(); loadSpeedHist(); loadModelCompare(); loadLinks(); loadBackup(); loadUpdates();
 // PWA: register the cache-safe service worker (needs HTTPS with a certificate the device trusts)
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js", {scope: "/", updateViaCache: "none"}).then(reg => {
   // Update-Hinweis (18.12.): läuft schon ein alter Worker? Dann nur melden, nie allein neu laden.

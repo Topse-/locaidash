@@ -1,6 +1,6 @@
 # Chat
 
-Ein nativer Chat-Tab zwischen „Steuerung" und „Verlauf + Protokoll": Er spricht
+Ein nativer Chat-Tab zwischen „Steuerung" und „Benchmark": Er spricht
 direkt mit dem Modell, das gerade geladen ist (Basalt → Strata → deine eigenen
 Engines) — ohne Open WebUI. Der Chat nutzt das lokale Modell und dein LAN/VPN.
 Die Websuche darf zusätzlich die Volltexte ihrer Treffer aus dem Internet laden
