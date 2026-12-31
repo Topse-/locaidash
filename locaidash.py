@@ -12112,6 +12112,9 @@ _OCT_BASE = {"at": 0.0, "url": ""}
 _OCT_SVC = {"at": 0.0, "key": None, "ok": False}   # last port check of the service (url + pid), never the credential
 _OCT_NONCES: dict[str, str] = {}
 _OCT_LAST = threading.local()                   # .via = "service" | "phone" of this request's last _oct_call
+_OCT_NAMES = {"at": 0.0, "map": None}           # (providerID, model id) -> friendly name, cached 60 s; None = never loaded
+_OCT_NAMES_LOCK = threading.Lock()
+_OCT_COLD_WAIT = 4.0                            # seconds to wait for the model list of a folder OpenCode just opened
 
 
 class OctError(Exception):
@@ -12268,11 +12271,80 @@ def _oct_msg(m: dict) -> dict | None:
     return None
 
 
+def _oct_model_names() -> dict:
+    """(providerID, model id) -> friendly name from the server's global model list, cached 60 s.
+    Any error keeps the old map (or {}) and is cached for the same time, so a failing server is
+    not hit again on every poll. Only id/providerID/name are read - nothing else leaves."""
+    now = time.time()
+    with _OCT_NAMES_LOCK:
+        if _OCT_NAMES["map"] is not None and now - _OCT_NAMES["at"] <= 60:
+            return _OCT_NAMES["map"]
+        old = _OCT_NAMES["map"]
+    try:
+        m = {}
+        for x in _oct_data(_oct_call("/api/model")):
+            pid, mid, name = x.get("providerID"), x.get("id"), x.get("name")
+            if isinstance(pid, str) and isinstance(mid, str) and isinstance(name, str):
+                m[(pid, mid)] = name
+        cold = not m                                  # a server that just started answers with an empty list first
+        m = m or old or {}
+    except OctError:
+        cold, m = False, old or {}
+    with _OCT_NAMES_LOCK:
+        _OCT_NAMES.update(at=time.time() - (55 if cold else 0), map=m)      # empty: ask again after 5 s
+    return m
+
+
+def oct_models(sid: str) -> dict:
+    """The enabled models of this session's folder (the folder comes from the server, never from
+    the client). Server order inside a provider, providers in order of first appearance. Only
+    id/name/variants leave - the model's other fields (settings, compatibility, ...) stay here."""
+    sid = _oct_id(sid)
+    info = (_oct_call(f"/api/session/{sid}") or {}).get("data")
+    info = info if isinstance(info, dict) else {}
+    loc = info.get("location")
+    folder = str(loc.get("directory") or "") if isinstance(loc, dict) else ""
+    q = ("?" + "location%5Bdirectory%5D=" + quote(folder, safe="")) if folder else ""
+    pnames = {}
+    for p in _oct_data(_oct_call("/api/provider" + q)):
+        if isinstance(p.get("id"), str) and isinstance(p.get("name"), str):
+            pnames[p["id"]] = p["name"]
+    # the first request for a folder only wakes it up and returns an empty list
+    end = time.time() + _OCT_COLD_WAIT
+    while not (raw := _oct_data(_oct_call("/api/model" + q))) and time.time() < end:
+        time.sleep(0.3)
+    models = []
+    for m in raw:
+        if not m.get("enabled"):
+            continue
+        pid, mid = m.get("providerID"), m.get("id")
+        if not isinstance(pid, str) or not isinstance(mid, str):
+            continue
+        models.append({"provider": pid, "provider_name": pnames.get(pid, pid), "id": mid,
+                       "name": str(m.get("name") or mid),
+                       "variants": [str(v["id"]) for v in m.get("variants") or []
+                                    if isinstance(v, dict) and isinstance(v.get("id"), str)]})
+    mdl = info.get("model")
+    mdl = mdl if isinstance(mdl, dict) else {}
+    mid = str(mdl.get("id") or "")
+    cur = None
+    if mid:
+        var = str(mdl.get("variant") or "")
+        cur = {"provider": str(mdl.get("providerID") or ""), "id": mid, "variant": "" if var == "default" else var}
+    return {"ok": True, "via": _OCT_LAST.via, "models": models, "current": cur}
+
+
 def _oct_session_row(s: dict, active: dict) -> dict:
     t = s.get("time") or {}
-    return {"id": s.get("id"), "title": str(s.get("title") or ""), "dir": str((s.get("location") or {}).get("directory") or ""),
+    mdl = s.get("model") if isinstance(s.get("model"), dict) else {}
+    mid, pid = str(mdl.get("id") or ""), str(mdl.get("providerID") or "")
+    var = str(mdl.get("variant") or "")
+    names = _oct_model_names()
+    return {"id": s.get("id"), "title": str(s.get("title") or ""),
+            "dir": str((s.get("location") or {}).get("directory") or ""),
             "updated": t.get("updated") or t.get("created"), "running": s.get("id") in active,
-            "model": str((s.get("model") or {}).get("id") or "")}
+            "model": mid, "provider": pid if mid else "", "variant": "" if var == "default" else var,
+            "model_name": (names.get((pid, mid)) or mid) if mid else ""}
 
 
 def _oct_active() -> dict:
@@ -12363,9 +12435,23 @@ def oct_post(what: str, body: dict, ip: str) -> dict:
                 for v in ans.values()):
             raise OctError("bad")
         path, data = f"/api/session/{sid}/form/{rid}/reply", {"answer": ans}
+    elif what == "model":
+        sid = _oct_id(body.get("id"))
+        prov, mid, var = body.get("provider"), body.get("model"), body.get("variant", "")
+        if (not isinstance(prov, str) or not 0 < len(prov) <= 128 or not isinstance(mid, str)
+                or not 0 < len(mid) <= 256 or not isinstance(var, str) or len(var) > 64):
+            raise OctError("bad")
+        found = next((m for m in oct_models(sid)["models"] if m["provider"] == prov and m["id"] == mid), None)
+        if found is None or (var and var not in found["variants"]):
+            raise OctError("bad")                      # nothing is written for a model this folder does not offer
+        data = {"model": {"id": mid, "providerID": prov}}
+        if var:
+            data["model"]["variant"] = var
+        path = f"/api/session/{sid}/model"
     else:
         raise OctError("bad")
-    log_action(f"OpenCode-Tab: {what}{' ' + body['reply'] if what == 'permission' else ''} von {ip}"
+    extra = f" {mid}" if what == "model" else f" {body['reply']}" if what == "permission" else ""
+    log_action(f"OpenCode-Tab: {what}{extra} von {ip}"
                + (f" (Sitzung {sid[-6:]})" if sid else "") + (" [DRY-RUN]" if DRY_RUN else ""))
     if DRY_RUN:
         return {"ok": True, "dry_run": True}
@@ -14363,6 +14449,18 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 self.send_json(200, oct_session((q.get("id") or [""])[0],
                                                 (q.get("cursor") or [""])[0], (q.get("sig") or [""])[0]))
+            except OctError as e:
+                self.send_json(200, {"ok": False, "code": e.code})
+        elif path == "/api/oc/models":
+            if ctx_role(ctx) != "admin":
+                self.send_json(403, {"ok": False, "message": tr("Nur fuer Admin-Geraete.", lang)})
+                return
+            if not source_enabled("opencode"):
+                self.send_json(403, {"ok": False, "message": tr("Quelle ist ausgeschaltet.", lang)})
+                return
+            q = parse_qs(urlsplit(self.path).query)
+            try:
+                self.send_json(200, oct_models((q.get("id") or [""])[0]))
             except OctError as e:
                 self.send_json(200, {"ok": False, "code": e.code})
         elif path == "/api/models":

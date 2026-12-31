@@ -53,7 +53,11 @@ versioning: [SemVer](https://semver.org/).
   be open. The start button runs the new admin action
   `opencode_service_start` (the CLI ships with the desktop app; hidden, no
   shell, waits for the registration). An open session can be shown full screen
-  (button in the session head; the button or Esc leaves). The server credential
+  (button in the session head; the button or Esc leaves). Under the head a
+  model button shows the current model of the session and switches it inline:
+  the list comes from the session's own folder, the change applies from the
+  next answer and only for this session; the list rows name the model too.
+  The server credential
   never leaves the process. Like the other areas it can be hidden via
   `ui.hide`.
 

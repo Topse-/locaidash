@@ -170,6 +170,10 @@ Hintergrunddienst (Admin-Aktion `opencode_service_start`). Sitzung öffnen, Nach
 senden, abbrechen und Rückfragen sowie Formulare beantworten. Es gibt bewusst kein
 „Immer erlauben“ — jede Freigabe gilt nur einmal. Eine offene Sitzung lässt sich
 über den Knopf ⛶ im Kopfbereich groß anzeigen; der Knopf oder Esc beendet es wieder.
+Unter dem Kopf zeigt der Modell-Knopf das aktuelle Modell und öffnet ein kleines
+Panel zum Wechsel von Modell und Stufe. Die Liste kommt aus dem Ordner der
+Sitzung; die Änderung gilt ab der nächsten Antwort und nur für diese Sitzung.
+Auch die Listenzeilen nennen das Modell.
 Rückfragen kommen von dem Server, mit dem der Tab gerade verbunden ist (steht unter
 der Liste). Das OpenCode-Programm am PC nutzt denselben Hintergrunddienst, seine
 Rückfragen erscheinen also auch hier. Läuft eine Sitzung über einen anderen Server,

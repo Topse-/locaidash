@@ -145,6 +145,7 @@ body.oct-full #pane-opencode>.card{flex:1;min-height:0;display:flex;flex-directi
 body.oct-full #octSess{flex:1;min-height:0;display:flex;flex-direction:column}
 body.oct-full #pane-opencode .chatlog{max-height:none;flex:1;min-height:0;scroll-margin:0}
 body.oct-full #octAsks{flex:none;max-height:55%;overflow-y:auto}
+body.oct-full #octModel,body.oct-full #octModelBox{flex:none}
 
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .fs{min-height:32px;padding:0 12px;border-radius:var(--r);font-size:12px;font-weight:750;letter-spacing:.02em;border:1px solid #8a4a54;background:#4a242c;color:#f0d0d4;flex:none}
@@ -369,6 +370,10 @@ select.model-sel{width:100%;min-height:44px;border-radius:var(--ri);background:v
 .oct-head .btn{flex:none}
 .oct-ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .oct-ttl small{display:block;font-weight:400;font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.oct-model{display:block;width:100%;margin:0 0 6px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#octModelBox{border:1px solid var(--line2);border-radius:var(--ri);background:var(--inner);padding:8px 10px;margin:0 0 8px}
+#octModelBox select{margin-bottom:6px}
+#octModelBox .btn-row{justify-content:flex-end}
 .oct-more{align-self:center}
 .oct-note{font-size:12.5px;color:var(--muted);margin:4px 0}
 .oct-tool{font-size:12.5px;color:var(--muted);margin:4px 0}
@@ -1112,6 +1117,13 @@ uiScale();
       </div>
       <div id="octSess" hidden>
         <div class="oct-head"><button class="btn sm" type="button" id="octBack" data-i18n="oct_back">Zurück</button><div class="oct-ttl"><b id="octTitle"></b><small id="octSub"></small></div><button class="btn sm" type="button" id="octFull" data-i18n-title="oct_full" title="Vollbild" aria-label="Vollbild">⛶</button></div>
+        <button class="btn sm oct-model" type="button" id="octModel"></button>
+        <div id="octModelBox" hidden>
+          <select id="octModelSel" class="model-sel" data-i18n-aria="oct_model_sel" aria-label="Modell"></select>
+          <select id="octVarSel" class="model-sel" data-i18n-aria="oct_var_sel" aria-label="Stufe" hidden></select>
+          <p class="run-hint" id="octModelHint"></p>
+          <div class="btn-row"><button class="btn sm" type="button" id="octModelGo" data-i18n="oct_model_go">Wechseln</button><button class="btn sm" type="button" id="octModelClose" data-i18n="oct_model_close">Schließen</button></div>
+        </div>
         <div class="chatlog" id="octLog"></div>
         <div id="octAsks"></div>
         <p class="run-hint" id="octHint" hidden></p>
@@ -1637,7 +1649,7 @@ const I18N = {
   sp_kind_text:"Text",sp_kind_chat:"Gespräch",sp_kind_json:"JSON",sp_kind_prefill:"Vorfüllung",
   mc_title:"Modellvergleich",mc_none:"Noch keine Modelle in der Tabelle – der erste Start oder Speed-Test füllt sie.",mc_model:"Modell",mc_speed:"Tempo",mc_ttft:"1. Token",mc_load:"Ladezeit",mc_vram:"VRAM",mc_note:"Notiz",mc_note_edit:"Notiz bearbeiten",mc_note_ph:"Notiz (max. 200 Zeichen)",mc_note_saved:"Notiz gespeichert.",mc_note_fail:"Notiz konnte nicht gespeichert werden.",
   lnk_t:"Eigene Links",lnk_manage:"Verwalten auf der Seite Quellen",
-  tab_steuerung:"Steuerung",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Modell-Benchmark",tab_opencode:"OpenCode",oct_start:"OpenCode starten",oct_via_service:"Verbunden über den Hintergrunddienst",oct_via_phone:"Verbunden über OpenCode Phone",oct_full:"Vollbild",oct_full_exit:"Vollbild beenden",oct_hint:"Sitzungen auf dem PC",oct_dir:"Projektordner",oct_new:"Neue Sitzung",oct_back:"Zurück",oct_ph:"Nachricht an OpenCode …",oct_stop:"Abbrechen",oct_send:"Senden",oct_none:"Keine Sitzungen gefunden.",oct_untitled:"Ohne Titel",oct_running:"läuft",oct_older:"Ältere Nachrichten",oct_files:"Anhänge: {n}",oct_think:"Denkschritt",oct_ask:"OpenCode möchte: {a}",oct_other:"(andere Sitzung oder Helfer)",oct_once:"Einmal erlauben",oct_reject:"Ablehnen",oct_question:"Frage",oct_ext:"Muss am PC beantwortet werden.",oct_yes:"Ja",oct_own:"Eigene Antwort",oct_answer:"Antworten",oct_need:"Antwort fehlt.",oct_wait:"Lange keine Änderung. Rückfragen erscheinen nur dort, wo die Sitzung läuft.",oct_n_synthetic:"Hinweis von OpenCode",oct_n_compaction:"Verlauf zusammengefasst",oct_n_failed:"Fehlgeschlagen",oct_n_interrupted:"Unterbrochen",oct_e_down:"Weder Hintergrunddienst noch OpenCode Phone läuft.",oct_e_auth:"OpenCode-Anmeldung fehlgeschlagen. Bitte OpenCode neu starten.",oct_e_missing:"Sitzung existiert nicht mehr.",oct_e_bad:"Anfrage wurde abgelehnt.",oct_e_failed:"OpenCode hat nicht richtig geantwortet.",tab_history:"Verlauf + Protokoll",
+  tab_steuerung:"Steuerung",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Modell-Benchmark",tab_opencode:"OpenCode",oct_start:"OpenCode starten",oct_via_service:"Verbunden über den Hintergrunddienst",oct_via_phone:"Verbunden über OpenCode Phone",oct_full:"Vollbild",oct_full_exit:"Vollbild beenden",oct_hint:"Sitzungen auf dem PC",oct_dir:"Projektordner",oct_new:"Neue Sitzung",oct_back:"Zurück",oct_ph:"Nachricht an OpenCode …",oct_stop:"Abbrechen",oct_send:"Senden",oct_none:"Keine Sitzungen gefunden.",oct_untitled:"Ohne Titel",oct_running:"läuft",oct_older:"Ältere Nachrichten",oct_files:"Anhänge: {n}",oct_think:"Denkschritt",oct_ask:"OpenCode möchte: {a}",oct_other:"(andere Sitzung oder Helfer)",oct_once:"Einmal erlauben",oct_reject:"Ablehnen",oct_question:"Frage",oct_ext:"Muss am PC beantwortet werden.",oct_yes:"Ja",oct_own:"Eigene Antwort",oct_answer:"Antworten",oct_need:"Antwort fehlt.",oct_wait:"Lange keine Änderung. Rückfragen erscheinen nur dort, wo die Sitzung läuft.",oct_n_synthetic:"Hinweis von OpenCode",oct_n_compaction:"Verlauf zusammengefasst",oct_n_failed:"Fehlgeschlagen",oct_n_interrupted:"Unterbrochen",oct_e_down:"Weder Hintergrunddienst noch OpenCode Phone läuft.",oct_e_auth:"OpenCode-Anmeldung fehlgeschlagen. Bitte OpenCode neu starten.",oct_e_missing:"Sitzung existiert nicht mehr.",oct_e_bad:"Anfrage wurde abgelehnt.",oct_e_failed:"OpenCode hat nicht richtig geantwortet.",oct_model_default:"Standardmodell",oct_var_std:"Standard",oct_lv_none:"ohne",oct_lv_low:"niedrig",oct_lv_medium:"mittel",oct_lv_high:"hoch",oct_lv_xhigh:"sehr hoch",oct_lv_max:"maximal",oct_model_sel:"Modell",oct_var_sel:"Stufe",oct_model_go:"Wechseln",oct_model_close:"Schließen",oct_model_load:"Modelle werden geladen …",oct_model_pick:"Bitte wählen",oct_model_done:"Modell gewechselt.",oct_model_hint:"Gilt ab der nächsten Antwort und nur für diese Sitzung.",oct_model_local:"Lokales Modell: Es muss am PC schon gestartet sein.",tab_history:"Verlauf + Protokoll",
   chat_new:"Neuer Chat",chat_more:"Mehr …",chat_more_title:"Alle Chats",chat_more_close:"Schließen",chat_folder:"Chat-Ordner",chat_del:"Löschen",c_chat_del:"Diesen Chat wirklich löschen?",chat_sys:"Prompt",
   chat_sys_ph:"Optionaler System-Prompt für diesen Chat",chat_ph:"Nachricht …",chat_send:"Senden",chat_stop:"Stopp",
   chat_web:"Websuche",chat_attach:"Foto oder Datei anhängen",chat_pick:"Datei aus dem Chat-Ordner wählen",chat_pick_ph:"Datei …",chat_rag_on:"RAG",chat_recherche:"Recherche",chat_ausf:"Ausführlich",chat_cjk:"CJK-Filter",chat_rag_only:"Nur aus der Bibliothek antworten",chat_quellen:"Antworten mit Quellenangabe",chat_copy:"Kopieren",chat_copied:"Kopiert",chat_copy_fail:"Kopieren nicht möglich.",chat_print:"Drucken",chat_share:"Teilen",chat_to_engines:"Zur Steuerung",chat_refresh:"Mit anderen Geräten synchronisieren",chat_pin:"Anheften",chat_unpin:"Losheften",chat_ctx_n:"{n} Nachrichten",
@@ -1812,7 +1824,7 @@ const I18N = {
   sp_kind_text:"Text",sp_kind_chat:"Chat",sp_kind_json:"JSON",sp_kind_prefill:"Prefill",
   mc_title:"Model comparison",mc_none:"No models in the table yet – the first start or speed test fills it.",mc_model:"Model",mc_speed:"Speed",mc_ttft:"First token",mc_load:"Load time",mc_vram:"VRAM",mc_note:"Note",mc_note_edit:"Edit note",mc_note_ph:"Note (max. 200 characters)",mc_note_saved:"Note saved.",mc_note_fail:"Note could not be saved.",
   lnk_t:"Own links",lnk_manage:"Manage on the Sources page",
-  tab_steuerung:"Controls",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Model benchmark",tab_opencode:"OpenCode",oct_start:"Start OpenCode",oct_via_service:"Connected via the background service",oct_via_phone:"Connected via OpenCode Phone",oct_full:"Fullscreen",oct_full_exit:"Exit fullscreen",oct_hint:"Sessions on the PC",oct_dir:"Project folder",oct_new:"New session",oct_back:"Back",oct_ph:"Message to OpenCode …",oct_stop:"Cancel",oct_send:"Send",oct_none:"No sessions found.",oct_untitled:"Untitled",oct_running:"running",oct_older:"Older messages",oct_files:"Attachments: {n}",oct_think:"Reasoning step",oct_ask:"OpenCode wants to: {a}",oct_other:"(other session or helper)",oct_once:"Allow once",oct_reject:"Reject",oct_question:"Question",oct_ext:"Must be answered on the PC.",oct_yes:"Yes",oct_own:"Own answer",oct_answer:"Answer",oct_need:"Answer missing.",oct_wait:"No change for a while. Questions only appear where the session runs.",oct_n_synthetic:"Note from OpenCode",oct_n_compaction:"History summarized",oct_n_failed:"Failed",oct_n_interrupted:"Interrupted",oct_e_down:"Neither the background service nor OpenCode Phone is running.",oct_e_auth:"OpenCode sign-in failed. Restart OpenCode.",oct_e_missing:"Session no longer exists.",oct_e_bad:"Request was rejected.",oct_e_failed:"OpenCode did not answer correctly.",tab_history:"History + Logs",
+  tab_steuerung:"Controls",tab_chat:"Chat",tab_benchmark:"Benchmark",bench_t:"Model benchmark",tab_opencode:"OpenCode",oct_start:"Start OpenCode",oct_via_service:"Connected via the background service",oct_via_phone:"Connected via OpenCode Phone",oct_full:"Fullscreen",oct_full_exit:"Exit fullscreen",oct_hint:"Sessions on the PC",oct_dir:"Project folder",oct_new:"New session",oct_back:"Back",oct_ph:"Message to OpenCode …",oct_stop:"Cancel",oct_send:"Send",oct_none:"No sessions found.",oct_untitled:"Untitled",oct_running:"running",oct_older:"Older messages",oct_files:"Attachments: {n}",oct_think:"Reasoning step",oct_ask:"OpenCode wants to: {a}",oct_other:"(other session or helper)",oct_once:"Allow once",oct_reject:"Reject",oct_question:"Question",oct_ext:"Must be answered on the PC.",oct_yes:"Yes",oct_own:"Own answer",oct_answer:"Answer",oct_need:"Answer missing.",oct_wait:"No change for a while. Questions only appear where the session runs.",oct_n_synthetic:"Note from OpenCode",oct_n_compaction:"History summarized",oct_n_failed:"Failed",oct_n_interrupted:"Interrupted",oct_e_down:"Neither the background service nor OpenCode Phone is running.",oct_e_auth:"OpenCode sign-in failed. Restart OpenCode.",oct_e_missing:"Session no longer exists.",oct_e_bad:"Request was rejected.",oct_e_failed:"OpenCode did not answer correctly.",oct_model_default:"Default model",oct_var_std:"Default",oct_lv_none:"none",oct_lv_low:"low",oct_lv_medium:"medium",oct_lv_high:"high",oct_lv_xhigh:"very high",oct_lv_max:"maximum",oct_model_sel:"Model",oct_var_sel:"Level",oct_model_go:"Switch",oct_model_close:"Close",oct_model_load:"Loading models …",oct_model_pick:"Please choose",oct_model_done:"Model switched.",oct_model_hint:"Applies from the next answer and only for this session.",oct_model_local:"Local model: it must already be running on the PC.",tab_history:"History + Logs",
   chat_new:"New chat",chat_more:"More …",chat_more_title:"All chats",chat_more_close:"Close",chat_folder:"Chat folder",chat_del:"Delete",c_chat_del:"Really delete this chat?",chat_sys:"Prompt",
   chat_sys_ph:"Optional system prompt for this chat",chat_ph:"Message …",chat_send:"Send",chat_stop:"Stop",
   chat_web:"Web search",chat_attach:"Attach photo or file",chat_pick:"Pick a file from the chat folder",chat_pick_ph:"File …",chat_rag_on:"RAG",chat_recherche:"Research",chat_ausf:"Detailed",chat_cjk:"CJK filter",chat_rag_only:"Answer from library only",chat_quellen:"Cite sources",chat_copy:"Copy",chat_copied:"Copied",chat_copy_fail:"Copy not possible.",chat_print:"Print",chat_share:"Share",chat_to_engines:"Go to controls",chat_refresh:"Sync with other devices",chat_pin:"Pin",chat_unpin:"Unpin",chat_ctx_n:"{n} messages",
@@ -3315,7 +3327,7 @@ $("chatOffFamily").addEventListener("change", function(){ chatAccessChange("fami
 // ---- OpenCode-Tab (31.12.): der Browser fragt nur locAIdash, locAIdash spricht mit dem Phone-Server.
 // Nachfragen statt Ereignisse: der Verlauf enthaelt auch die Antwort, die gerade entsteht, und nach
 // einem Verbindungsabbruch fehlt nichts.
-const OCT = {on: false, id: "", timer: 0, seq: 0, sig: "", msgs: [], older: null, askKey: "", running: false, changed: 0, nonce: "", drafts: {}, list: null};
+const OCT = {on: false, id: "", timer: 0, seq: 0, sig: "", msgs: [], older: null, askKey: "", running: false, changed: 0, nonce: "", drafts: {}, list: null, sess: null, mbox: false, mseq: 0, mlist: []};
 const octEl = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const octErr = r => t("oct_e_" + (["down", "auth", "missing", "bad"].includes(r && r.code) ? r.code : "failed"));
 function octView(v){ $("octDown").hidden = v !== "down"; $("octList").hidden = v !== "list"; $("octSess").hidden = v !== "sess"; }
@@ -3337,8 +3349,9 @@ async function octTick(){
 }
 function octOpen(id){
   if (OCT.id) OCT.drafts[OCT.id] = $("octInput").value;
-  Object.assign(OCT, {id, sig: "", msgs: [], older: null, askKey: "", running: false, changed: Date.now(), nonce: "", jump: !!id});
+  Object.assign(OCT, {id, sig: "", msgs: [], older: null, askKey: "", running: false, changed: Date.now(), nonce: "", jump: !!id, sess: null, mbox: false}); OCT.mseq++;
   $("octLog").textContent = ""; $("octAsks").textContent = ""; $("octTitle").textContent = ""; $("octSub").textContent = "";
+  $("octModelBox").hidden = true; $("octModel").textContent = "";
   $("octInput").value = OCT.drafts[id] || ""; $("octStop").hidden = true; $("octHint").hidden = true;
   if (!id) octFullSet(false);
   octView(id ? "sess" : "list"); octTick();
@@ -3358,7 +3371,7 @@ function octShowList(r){
     const b = octEl("button", "oct-row"); b.type = "button";
     b.appendChild(octEl("i", "led" + (s.running ? " on" : "")));
     const d = octEl("span", "nm"); d.appendChild(octEl("b", "", s.title || t("oct_untitled")));
-    d.appendChild(octEl("small", "", (s.running ? t("oct_running") + " · " : "") + s.dir.split(/[\\/]/).filter(Boolean).pop() + " · " + octTime(s.updated)));
+    d.appendChild(octEl("small", "", [s.running ? t("oct_running") : "", s.dir.split(/[\\/]/).filter(Boolean).pop(), s.model_name, octTime(s.updated)].filter(Boolean).join(" · ")));
     b.appendChild(d); b.addEventListener("click", () => octOpen(s.id)); box.appendChild(b);
   });
   box.appendChild(octEl("p", "run-hint", t(r.via === "service" ? "oct_via_service" : "oct_via_phone")));
@@ -3366,10 +3379,18 @@ function octShowList(r){
 function octTime(ms){ return ms ? new Date(ms).toLocaleString(lang === "de" ? "de-DE" : "en-GB", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : ""; }
 function octShow(r){
   octView("sess");
+  // Bei "same" schickt der Server keine Sitzung mit: die letzte merken. Untertitel und Modell-Knopf
+  // trotzdem jedes Mal setzen, damit ein Sprachwechsel ankommt. Das Panel bleibt dabei offen.
+  if (r.session) OCT.sess = r.session;
+  const s = OCT.sess;
+  if (s) {
+    $("octSub").textContent = [s.dir.split(/[\\/]/).filter(Boolean).pop(), s.running ? t("oct_running") : ""].filter(Boolean).join(" · ");
+    $("octSub").title = s.dir;
+    $("octModel").textContent = (s.model ? s.model_name + (s.variant ? " · " + octLv(s.variant) : "") : t("oct_model_default")) + " ▾";
+  }
   if (!r.same) {
     OCT.sig = r.sig; OCT.changed = Date.now(); OCT.running = r.session.running;
     $("octTitle").textContent = r.session.title || t("oct_untitled");
-    $("octSub").textContent = [r.session.dir, r.session.model, r.session.running ? t("oct_running") : ""].filter(Boolean).join(" · ");
     $("octStop").hidden = !OCT.running;
     const known = new Set(OCT.msgs.map(m => m.id));
     if (!OCT.msgs.length || !r.messages.some(m => known.has(m.id))) { OCT.msgs = r.messages; OCT.older = r.older; }   // Anfang oder Luecke
@@ -3446,6 +3467,57 @@ async function octPost(what, body, btns){
   else if (r.dry_run) msg("DRY-RUN", true);
   return r && r.ok ? r : null;
 }
+// --- Modell waehlen: der Knopf unter dem Kopf oeffnet ein Inline-Panel zwischen Kopf und
+// Verlauf (kein Overlay - Rueckfragen bleiben sichtbar). Die Liste kommt vom Server, der
+// Ordner aus der Sitzung; durchgelassen werden nur provider/provider_name/id/name/variants.
+const octLv = v => ["none", "low", "medium", "high", "xhigh", "max"].includes(v) ? t("oct_lv_" + v) : v;
+function octModelClose(){ OCT.mbox = false; $("octModelBox").hidden = true; }
+async function octModelLoad(){
+  const id = OCT.id, seq = ++OCT.mseq, sel = $("octModelSel");
+  OCT.mlist = []; sel.textContent = ""; $("octVarSel").hidden = true; $("octModelGo").disabled = true;   // nie die alte Liste zeigen
+  $("octModelHint").textContent = t("oct_model_load");
+  let r; try { r = await api("/api/oc/models?id=" + encodeURIComponent(id)); } catch(e) { r = null; }
+  if (seq !== OCT.mseq || id !== OCT.id || !OCT.mbox) return;   // spaete Antwort: andere Sitzung oder Panel zu
+  if (!r || !r.ok) { $("octModelHint").textContent = octErr(r); return; }
+  OCT.mlist = r.models;
+  let g = null;
+  r.models.forEach(m => {
+    if (!g || g.label !== m.provider_name) { g = octEl("optgroup"); g.label = m.provider_name; sel.appendChild(g); }
+    const o = octEl("option", "", m.name || m.id); o.value = m.provider + "|" + m.id; g.appendChild(o);
+  });
+  const cur = r.current, hit = cur && r.models.find(m => m.provider === cur.provider && m.id === cur.id);
+  if (!hit) { const o = octEl("option", "", t("oct_model_pick")); o.value = ""; sel.prepend(o); }   // nichts vorwaehlen, was nicht gilt
+  sel.value = hit ? hit.provider + "|" + hit.id : "";
+  octModelVars(cur && cur.variant);
+}
+function octModelVars(curVar){
+  const vsel = $("octVarSel"), m = OCT.mlist.find(x => x.provider + "|" + x.id === $("octModelSel").value);
+  vsel.textContent = "";
+  const std = octEl("option", "", t("oct_var_std")); std.value = ""; vsel.appendChild(std);
+  ((m && m.variants) || []).forEach(v => { const o = octEl("option", "", octLv(v)); o.value = v; vsel.appendChild(o); });
+  vsel.hidden = vsel.children.length <= 1;                      // ohne Varianten versteckt
+  if (curVar && m && m.variants.includes(curVar)) vsel.value = curVar;
+  octModelHint();
+}
+function octModelHint(){
+  $("octModelGo").disabled = !$("octModelSel").value;
+  const prov = ($("octModelSel").value || "").split("|")[0];
+  $("octModelHint").textContent = t("oct_model_hint") + (prov === "basalt" || prov === "strata" ? " " + t("oct_model_local") : "");
+}
+$("octModel").addEventListener("click", () => {
+  OCT.mbox = !OCT.mbox; $("octModelBox").hidden = !OCT.mbox;
+  if (OCT.mbox) octModelLoad();
+});
+$("octModelSel").addEventListener("change", () => octModelVars());
+$("octModelClose").addEventListener("click", octModelClose);
+$("octModelGo").addEventListener("click", async () => {
+  const v = $("octModelSel").value; if (!v || !OCT.id) return;
+  const [prov, mid] = v.split("|"), varr = $("octVarSel").value || "";
+  const r = await octPost("model", {id: OCT.id, provider: prov, model: mid, variant: varr}, [$("octModelGo"), $("octModelClose")]);
+  if (!r) return;                                                // Fehler: Panel bleibt offen, Text kam per msg()
+  if (!r.dry_run) { octModelClose(); msg(t("oct_model_done"), true); }
+  octTick();                                                     // sofort neu pollern
+});
 // Rueckfragen: nur neu zeichnen, wenn sie sich aendern - sonst gingen halbe Eingaben verloren
 function octAsks(asks, forms){
   const key = JSON.stringify([asks, forms, lang]); if (key === OCT.askKey) return;

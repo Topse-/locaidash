@@ -12922,7 +12922,7 @@ class OpenCodeTab(unittest.TestCase):
         from urllib.parse import urlsplit
         cls._saved = {n: getattr(L, n) for n in ("_OCT_BASE", "_OCT_SVC", "_OCT_NONCES", "DRY_RUN", "SOURCES_STATE",
                                                  "log_action", "_oc_server_pw_file", "_oct_base", "listeners",
-                                                 "_oct_service_file", "OC_DESKTOP_CLI", "_oct_service_spawn", "_OCT_SVC_WAIT")}
+                                                 "_oct_service_file", "OC_DESKTOP_CLI", "_oct_service_spawn", "_OCT_SVC_WAIT", "_OCT_NAMES")}
         cls._oct_base_fn = L._oct_base
         cls._listeners_fn = L.listeners
         cls._nets = list(L.ALLOWED_NETS)
@@ -13027,6 +13027,7 @@ class OpenCodeTab(unittest.TestCase):
         L._oct_service_spawn = lambda cmd: self.fail("real service start in a test")
         L.listeners = self.__class__._listeners_fn
         L.DRY_RUN = False
+        L._OCT_NAMES.update(at=0.0, map=None)
 
     def _req(self, method, path, body=None, headers=None, ip="127.0.0.1"):
         h = {"Host": self.host, "X-Test-Client-IP": ip}
@@ -13413,6 +13414,205 @@ class OpenCodeTab(unittest.TestCase):
             L.DRY_RUN = False
         self.assertFalse(any(c[0] == "POST" for c in self.calls))
         self.assertIn("[DRY-RUN]", "\n".join(self.log_lines))
+
+    def _mroutes(self):
+        # Der falsche Server: Sitzung mit Modell, zwei Provider, Modelle mit Geheimnissen und einem
+        # ausgeschalteten. Die Dashboard-Antwort darf nur provider/provider_name/id/name/variants zeigen.
+        info = {"data": {"id": self.SID, "title": "T", "time": {"updated": 5, "created": 1},
+                         "model": {"id": "m1", "providerID": "basalt", "variant": "high"},
+                         "location": {"directory": str(self.dir)}}}
+        self.routes[:] = [("/api/session/" + self.SID, 200, info),
+                          ("/api/provider", 200, {"data": [{"id": "basalt", "name": "Basalt (lokal)"},
+                                                           {"id": "strata", "name": "Strata"}]}),
+                          ("/api/model", 200, {"data": [
+                              {"id": "m1", "providerID": "basalt", "name": "Modell Eins", "enabled": True,
+                               "variants": [{"id": "high", "settings": {"k": "GEHEIM"}}],
+                               "settings": {"tok": "GEHEIM"}, "compatibility": {"x": 1}, "package": "p"},
+                              {"id": "m2", "providerID": "strata", "name": "Modell Zwei", "enabled": True},
+                              {"id": "m3", "providerID": "basalt", "name": "Modell Drei", "enabled": False}]})]
+
+    def test_models_list(self):
+        from urllib.parse import quote
+        self._mroutes()
+        st, d = self._req("GET", "/api/oc/models?id=" + self.SID, headers=self.admin)
+        self.assertEqual(st, 200, d)
+        r = json.loads(d)
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["via"], "phone")
+        self.assertEqual(r["models"], [
+            {"provider": "basalt", "provider_name": "Basalt (lokal)", "id": "m1",
+             "name": "Modell Eins", "variants": ["high"]},
+            {"provider": "strata", "provider_name": "Strata", "id": "m2",
+             "name": "Modell Zwei", "variants": []}])          # m3 ist ausgeschaltet
+        self.assertEqual(r["current"], {"provider": "basalt", "id": "m1", "variant": "high"})
+        for bad in ("GEHEIM", "settings", "compatibility", "package", self.cred):
+            self.assertNotIn(bad, d.decode("utf-8", "replace"))
+        q = "location%5Bdirectory%5D=" + quote(str(self.dir), safe="")   # Ordner kommt aus der Sitzung
+        self.assertTrue(any(c[1] == "/api/provider?" + q for c in self.calls))
+        self.assertTrue(any(c[1] == "/api/model?" + q for c in self.calls))
+
+    def test_model_post(self):
+        self._mroutes()
+        st, d = self._req("POST", "/api/oc/model", json.dumps(
+            {"id": self.SID, "provider": "basalt", "model": "m1", "variant": "high"}).encode(), self.admin)
+        self.assertEqual(json.loads(d), {"ok": True})
+        posts = [c for c in self.calls if c[0] == "POST"]
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0][1], "/api/session/" + self.SID + "/model")
+        self.assertEqual(json.loads(posts[0][2]),
+                         {"model": {"id": "m1", "providerID": "basalt", "variant": "high"}})   # exakter Koerper
+        self.assertIn("model m1", "\n".join(self.log_lines))
+        self.assertNotIn("GEHEIM", "\n".join(self.log_lines))
+        self.calls.clear()
+        st, d = self._req("POST", "/api/oc/model", json.dumps(
+            {"id": self.SID, "provider": "strata", "model": "m2", "variant": ""}).encode(), self.admin)
+        self.assertEqual(json.loads(d), {"ok": True})
+        self.assertEqual(json.loads(self.calls[-1][2]),
+                         {"model": {"id": "m2", "providerID": "strata"}})      # ohne Variante: kein Variant-Schluessel
+        n = len([c for c in self.calls if c[0] == "POST"])
+        for bad in ({"provider": "x", "model": "m1"},                        # Provider unbekannt
+                    {"provider": "basalt", "model": "nope"},                 # Modell unbekannt
+                    {"provider": "basalt", "model": "m1", "variant": "turbo"},   # Variante gibt es nicht
+                    {"provider": 5, "model": "m1"},                          # falscher Typ
+                    {"provider": "basalt", "model": None},
+                    {"provider": "basalt", "model": "m1", "variant": 7},
+                    {"provider": "", "model": "m1"}):
+            b = {"id": self.SID}
+            b.update(bad)
+            st, d = self._req("POST", "/api/oc/model", json.dumps(b).encode(), self.admin)
+            self.assertEqual(json.loads(d), {"ok": False, "code": "bad"}, bad)
+        self.assertEqual(len([c for c in self.calls if c[0] == "POST"]), n)   # kein Schreibaufruf
+        st, d = self._req("POST", "/api/oc/model", json.dumps(
+            {"id": "../x", "provider": "basalt", "model": "m1"}).encode(), self.admin)
+        self.assertEqual(json.loads(d), {"ok": False, "code": "bad"})
+
+    def test_model_access(self):
+        self._mroutes()
+        body = json.dumps({"id": self.SID, "provider": "basalt", "model": "m1", "variant": "high"}).encode()
+        st, d = self._req("GET", "/api/oc/models?id=" + self.SID, headers=self.fam, ip=self.fip)
+        self.assertEqual(st, 403, d)
+        st, d = self._req("POST", "/api/oc/model", body, self.fam, ip=self.fip)
+        self.assertEqual(st, 403, d)
+        self.assertFalse(self.calls)
+        h = dict(self.admin)
+        del h["X-CSRF-Token"]
+        st, d = self._req("POST", "/api/oc/model", body, h)
+        self.assertEqual(st, 403, d)
+        self.assertFalse(self.calls)
+        L.DRY_RUN = True
+        try:
+            st, d = self._req("POST", "/api/oc/model", body, self.admin)
+            self.assertEqual(json.loads(d), {"ok": True, "dry_run": True})
+        finally:
+            L.DRY_RUN = False
+        self.assertFalse(any(c[0] == "POST" for c in self.calls))            # Trockendurchlauf schreibt nichts
+        self.assertIn("[DRY-RUN]", "\n".join(self.log_lines))
+
+    def test_row_model(self):
+        sess = lambda model: [dict({"id": self.SID, "title": "T", "time": {"updated": 5},
+                                    "location": {"directory": str(self.dir)}}, model=model)]
+        self.routes[:] = [("/api/session/active", 200, {"data": {}}),
+                          ("/api/project", 200, {"data": []}),
+                          ("/api/session?parentID", 200, {"data": sess({"id": "m9", "providerID": "p1",
+                                                                        "variant": "default"})}),
+                          ("/api/model", 200, {"data": []})]
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        row = json.loads(d)["sessions"][0]
+        self.assertEqual((row["model"], row["provider"], row["variant"], row["model_name"]),
+                         ("m9", "p1", "", "m9"))                             # "default" wird zu ""
+        self.routes[2] = ("/api/session?parentID", 200, {"data": sess(None)})
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        row = json.loads(d)["sessions"][0]
+        self.assertEqual((row["model"], row["provider"], row["variant"], row["model_name"]),
+                         ("", "", "", ""))                                   # ohne Modell: alles leer
+
+    def test_model_names_cache(self):
+        sess = [{"id": self.SID, "title": "T", "time": {"updated": 5},
+                 "model": {"id": "m1", "providerID": "basalt"},
+                 "location": {"directory": str(self.dir)}}]
+        self.routes[:] = [("/api/session/active", 200, {"data": {}}),
+                          ("/api/project", 200, {"data": []}),
+                          ("/api/session?parentID", 200, {"data": sess}),
+                          ("/api/model", 200, {"data": [{"id": "m1", "providerID": "basalt",
+                                                         "name": "Schoen"}]})]
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(json.loads(d)["sessions"][0]["model_name"], "Schoen")
+        self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(len([c for c in self.calls if c[1] == "/api/model"]), 1)   # Karte 60 s gecacht
+        self.routes[3] = ("/api/model", 500, {"error": "x"})
+        L._OCT_NAMES.update(at=0.0, map=None)                                 # Karte abgelaufen: ein Versuch
+        st, d = self._req("GET", "/api/oc/state", headers=self.admin)
+        r = json.loads(d)
+        self.assertTrue(r["ok"])                                              # Fehler bricht state nicht
+        self.assertEqual(r["sessions"][0]["model_name"], "m1")                # Fallback auf die id
+        n = len([c for c in self.calls if c[1] == "/api/model"])
+        self._req("GET", "/api/oc/state", headers=self.admin)
+        self.assertEqual(len([c for c in self.calls if c[1] == "/api/model"]), n)   # Fehler ebenfalls gecacht
+
+    def test_model_sig(self):
+        self._mroutes()
+        st, d = self._req("GET", "/api/oc/session?id=" + self.SID, headers=self.admin)
+        r1 = json.loads(d)
+        self.assertEqual(r1["session"]["model_name"], "Modell Eins")
+        self.routes[0] = ("/api/session/" + self.SID, 200, {"data": {
+            "id": self.SID, "title": "T", "time": {"updated": 5, "created": 1},
+            "model": {"id": "m2", "providerID": "strata"},
+            "location": {"directory": str(self.dir)}}})
+        st, d = self._req("GET", "/api/oc/session?id=%s&sig=%s" % (self.SID, r1["sig"]), headers=self.admin)
+        r2 = json.loads(d)
+        self.assertNotEqual(r2["sig"], r1["sig"])                             # sig aendert sich mit dem Modell
+        self.assertEqual(r2["session"]["model"], "m2")
+
+    def test_ui_model(self):
+        html = L.UI_FILE.read_text(encoding="utf-8")
+        for i in ("octModel", "octModelBox", "octModelSel", "octVarSel", "octModelGo",
+                  "octModelClose", "octModelHint"):
+            self.assertIn('id="%s"' % i, html)
+        for k in ("oct_model_default", "oct_var_std", "oct_lv_none", "oct_lv_low", "oct_lv_medium",
+                  "oct_lv_high", "oct_lv_xhigh", "oct_lv_max", "oct_model_go", "oct_model_close",
+                  "oct_model_done", "oct_model_hint", "oct_model_local", "oct_model_sel",
+                  "oct_var_sel", "oct_model_load", "oct_model_pick"):
+            self.assertGreaterEqual(html.count(k + ":"), 2, k)                # DE- und EN-Tabelle
+        self.assertIn('"/api/oc/models?id="', html)
+        self.assertIn("body.oct-full #octModel,body.oct-full #octModelBox{flex:none}", html)
+        self.assertIn(".oct-model{display:block;width:100%;", html)
+        self.assertIn("s.model_name", html)                                    # Modell in den Listenzeilen
+        # an unchanged poll has no session: touching r.session there would throw and stop the polling
+        show = html[html.index("function octShow(r){"):html.index("function octDraw(){")]
+        before = show[:show.index("if (!r.same) {")]
+        self.assertIn("if (r.session) OCT.sess = r.session;", before)
+        self.assertNotIn("r.session.", before)
+
+    def test_cold_folder_model_list(self):
+        # OpenCode returns an empty list for a folder it has just opened, and the full one shortly after
+        self._mroutes()
+        real, left = L._oct_call, [2]
+
+        def cold(path, *a, **k):
+            if path.startswith("/api/model") and left[0]:
+                left[0] -= 1
+                return {"data": []}
+            return real(path, *a, **k)
+
+        L._oct_call = cold
+        self.addCleanup(setattr, L, "_oct_call", real)
+        self.assertEqual([m["id"] for m in L.oct_models(self.SID)["models"]], ["m1", "m2"])
+        left[0] = 1
+        self.assertEqual(L._oct_model_names(), {})
+        self.assertGreater(time.time() - L._OCT_NAMES["at"], 50)      # an empty list is not kept for 60 s
+        L._OCT_NAMES["at"] -= 6
+        self.assertEqual(L._oct_model_names()[("basalt", "m1")], "Modell Eins")
+        L._oct_call = lambda path, *a, **k: {"data": []} if path.startswith("/api/model") else real(path, *a, **k)
+        self.addCleanup(setattr, L, "_OCT_COLD_WAIT", L._OCT_COLD_WAIT)
+        L._OCT_COLD_WAIT = 0
+        self.assertEqual(L.oct_models(self.SID)["models"], [])         # really empty: ends, no endless loop
+
+    def test_same_answer_has_no_session(self):
+        self._mroutes()
+        st, d = self._req("GET", "/api/oc/session?id=" + self.SID, headers=self.admin)
+        sig = json.loads(d)["sig"]
+        st, d = self._req("GET", "/api/oc/session?id=%s&sig=%s" % (self.SID, sig), headers=self.admin)
+        self.assertEqual(json.loads(d), {"ok": True, "same": True, "sig": sig})
 
     def test_ui_keys(self):
         html = L.UI_FILE.read_text(encoding="utf-8")

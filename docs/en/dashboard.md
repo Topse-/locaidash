@@ -162,7 +162,11 @@ the PC does not need to be open. The start button starts the background service
 (admin action `opencode_service_start`). Open a session, send a message, stop it,
 and answer requests and forms. There is deliberately no "always allow" — every
 approval counts once. An open session can be shown large via the ⛶ button in the
-session head; the button or Esc leaves. Requests come from the server the
+session head; the button or Esc leaves. Under the head the model button shows
+the current model and opens a small panel to switch model and level inline.
+The list comes from the session's own folder; the change applies from the next
+answer and only for this session; the list rows name the model too. Requests
+come from the server the
 tab is connected to (shown below the list). The OpenCode program on the PC uses the
 same background service, so its requests appear here too. A session that runs through
 another server, for example the phone server, only asks there. The
