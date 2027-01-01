@@ -4,7 +4,7 @@ versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
-## [0.40.0] - 2026-12-31
+## [0.40.0] - 2027-01-01
 
 ### Added
 
